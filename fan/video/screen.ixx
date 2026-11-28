@@ -66,7 +66,7 @@ export namespace fan {
       // true while the captured screen or window is in HDR and its frames are tone mapped. hdr_exposure darkens
       // (< 1) or brightens (> 1) them, set from any thread
       std::atomic<bool> hdr_active {false};
-      std::atomic<f32_t> hdr_exposure {0.8f};
+      std::atomic<f32_t> hdr_exposure {1.f};
 
       MD_SCR_Geometry_t Geometry{};
       // where the captured monitor sits on the virtual desktop

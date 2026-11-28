@@ -32,7 +32,17 @@ float luma_at(vec2 tc) {
   return texture(textures[constants.texture_id], tc).r;
 }
 
+// NV12: the colour in one plane (u and v side by side), the third texture is the empty default one. yuv420p and
+// yuv444p: u and v in two planes of the same size. One shader for all of them: the shape type has one shader, two
+// pictures in different formats (a stream and a video background) would otherwise swap it under each other
+bool three_planes() {
+  return textureSize(textures[constants.texture_id2], 0) == textureSize(textures[constants.texture_id1], 0);
+}
+
 vec2 chroma_at(vec2 tc) {
+  if (three_planes()) {
+    return vec2(texture(textures[constants.texture_id1], tc).r, texture(textures[constants.texture_id2], tc).r);
+  }
   return texture(textures[constants.texture_id1], tc).rg;
 }
 

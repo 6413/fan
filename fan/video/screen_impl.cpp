@@ -586,7 +586,10 @@ bool fan::graphics::desktop_capture_t::tonemap_frame(ID3D11Texture2D* desktop, s
   const f32_t params[4] = {
     80.f / white * exposure,                          // 1.0 = SDR white, times the exposure
     std::max(peak_nits / white * exposure, 1.5f),     // the monitor's peak on that scale
-    0.5f,                                             // below this nothing changes
+    // below this nothing changes. It started at 0.5: everything brighter than half of SDR white was squeezed, plain
+    // white went out at 3/4 of its brightness and the viewers saw an HDR screen darker than it is. Now only the very
+    // top (and what is brighter than SDR white, the HDR highlights) rolls off
+    0.9f,
     0
   };
   context->UpdateSubresource(tonemap_params, 0, nullptr, params, 0, 0);
