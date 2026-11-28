@@ -490,6 +490,9 @@ namespace fan {
     if (present) {
       int button_count;
       const unsigned char* buttons = glfwGetJoystickButtons(GLFW_JOYSTICK_1, &button_count);
+      // the pad belongs to the window in front: a game played beside this one pressed Start here too (opened the
+      // settings). Not focused, every button counts as up
+      bool pad_focused = glfwGetWindowAttrib(glfw_window, GLFW_FOCUSED) == GLFW_TRUE;
 
       for (int i = fan::gamepad_a; i <= fan::gamepad_left; ++i) {
         int index = i - fan::gamepad_a;
@@ -498,7 +501,7 @@ namespace fan {
         }
 
         int prev = prev_key_states[i];
-        int physical = buttons[index];
+        int physical = pad_focused ? buttons[index] : GLFW_RELEASE;
 
         if (physical == GLFW_PRESS) {
           if (prev == GLFW_PRESS || prev == GLFW_REPEAT) {
@@ -987,6 +990,9 @@ namespace fan {
   fan::vec2 window_t::get_gamepad_axis(int key) const {
     fan::vec2 axis = 0;
 
+    if (glfwGetWindowAttrib(glfw_window, GLFW_FOCUSED) != GLFW_TRUE) {
+      return axis; // the pad is the focused window's
+    }
     int axes_count;
     const float* axes = glfwGetJoystickAxes(GLFW_JOYSTICK_1, &axes_count);
     if (!axes || axes_count == 0) {
@@ -1230,7 +1236,7 @@ bool fan::window_t::is_mouse_down(int button) {
 }
 bool fan::window_t::is_gamepad_button_down(int key) {
   int jid = 0;
-  if (!glfwJoystickPresent(jid)) return false;
+  if (!glfwJoystickPresent(jid) || glfwGetWindowAttrib(glfw_window, GLFW_FOCUSED) != GLFW_TRUE) return false;
 
   int count;
   const unsigned char* buttons = glfwGetJoystickButtons(jid, &count);
