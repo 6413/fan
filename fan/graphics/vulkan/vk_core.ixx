@@ -385,6 +385,8 @@ export namespace fan {
 
       void update_swapchain_dependencies();
       void recreate_swap_chain(fan::window_t* window, VkResult err);
+      // the window's pixel size is not the swapchain's (a resize Wayland didn't report as out of date)
+      bool swap_chain_size_stale(fan::window_t* window);
 
 
       void create_instance();

@@ -495,15 +495,32 @@ void fan::vulkan::context_t::update_swapchain_dependencies() {
   vkGetSwapchainImagesKHR(device, swap_chain, &imageCount, swap_chain_images.data());
   recreate_swap_chain_dependencies();
 }
+bool fan::vulkan::context_t::swap_chain_size_stale(fan::window_t* window) {
+  int fb_width = 0, fb_height = 0;
+  glfwGetFramebufferSize(*window, &fb_width, &fb_height);
+#if defined(FAN_GUI)
+  fan::vec2i built((int)MainWindowData.Width, (int)MainWindowData.Height);
+#else
+  fan::vec2i built((int)swap_chain_size.x, (int)swap_chain_size.y);
+#endif
+  return fb_width > 0 && fb_height > 0 && (fb_width != built.x || fb_height != built.y);
+}
 void fan::vulkan::context_t::recreate_swap_chain(fan::window_t* window, VkResult err) {
   if (err == VK_ERROR_OUT_OF_DATE_KHR || err == VK_SUBOPTIMAL_KHR || SwapChainRebuild) {
     int fb_width, fb_height;
     glfwGetFramebufferSize(*window, &fb_width, &fb_height);
+    // out of date at the same size (full screen toggled on Linux): built again anyway, else every acquire failed
+    // the same way and the window stopped drawing after one frame
+    bool forced = SwapChainRebuild || err == VK_ERROR_OUT_OF_DATE_KHR;
+    if (fb_width <= 0 || fb_height <= 0) {
+      // minimized or between two sizes: tried again next frame
+      SwapChainRebuild = forced;
+    }
     if (fb_width > 0 && fb_height > 0 &&
     #if defined(FAN_GUI)
       (
       #endif
-        SwapChainRebuild
+        forced
       #if defined(FAN_GUI)
         || MainWindowData.Width != fb_width ||
         MainWindowData.Height != fb_height)

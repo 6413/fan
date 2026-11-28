@@ -1235,6 +1235,12 @@ void begin_draw() {
 
   {
     fan::time::scope_profiler_t profiler{"Begin Draw: Swapchain Acquire"};
+    // Wayland never says a swapchain is out of date when the window changes size, and its size callback can come
+    // before the new size: the window's real pixel size is compared every frame. Else the old size stayed, drawn
+    // stretched into the window (or full screen toggled and nothing new showed)
+    if (context.swap_chain_size_stale(&loco.window)) {
+      context.SwapChainRebuild = true;
+    }
     if (context.SwapChainRebuild) {
       close_swapchain_resources();
       context.recreate_swap_chain(&loco.window, VK_SUCCESS);

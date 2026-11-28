@@ -386,7 +386,9 @@ bool fan::graphics::desktop_capture_t::acquire_window(std::uint32_t timeout_ms) 
   // no wait here: the encode loop paces the frames, a wait on top of it halved the rate
   (void)timeout_ms;
   RECT rect;
-  if (IsIconic(hwnd) || !GetWindowRect(hwnd, &rect)) {
+  // not answering (a game closing): PrintWindow would wait for it and hold the capture thread
+  if (IsIconic(hwnd) || IsHungAppWindow(hwnd) || !GetWindowRect(hwnd, &rect)) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
     return false;
   }
   std::int32_t width = rect.right - rect.left;
