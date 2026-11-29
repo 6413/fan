@@ -693,7 +693,9 @@ export namespace fan {
 
           return false;
         }
-        gpu_bridge_install();
+        if (!decoder_.cpu_only) {
+          gpu_bridge_install();
+        }
         return true;
 
       }

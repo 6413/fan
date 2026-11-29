@@ -447,6 +447,9 @@ export namespace fan {
 
       AVBufferRef* hw_device_ctx_ = nullptr;
       AVHWDeviceType hw_type_ = AV_HWDEVICE_TYPE_NONE;
+      // decodes on the CPU only: a second picture (the corner preview) doesn't take another hardware decoder and its
+      // graphics memory from the main one
+      bool cpu_only = false;
 
       static std::unordered_map<std::string, std::vector<std::string>> get_hw_decoder_names() {
         return {
@@ -616,7 +619,9 @@ export namespace fan {
           return false;
         }
 
-        init_hardware_acceleration();
+        if (!cpu_only) {
+          init_hardware_acceleration();
+        }
         initialized_ = true;
         return true;
 
