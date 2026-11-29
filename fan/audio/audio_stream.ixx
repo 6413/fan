@@ -454,6 +454,10 @@ export namespace fan::audio {
       std::size_t read_frame = 0;
       std::size_t buffered_frames = 0;
       bool primed = false;
+      // how much this source keeps buffered before it plays: grows when it ran dry (packets came late), back down
+      // slowly after a long calm time. 0 is target_frames
+      std::uint32_t target = 0;
+      std::uint32_t calm_frames = 0;
     };
     using played_callback_t = std::function<void(const f32_t* pcm, std::uint32_t frame_count)>;
 
@@ -469,6 +473,10 @@ export namespace fan::audio {
     void remove(std::uint32_t source);
     void set_volume(f32_t value);
     void pull(f32_t* out, std::uint32_t frame_count);
+    // frames of this source waiting to be played (0 when there is no such source)
+    std::uint32_t buffered(std::uint32_t source);
+    // keep more of this source buffered from now on (a resent packet came too late to be used)
+    void grow_target(std::uint32_t source);
 
     void* device = nullptr;
     std::mutex mutex;
@@ -476,6 +484,7 @@ export namespace fan::audio {
     std::atomic<f32_t> volume = 1.f;
     played_callback_t played;
     std::uint32_t target_frames = stream_frame_size * 3;
+    std::uint32_t max_target_frames = stream_frame_size * 10;
     std::uint32_t max_frames = stream_frame_size * 15;
   };
 
@@ -515,6 +524,8 @@ export namespace fan::audio {
     bool open(std::int32_t bitrate = 128000, bool voice = false);
     void close();
     std::int32_t encode(const f32_t* pcm, std::uint8_t* out, std::int32_t capacity);
+    // the loss the listeners report: the FEC copy in each packet gets more of the bitrate when it is high
+    void set_expected_loss(std::int32_t percent);
 
     void* state = nullptr;
   };

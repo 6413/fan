@@ -736,7 +736,8 @@ namespace fan::audio {
       frame_count = (std::uint32_t)capacity;
     }
     if (source.buffered_frames + frame_count > max_frames) {
-      std::size_t skip = std::min<std::size_t>(source.buffered_frames + frame_count - target_frames, source.buffered_frames);
+      std::size_t target = source.target ? source.target : target_frames;
+      std::size_t skip = std::min<std::size_t>(source.buffered_frames + frame_count - std::min<std::size_t>(target, source.buffered_frames + frame_count), source.buffered_frames);
       source.read_frame = (source.read_frame + skip) % capacity;
       source.buffered_frames -= skip;
     }
@@ -761,19 +762,43 @@ namespace fan::audio {
     {
       std::lock_guard<std::mutex> lock(mutex);
       f32_t gain = volume.load(std::memory_order_relaxed);
+      // about 2 ms: a start or a stop of the sound fades over it, a hard cut clicks
+      constexpr std::size_t fade = 96;
       for (auto& [id, source] : sources) {
         std::size_t capacity = source.ring.size() / stream_channels;
-        source.primed = source.primed || source.buffered_frames >= target_frames;
+        if (!source.target) {
+          source.target = target_frames;
+        }
+        bool was_primed = source.primed;
+        source.primed = source.primed || source.buffered_frames >= source.target;
         std::size_t count = source.primed ? std::min<std::size_t>(frame_count, source.buffered_frames) : 0;
         for (std::size_t i = 0; i < count; ++i) {
           std::size_t at = ((source.read_frame + i) % capacity) * stream_channels;
+          f32_t g = gain;
+          if (!was_primed && i < fade) {
+            g *= (f32_t)i / fade;
+          }
+          if (count < frame_count && count - i <= fade) {
+            g *= (f32_t)(count - i) / fade;
+          }
           for (std::uint32_t c = 0; c < stream_channels; ++c) {
-            out[i * stream_channels + c] += source.ring[at + c] * gain;
+            out[i * stream_channels + c] += source.ring[at + c] * g;
           }
         }
         source.read_frame = (source.read_frame + count) % capacity;
         source.buffered_frames -= count;
-        source.primed = source.primed && count == frame_count;
+        if (source.primed && count < frame_count) {
+          // ran dry: the end of what someone said, or a packet late (the caller grows the target then, it knows which)
+          source.primed = false;
+        }
+        else if (count == frame_count) {
+          source.calm_frames += frame_count;
+          // half a minute without running dry: a frame less delay
+          if (source.calm_frames >= stream_sample_rate * 30 && source.target > target_frames) {
+            source.target -= stream_frame_size;
+            source.calm_frames = 0;
+          }
+        }
       }
     }
     for (std::size_t i = 0; i < (std::size_t)frame_count * stream_channels; ++i) {
@@ -781,6 +806,22 @@ namespace fan::audio {
     }
     if (played) {
       played(out, frame_count);
+    }
+  }
+
+  std::uint32_t live_mixer_t::buffered(std::uint32_t source_id) {
+    std::lock_guard<std::mutex> lock(mutex);
+    auto it = sources.find(source_id);
+    return it == sources.end() ? 0 : (std::uint32_t)it->second.buffered_frames;
+  }
+
+  void live_mixer_t::grow_target(std::uint32_t source_id) {
+    std::lock_guard<std::mutex> lock(mutex);
+    auto it = sources.find(source_id);
+    if (it != sources.end()) {
+      auto& source = it->second;
+      source.target = std::min<std::uint32_t>(std::max(source.target, target_frames) + stream_frame_size, max_target_frames);
+      source.calm_frames = 0;
     }
   }
 
@@ -926,6 +967,12 @@ namespace fan::audio {
       return -1;
     }
     return opus_encode_float((OpusEncoder*)state, pcm, stream_frame_size, out, capacity);
+  }
+
+  void opus_encoder_t::set_expected_loss(std::int32_t percent) {
+    if (state) {
+      opus_encoder_ctl((OpusEncoder*)state, OPUS_SET_PACKET_LOSS_PERC(std::clamp(percent, 0, 30)));
+    }
   }
 
   opus_decoder_t::~opus_decoder_t() {
