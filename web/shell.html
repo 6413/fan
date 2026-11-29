@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fan</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1a1a1a; }
+  #canvas { display: block; outline: none; }
+  #msg { position: fixed; inset: 0; display: none; place-items: center; color: #ddd; font: 16px sans-serif; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<div id="msg"></div>
+<script>
+  var Module = { canvas: document.getElementById('canvas'), print: console.log, printErr: console.error };
+  function fail(text) { var m = document.getElementById('msg'); m.textContent = text; m.style.display = 'grid'; }
+  (async () => {
+    var adapter = navigator.gpu && await navigator.gpu.requestAdapter();
+    if (!adapter) return fail('WebGPU is not available in this browser');
+    Module.preinitializedWebGPUDevice = await adapter.requestDevice();
+    var s = document.createElement('script');
+    s.src = 'index.js';
+    document.body.appendChild(s);
+  })();
+</script>
+</body>
+</html>

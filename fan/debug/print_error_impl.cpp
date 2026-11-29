@@ -133,10 +133,12 @@ namespace fan {
         return;
       }
       std::string msg = "CRASH: " + what;
+#if !defined(__EMSCRIPTEN__)
       try {
         msg += std::format("\n{}", std::stacktrace::current(1));
       }
       catch (...) {}
+#endif
       write_crash_to_disk(msg);
     }
 
@@ -249,7 +251,9 @@ namespace fan {
   void throw_error_impl(const char* reason) {
     std::string res(reason);
     if (res.size()) {
+#if !defined(__EMSCRIPTEN__)
       res += std::format("\n{}", std::stacktrace::current());
+#endif
       write_error_to_disk(res);
       push_memory_log(res, log_level_e::error);
     }

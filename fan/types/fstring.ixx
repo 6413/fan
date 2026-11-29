@@ -373,9 +373,16 @@ export namespace fan {
   }
 
   f64_t parse_f64(fan::str_view_t str) {
+#if defined(__EMSCRIPTEN__)
+    std::string s(str);
+    char* end;
+    f64_t result = std::strtod(s.c_str(), &end);
+    return end != s.c_str() ? result : 0;
+#else
     f64_t result = 0;
     auto [ptr, ec] = std::from_chars(str.data(), str.data() + str.size(), result);
     return ec == std::errc {} ? result : 0;
+#endif
   }
 
   template <typename R>

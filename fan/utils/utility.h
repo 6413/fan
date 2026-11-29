@@ -244,6 +244,9 @@ enum class name { __VA_ARGS__ }
   #define FAN_UNIQUE_CALL_PASS line
 #endif
 
+#if defined(__EMSCRIPTEN__)
+  #include <type_traits>
+#endif
 #pragma pack(push, 1)
   #include <fan/types/bll_types.h>
 #pragma pack(pop)

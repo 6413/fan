@@ -8,9 +8,13 @@ module;
   #include <fan/imgui/ImGuizmo.h>
 #endif
 
-#include <vulkan/vulkan.h>
-
 #include <fan/utils/utility.h>
+
+#if defined(FAN_WASM)
+  #include <webgpu/webgpu.h>
+#else
+  #include <vulkan/vulkan.h>
+#endif
 
 // clang with the MSVC STL: std::convertible_to is not visible through import std here otherwise
 #if defined(_MSC_VER) && defined(__clang__)
@@ -459,6 +463,9 @@ export namespace fan::graphics::gui {
     return g_gui_initialized;
   }
 
+#if defined(FAN_WASM)
+  void init(GLFWwindow* window, WGPUDevice device, WGPUTextureFormat render_target_format);
+#else
   void init(
     GLFWwindow* window,
     VkInstance instance,
@@ -488,6 +495,7 @@ export namespace fan::graphics::gui {
     VkSampleCountFlagBits msaa_samples,
     void (*check_vk_result)(int)
   );
+#endif
 
   void init_fonts();
   // merges fonts/twemoji into the gui fonts; call before the engine creates its gui
@@ -495,7 +503,11 @@ export namespace fan::graphics::gui {
   bool has_glyph(std::uint32_t codepoint);
   void load_emojis();
 
+#if defined(FAN_WASM)
+  void shutdown_graphics_context();
+#else
   void shutdown_graphics_context(VkDevice device);
+#endif
 
   void shutdown_window_context();
   void destroy();
@@ -503,6 +515,9 @@ export namespace fan::graphics::gui {
   void new_frame();
   void end_frame();
 
+#if defined(FAN_WASM)
+  void render(WGPURenderPassEncoder pass);
+#else
   typedef void (*ImGuiFrameRenderFunc)(void* context, VkResult, fan::color);
 
   void render(
@@ -514,6 +529,7 @@ export namespace fan::graphics::gui {
     VkCommandBuffer& cmd_buffer,
     ImGuiFrameRenderFunc render_func
   );
+#endif
 
   void profile_heap(void* (*dynamic_malloc)(std::size_t, void*), void (*dynamic_free)(void*, void*));
 

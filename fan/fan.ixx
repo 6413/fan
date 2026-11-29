@@ -1,5 +1,9 @@
 export module fan;
 
+#if defined(FAN_WEB)
+  export import fan.web;
+#else
+
 export import fan.types;
 export import fan.types.vector;
 export import fan.types.color;
@@ -141,3 +145,4 @@ export import fan.network.crypto;
 #endif
 
 export import fan.compression;
+#endif

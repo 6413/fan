@@ -9,9 +9,17 @@ module;
   #include <fan/imgui/imgui_internal.h>
   #include <fan/imgui/ImGuizmo.h>
   #include <fan/graphics/gui/imgui_themes.h>
-  #include <fan/imgui/misc/freetype/imgui_freetype.h>
+  #if defined(IMGUI_ENABLE_FREETYPE)
+    #include <fan/imgui/misc/freetype/imgui_freetype.h>
+  #else
+    enum { ImGuiFreeTypeBuilderFlags_LoadColor = 0, ImGuiFreeTypeBuilderFlags_LightHinting = 0 };
+  #endif
+  #if defined(FAN_WASM)
+    #include <fan/imgui/imgui_impl_wgpu.h>
+  #else
     #include <vulkan/vulkan.h>
     #include <fan/imgui/imgui_impl_vulkan.h>
+  #endif
   #ifndef GLFW_INCLUDE_NONE
     #define GLFW_INCLUDE_NONE
   #endif
@@ -1774,20 +1782,7 @@ namespace fan::graphics::gui {
     return ImGui::GetCurrentContext();
   }
 
-  void init(
-    GLFWwindow* window,
-    VkInstance instance,
-    VkPhysicalDevice physical_device,
-    VkDevice device,
-    std::uint32_t queue_family,
-    VkQueue graphics_queue,
-    VkDescriptorPool descriptor_pool,
-    VkRenderPass render_pass,
-    std::uint32_t image_count,
-    std::uint32_t min_image_count,
-    VkSampleCountFlagBits msaa_samples,
-    void (*check_vk_result)(int)
-  ) {
+  static void init_context() {
     ImGui::CreateContext();
     ImPlot::CreateContext();
     auto& input_map = ImPlot::GetInputMap();
@@ -1806,6 +1801,35 @@ namespace fan::graphics::gui {
     style.FrameRounding = 5.f;
     style.FramePadding = ImVec2(12.f, 5.f);
     style.Colors[ImGuiCol_WindowBg].w = 1.0f;
+  }
+
+#if defined(FAN_WASM)
+  void init(GLFWwindow* window, WGPUDevice device, WGPUTextureFormat render_target_format) {
+    init_context();
+    ImGui_ImplGlfw_InitForOther(window, true);
+    ImGui_ImplWGPU_InitInfo init_info;
+    init_info.Device = device;
+    init_info.RenderTargetFormat = render_target_format;
+    ImGui_ImplWGPU_Init(&init_info);
+    imgui_themes::dark();
+    is_gui_initialized() = true;
+  }
+#else
+  void init(
+    GLFWwindow* window,
+    VkInstance instance,
+    VkPhysicalDevice physical_device,
+    VkDevice device,
+    std::uint32_t queue_family,
+    VkQueue graphics_queue,
+    VkDescriptorPool descriptor_pool,
+    VkRenderPass render_pass,
+    std::uint32_t image_count,
+    std::uint32_t min_image_count,
+    VkSampleCountFlagBits msaa_samples,
+    void (*check_vk_result)(int)
+  ) {
+    init_context();
 
     init_graphics_context(
       window,
@@ -1859,6 +1883,7 @@ namespace fan::graphics::gui {
 
     ImGui_ImplVulkan_Init(&init_info);
   }
+#endif
 
   struct font_load_info_t {
     font_t** dest;
@@ -2022,7 +2047,9 @@ namespace fan::graphics::gui {
   void load_font_family(void (*custom_font_cb)(f32_t) = [](f32_t) {}) {
     auto& io = get_io();
     io.Fonts->Clear();
+#if defined(IMGUI_ENABLE_FREETYPE)
     io.Fonts->FontBuilderIO = ImGuiFreeType::GetBuilderForFreeType();
+#endif
     io.Fonts->FontBuilderFlags |= ImGuiFreeTypeBuilderFlags_LoadColor | ImGuiFreeTypeBuilderFlags_LightHinting;
 
     auto& paths = get_font_paths();
@@ -2112,10 +2139,17 @@ namespace fan::graphics::gui {
     emojis_enabled = true;
   }
 
+#if defined(FAN_WASM)
+  void shutdown_graphics_context() {
+    ImGui_ImplWGPU_Shutdown();
+    ImGui_ImplGlfw_Shutdown();
+  }
+#else
   void shutdown_graphics_context(VkDevice device) {
     ImGui_ImplVulkan_Shutdown();
     ImGui_ImplGlfw_Shutdown();
   }
+#endif
 
   void shutdown_window_context() {
     ImPlot::DestroyContext();
@@ -2138,10 +2172,18 @@ namespace fan::graphics::gui {
         }
       }
       load_font_family();
+#if defined(FAN_WASM)
+      ImGui_ImplWGPU_InvalidateDeviceObjects();
+#else
       ImGui_ImplVulkan_CreateFontsTexture();
+#endif
     }
     ImGui_ImplGlfw_NewFrame();
+#if defined(FAN_WASM)
+    ImGui_ImplWGPU_NewFrame();
+#else
     ImGui_ImplVulkan_NewFrame();
+#endif
     ImGui::NewFrame();
     force_want_io_for_frame() = false;
     detail::want_io_ignore_list().clear();
@@ -2166,6 +2208,12 @@ namespace fan::graphics::gui {
     }
   }
 
+#if defined(FAN_WASM)
+  void render(WGPURenderPassEncoder pass) {
+    ImGui::Render();
+    ImGui_ImplWGPU_RenderDrawData(ImGui::GetDrawData(), pass);
+  }
+#else
   void render(
     bool render_shapes_top,
     void* context,
@@ -2183,6 +2231,7 @@ namespace fan::graphics::gui {
       ImGui::RenderPlatformWindowsDefault();
     }
   }
+#endif
 
   void profile_heap(void* (*dynamic_malloc)(std::size_t, void*), void (*dynamic_free)(void*, void*)) {
     ImGui::SetAllocatorFunctions(dynamic_malloc, dynamic_free);
