@@ -364,6 +364,7 @@ export namespace fan {
     bool is_maximized() const;
     // minimized on Windows puts the window at -32000,-32000: not a position to remember
     bool is_minimized() const;
+    void minimize();
     GLFWmonitor* get_current_monitor();
     fan::vec2 get_primary_monitor_resolution();
     fan::vec2 get_current_monitor_resolution();

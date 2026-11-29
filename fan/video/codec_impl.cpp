@@ -1164,7 +1164,8 @@ namespace fan {
         current_codec_ = detected_codec;
 
         bool hw_success = false;
-        if (allow_hardware_) {
+        // cpu_only: a codec switch picks the decoder again here, the graphics card stays out of it then too
+        if (allow_hardware_ && !cpu_only) {
           try {
             hw_success = find_and_init_hw_decoder(detected_codec);
           }

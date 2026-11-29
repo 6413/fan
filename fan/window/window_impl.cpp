@@ -719,6 +719,12 @@ namespace fan {
     return glfw_window && glfwGetWindowAttrib(glfw_window, GLFW_ICONIFIED) == GLFW_TRUE;
   }
 
+  void window_t::minimize() {
+    if (glfw_window) {
+      glfwIconifyWindow(glfw_window);
+    }
+  }
+
   void window_t::set_position(const fan::vec2& position) {
   #if defined(fan_platform_windows)
     GLFWmonitor* m = get_current_monitor();
