@@ -854,7 +854,10 @@ namespace fan {
         glfwRestoreWindow(glfw_window);
       }
       compact = true;
-      glfwSetWindowAttrib(glfw_window, GLFW_DECORATED, GLFW_FALSE);
+      // Wayland doesn't let a program move its own window: there it keeps its frame, the compositor moves and sizes it
+      if (!is_wayland()) {
+        glfwSetWindowAttrib(glfw_window, GLFW_DECORATED, GLFW_FALSE);
+      }
       glfwSetWindowAttrib(glfw_window, GLFW_FLOATING, GLFW_TRUE);
       int wx = 0, wy = 0, ww = 0, wh = 0;
       glfwGetMonitorWorkarea(get_current_monitor(), &wx, &wy, &ww, &wh);
