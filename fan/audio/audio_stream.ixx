@@ -528,6 +528,8 @@ export namespace fan::audio {
     bool open();
     void close();
     std::int32_t decode(const std::uint8_t* data, std::int32_t size, f32_t* pcm);
+    // the packet before data, rebuilt from the copy data carries of it (FEC), when that one was lost
+    std::int32_t decode_fec(const std::uint8_t* data, std::int32_t size, f32_t* pcm);
     std::int32_t conceal(f32_t* pcm);
 
     void* state = nullptr;

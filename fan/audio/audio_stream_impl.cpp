@@ -904,6 +904,12 @@ namespace fan::audio {
       return false;
     }
     opus_encoder_ctl(encoder, OPUS_SET_BITRATE(bitrate));
+    if (voice) {
+      // each packet also carries a rougher copy of the one before it: one lost packet is rebuilt from the next instead
+      // of guessed. Tuned for a few percent loss, it costs little of the bitrate
+      opus_encoder_ctl(encoder, OPUS_SET_INBAND_FEC(1));
+      opus_encoder_ctl(encoder, OPUS_SET_PACKET_LOSS_PERC(10));
+    }
     state = encoder;
     return true;
   }
@@ -949,6 +955,13 @@ namespace fan::audio {
       return -1;
     }
     return opus_decode_float((OpusDecoder*)state, data, size, pcm, stream_frame_size, 0);
+  }
+
+  std::int32_t opus_decoder_t::decode_fec(const std::uint8_t* data, std::int32_t size, f32_t* pcm) {
+    if (!state) {
+      return -1;
+    }
+    return opus_decode_float((OpusDecoder*)state, data, size, pcm, stream_frame_size, 1);
   }
 
   std::int32_t opus_decoder_t::conceal(f32_t* pcm) {
