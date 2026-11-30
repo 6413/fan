@@ -1339,6 +1339,12 @@ namespace fan {
         if (std::filesystem::exists("curl-ca-bundle.crt", ca_error)) {
           curl_easy_setopt(curl, CURLOPT_CAINFO, "curl-ca-bundle.crt");
         }
+#if defined(_WIN32)
+        else {
+          // curl built with OpenSSL has no CA store of its own on Windows: use the Windows certificate store.
+          curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, (long)CURLSSLOPT_NATIVE_CA);
+        }
+#endif
       }
 
       async_request_t::~async_request_t() {
