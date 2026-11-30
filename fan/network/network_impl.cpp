@@ -1333,7 +1333,12 @@ namespace fan {
         curl_easy_setopt(curl, CURLOPT_USERAGENT, config.user_agent.c_str());
         curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
-        curl_easy_setopt(curl, CURLOPT_CAINFO, "curl-ca-bundle.crt");
+        // Only use the bundled certificate file when the app ships one. Setting a path that isn't there made every
+        // HTTPS request fail, even on systems with a normal CA store.
+        std::error_code ca_error;
+        if (std::filesystem::exists("curl-ca-bundle.crt", ca_error)) {
+          curl_easy_setopt(curl, CURLOPT_CAINFO, "curl-ca-bundle.crt");
+        }
       }
 
       async_request_t::~async_request_t() {
