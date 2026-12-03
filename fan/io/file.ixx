@@ -64,19 +64,23 @@ export namespace fan {
 			bool close(file_t* f);
 			bool read(file_t* f, void* data, std::uint64_t size, std::uint64_t elements);
 			bool write(file_t* f, void* data, std::uint64_t size, std::uint64_t elements);
-			std::uint64_t size(const std::string& filename);
+			std::uint64_t size(const std::string& filename,
+				std::source_location loc = std::source_location::current());
 
 			bool write(std::string_view path, const std::string& data, fs_mode mode);
 
-			std::vector<std::string> read_line(const std::string& path);
+			std::vector<std::string> read_line(const std::string& path,
+				std::source_location loc = std::source_location::current());
 			bool try_write(std::string path, const std::string& data, fs_mode mode);
 			std::string get_exe_path();
 
 			std::filesystem::path find_relative_path(std::string_view file_path,
 				const std::source_location& location = std::source_location::current());
 
-			std::uint64_t file_size(std::string_view path);
-			bool read_bytes(std::string_view path, void* dst, std::size_t size);
+			std::uint64_t file_size(std::string_view path,
+				std::source_location loc = std::source_location::current());
+			bool read_bytes(std::string_view path, void* dst, std::size_t size,
+				std::source_location loc = std::source_location::current());
 
 			bool read(std::string_view path, std::string* str, std::size_t length,
 				std::source_location loc = std::source_location::current());
@@ -86,21 +90,23 @@ export namespace fan {
 				std::source_location loc = std::source_location::current());
 
 			template <typename T = std::uint8_t>
-			std::vector<T> read_binary(std::string_view path) {
-				auto sz = file_size(path);
+			std::vector<T> read_binary(std::string_view path,
+				std::source_location loc = std::source_location::current()) {
+				auto sz = file_size(path, loc);
 				if (!sz || sz % sizeof(T)) { return {}; }
 				std::vector<T> v(sz / sizeof(T));
-				if (!read_bytes(path, v.data(), sz)) { return {}; }
+				if (!read_bytes(path, v.data(), sz, loc)) { return {}; }
 				return v;
 			}
 
 			template <typename T = std::uint8_t, path_t P>
-			std::vector<T> read_binary(P&& path) {
+			std::vector<T> read_binary(P&& path,
+				std::source_location loc = std::source_location::current()) {
 				std::string s = to_str(std::forward<P>(path));
-				auto sz = file_size(s);
+				auto sz = file_size(s, loc);
 				if (!sz || sz % sizeof(T)) { return {}; }
 				std::vector<T> v(sz / sizeof(T));
-				if (!read_bytes(s, v.data(), sz)) { return {}; }
+				if (!read_bytes(s, v.data(), sz, loc)) { return {}; }
 				return v;
 			}
 
@@ -149,11 +155,15 @@ export namespace fan {
 			bool exists(P&& p) { return exists(std::string_view(to_str(std::forward<P>(p)))); }
 
 			template <path_t P>
-			std::uint64_t file_size(P&& p) { return file_size(std::string_view(to_str(std::forward<P>(p)))); }
+			std::uint64_t file_size(P&& p,
+				std::source_location loc = std::source_location::current()) {
+				return file_size(std::string_view(to_str(std::forward<P>(p))), loc);
+			}
 
 			template <path_t P>
-			bool read_bytes(P&& p, void* dst, std::size_t sz) {
-				return read_bytes(std::string_view(to_str(std::forward<P>(p))), dst, sz);
+			bool read_bytes(P&& p, void* dst, std::size_t sz,
+				std::source_location loc = std::source_location::current()) {
+				return read_bytes(std::string_view(to_str(std::forward<P>(p))), dst, sz, loc);
 			}
 
 			template <path_t P>
@@ -168,6 +178,53 @@ export namespace fan {
 				return read(std::string_view(to_str(std::forward<P>(p))), success, loc);
 			}
 
+			// the file split at `split` (default: lines), each piece turned into T; spaces and \r around a piece are
+			// dropped, empty pieces and ones that aren't a T are skipped. T: any number type or std::string.
+			// auto v = fan::io::file::read_lines<int>("numbers.txt");
+			template <typename T = std::string, path_t P>
+			std::vector<T> read_lines(P&& p, std::string_view split = "\n",
+				std::source_location loc = std::source_location::current()) {
+				std::vector<T> out;
+				bool success = false;
+				std::string s = read(std::string_view(to_str(std::forward<P>(p))), &success, loc);
+				if (!success || split.empty()) {
+					return out;
+				}
+				std::size_t at = 0;
+				while (at <= s.size()) {
+					std::size_t next = s.find(split, at);
+					if (next == std::string::npos) {
+						next = s.size();
+					}
+					std::string_view piece(s.data() + at, next - at);
+					while (!piece.empty() && std::isspace((unsigned char)piece.front())) piece.remove_prefix(1);
+					while (!piece.empty() && std::isspace((unsigned char)piece.back())) piece.remove_suffix(1);
+					if (!piece.empty()) {
+						if constexpr (std::is_same_v<T, std::string>) {
+							out.emplace_back(piece);
+						}
+						else if constexpr (std::is_floating_point_v<T>) {
+							std::string tmp(piece);
+							char* end = nullptr;
+							long double v = std::strtold(tmp.c_str(), &end);
+							if (end != tmp.c_str()) {
+								out.push_back((T)v);
+							}
+						}
+						else {
+							if (piece.front() == '+') piece.remove_prefix(1);
+							T v{};
+							auto [ptr, ec] = std::from_chars(piece.data(), piece.data() + piece.size(), v);
+							if (ec == std::errc{}) {
+								out.push_back(v);
+							}
+						}
+					}
+					at = next + split.size();
+				}
+				return out;
+			}
+
 			template <path_t P>
 			std::filesystem::path find_relative_path(P&& p,
 				const std::source_location& loc = std::source_location::current()) {
@@ -175,7 +232,10 @@ export namespace fan {
 			}
 
 			template <path_t P>
-			std::uint64_t file_size_p(P&& p) { return file_size(std::forward<P>(p)); }
+			std::uint64_t file_size_p(P&& p,
+				std::source_location loc = std::source_location::current()) {
+				return file_size(std::forward<P>(p), loc);
+			}
 
 			bool is_pe(const fan::bytes_t& d);
 			bool is_temp_file(std::string_view path);
@@ -213,7 +273,8 @@ export namespace fan {
 		}
 	}
 
-	std::pair<std::size_t, std::string> find_in_file(std::string_view path, std::string_view needle);
+	std::pair<std::size_t, std::string> find_in_file(std::string_view path, std::string_view needle,
+		std::source_location loc = std::source_location::current());
 }
 
 export namespace fan::path {

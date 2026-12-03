@@ -24,7 +24,7 @@ import fan.types.fstring;
 #include <unistd.h>
 #include <limits.h>
 #ifndef PATH_MAX
-  #define PATH_MAX 4096
+	#define PATH_MAX 4096
 #endif
 #endif
 
@@ -151,13 +151,13 @@ namespace fan::io::file {
 		return 0;
 	}
 
-	std::uint64_t size(const std::string& filename) {
-		std::ifstream f(filename.c_str(), std::ifstream::ate | std::ifstream::binary);
-		return f.tellg();
+	std::uint64_t size(const std::string& filename, std::source_location loc) {
+		return file_size(filename, loc);
 	}
 
-	std::vector<std::string> read_line(const std::string& path) {
-		std::ifstream file(path.c_str(), std::ifstream::binary);
+	std::vector<std::string> read_line(const std::string& path, std::source_location loc) {
+		auto r = find_relative_path(path, loc).generic_string();
+		std::ifstream file(r.empty() ? path : r, std::ifstream::binary);
 		if (file.fail()) fan::throw_error("path does not exist:" + path);
 		std::vector<std::string> data;
 		for (std::string line; std::getline(file, line);)
@@ -188,12 +188,12 @@ namespace fan::io::file {
 	#endif
 	}
 
-	std::uint64_t file_size(std::string_view path) {
+	static std::uint64_t file_size_raw(std::string_view path) {
 		std::ifstream f(std::string(path), std::ifstream::ate | std::ifstream::binary);
 		return f.good() ? static_cast<std::uint64_t>(f.tellg()) : 0;
 	}
 
-	bool read_bytes(std::string_view path, void* dst, std::size_t size) {
+	static bool read_bytes_raw(std::string_view path, void* dst, std::size_t size) {
 		std::ifstream f(std::string(path), std::ifstream::binary);
 		if (!f.good()) return false;
 		f.read(static_cast<char*>(dst), size);
@@ -205,35 +205,35 @@ namespace fan::io::file {
 		return r.empty() ? std::string {} : r.generic_string();
 	}
 
+	std::uint64_t file_size(std::string_view path, std::source_location loc) {
+		auto r = resolve(path, loc);
+		return r.empty() ? 0 : file_size_raw(r);
+	}
+
+	bool read_bytes(std::string_view path, void* dst, std::size_t size, std::source_location loc) {
+		auto r = resolve(path, loc);
+		return !r.empty() && read_bytes_raw(r, dst, size);
+	}
+
 	bool read(std::string_view path, std::string* str, std::size_t length,
 		std::source_location loc) {
-		if (read_bytes(path, str->data(), length)) return false;
-		auto r = resolve(path, loc);
-		if (r.empty()) return true;
 		str->resize(length);
-		return !read_bytes(r, str->data(), length);
+		return !read_bytes(path, str->data(), length, loc);
 	}
 
 	bool read(std::string_view path, std::string* str,
 		std::source_location loc) {
-		auto sz = file_size(path);
-		if (!sz) {
-			auto r = resolve(path, loc);
-			if (r.empty()) return true;
-			sz = file_size(r);
-			if (!sz) return true;
-			str->resize(sz);
-			return !read_bytes(r, str->data(), sz);
-		}
+		auto sz = file_size(path, loc);
+		if (!sz) return true;
 		str->resize(sz);
-		return !read_bytes(path, str->data(), sz);
+		return !read_bytes(path, str->data(), sz, loc);
 	}
 
 	std::string read(std::string_view path, bool* success,
 		std::source_location loc) {
 		std::string data;
 		bool ret = read(path, &data, loc);
-		if (success) *success = ret;
+		if (success) *success = !ret;
 		return data;
 	}
 
@@ -390,8 +390,9 @@ namespace fan::io::file {
 
 namespace fan {
 	std::pair<std::size_t, std::string>
-	find_in_file(std::string_view path, std::string_view needle) {
-			std::ifstream file(std::string(path), std::ios::binary);
+	find_in_file(std::string_view path, std::string_view needle, std::source_location loc) {
+			auto resolved = fan::io::file::find_relative_path(path, loc).generic_string();
+			std::ifstream file(resolved.empty() ? std::string(path) : resolved, std::ios::binary);
 			if (!file)
 					return {0, {}};
 
