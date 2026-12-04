@@ -143,6 +143,26 @@ export namespace fan {
       return false;
     }
 
+    // the decoders share one device (one CUDA context) per type: each one made its own, and a CUDA context alone takes
+    // a lot of graphics memory. With the watched stream and the corner preview both on an NVIDIA card that ran the
+    // card out of memory on Linux (the watched picture lost its colour plane). NVIDIA recommends sharing it. Kept for
+    // the whole run
+    inline bool shared_decoder_device(AVBufferRef** out, AVHWDeviceType type) {
+      static std::mutex mutex;
+      static std::unordered_map<int, AVBufferRef*> devices;
+      std::lock_guard lock(mutex);
+      auto found = devices.find((int)type);
+      if (found == devices.end()) {
+        AVBufferRef* device = nullptr;
+        if (!create_hw_device(&device, type)) {
+          return false;
+        }
+        found = devices.emplace((int)type, device).first;
+      }
+      *out = av_buffer_ref(found->second);
+      return *out != nullptr;
+    }
+
     struct libav_encoder_t {
       struct gpu_state_t;
 
@@ -450,6 +470,9 @@ export namespace fan {
       // decodes on the CPU only: a second picture (the corner preview) doesn't take another hardware decoder and its
       // graphics memory from the main one
       bool cpu_only = false;
+      // "WxH": an NVIDIA decoder gives its pictures this size, scaled on the card (the corner preview: a quarter of
+      // the memory for its output and zero copy buffers). Empty: the stream's own size. Read when the decoder opens
+      std::string resize_to;
 
       static std::unordered_map<std::string, std::vector<std::string>> get_hw_decoder_names() {
         return {
@@ -494,7 +517,7 @@ export namespace fan {
         };
 
         for (const auto& [type, name] : hw_types) {
-          if (create_hw_device(&hw_device_ctx_, type)) {
+          if (shared_decoder_device(&hw_device_ctx_, type)) {
             hw_type_ = type;
 
             hw_pixel_format_ = get_hw_pixel_format(type);

@@ -1037,7 +1037,9 @@ namespace fan {
           av_opt_set_int(codec_ctx_->priv_data, "drop_second_field", 1, 0);
           av_opt_set(codec_ctx_->priv_data, "deint", "weave", 0);
           av_opt_set_int(codec_ctx_->priv_data, "crop", 0, 0);
-          av_opt_set_int(codec_ctx_->priv_data, "resize", 0, 0);
+          if (!resize_to.empty()) {
+            av_opt_set(codec_ctx_->priv_data, "resize", resize_to.c_str(), 0);
+          }
 
           codec_ctx_->has_b_frames = 0;
           codec_ctx_->delay = 1;

@@ -1894,7 +1894,10 @@ fan::graphics::screen_decode_t::decode_data_t fan::graphics::screen_decode_t::de
 
     }
     update_flags = 0;
-    reload_codec_cb();
+    // the corner preview's decoder has none
+    if (reload_codec_cb) {
+      reload_codec_cb();
+    }
 
   }
 
