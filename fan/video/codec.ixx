@@ -526,15 +526,24 @@ export namespace fan {
       }
 
       bool find_and_init_sw_decoder(const std::string& codec_type) {
-        std::unordered_map<std::string, std::string> sw_decoders = {
-          {"h264", "h264"}, {"hevc", "hevc"}, {"av1", "av1"}, {"vp9", "vp9"}
+        // first one this FFmpeg has. AV1: FFmpeg's own "av1" decodes only with a graphics card attached, on the CPU it
+        // gives no picture at all (it failed every frame and was opened again every 5); dav1d or libaom decode on the CPU
+        std::unordered_map<std::string, std::vector<std::string>> sw_decoders = {
+          {"h264", {"h264"}}, {"hevc", {"hevc"}}, {"av1", {"libdav1d", "libaom-av1", "av1"}}, {"vp9", {"vp9"}}
         };
 
-        auto it = sw_decoders.find(codec_type);
-        if (it == sw_decoders.end()) return false;
+        auto found = sw_decoders.find(codec_type);
+        if (found == sw_decoders.end()) return false;
 
         init_ffmpeg_logging();
-        codec_ = avcodec_find_decoder_by_name(it->second.c_str());
+        codec_ = nullptr;
+        std::string chosen;
+        for (const auto& name : found->second) {
+          if ((codec_ = avcodec_find_decoder_by_name(name.c_str()))) {
+            chosen = name;
+            break;
+          }
+        }
         if (!codec_) return false;
 
         codec_ctx_ = avcodec_alloc_context3(codec_);
@@ -549,8 +558,12 @@ export namespace fan {
           codec_ctx_->flags |= AV_CODEC_FLAG_LOW_DELAY;
         }
 
+        if (chosen == "libdav1d") {
+          // a picture out for every frame in: dav1d's frame threads hold frames back otherwise
+          av_opt_set_int(codec_ctx_->priv_data, "max_frame_delay", 1, 0);
+        }
         if (avcodec_open2(codec_ctx_, codec_, nullptr) == 0) {
-          codec_name_ = it->second;
+          codec_name_ = chosen;
 
           using_hardware_ = false;
           return true;
