@@ -96,6 +96,14 @@ export namespace fan {
       std::uint64_t texture_generation = 0;
       fan::vec2i monitor_origin = 0;
       bool switch_output(std::uintptr_t monitor);
+      // The physical monitor being shared (its device path), so the share stays on it when Windows renumbers the
+      // monitors or changes which one is the main display, as turning another monitor on does. Its HMONITOR can
+      // change then too: target_monitor is pointed at the new one
+      std::wstring pinned_path;
+      std::uintptr_t pinned_for = ~(std::uintptr_t)0;
+      std::chrono::steady_clock::time_point next_pin_check;
+      std::uintptr_t pinned_target();
+      void pin_opened_monitor(std::uintptr_t want);
 
     private:
       bool acquire_window(std::uint32_t timeout_ms);

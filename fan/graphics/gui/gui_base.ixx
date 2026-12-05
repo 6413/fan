@@ -1397,8 +1397,32 @@ export namespace fan::graphics::gui {
     return fan::color((c & 0xff) / 255.f, ((c >> 8) & 0xff) / 255.f, ((c >> 16) & 0xff) / 255.f, (c >> 24) / 255.f);
   }
 
+  // Search text of a settings panel. While it is not empty, settings_row and settings_switch skip the ones whose name
+  // (or hint) does not have it, and the panel's section titles hide, so only the matches are left
+  inline std::string settings_filter;
+  inline bool settings_filtering() {
+    return !settings_filter.empty();
+  }
+  inline bool settings_filter_hides(std::string_view label, std::string_view extra = {}) {
+    if (settings_filter.empty()) {
+      return false;
+    }
+    auto has = [](std::string_view text, std::string_view word) {
+      if (auto hidden = text.find("##"); hidden != std::string_view::npos) {
+        text = text.substr(0, hidden);
+      }
+      return std::search(text.begin(), text.end(), word.begin(), word.end(), [](char a, char b) {
+        return std::tolower((unsigned char)a) == std::tolower((unsigned char)b);
+      }) != text.end();
+    };
+    return !has(label, settings_filter) && (extra.empty() || !has(extra, settings_filter));
+  }
+
   // a section title: small, in the accent, with a thin line under it
   inline void settings_section(const char* title) {
+    if (settings_filtering()) {
+      return;
+    }
     gui::dummy(fan::vec2(0, 6.f));
     gui::text(palette_color(widget_palette.accent_text), title);
     fan::vec2 at = gui::get_cursor_screen_pos() - fan::vec2(0, 4.f);
@@ -1409,6 +1433,9 @@ export namespace fan::graphics::gui {
   // One setting: its name at the left, the control filling the rest of the row. A narrow panel puts the name above
   template <typename F>
   void settings_row(const char* label, F&& control) {
+    if (settings_filter_hides(label)) {
+      return;
+    }
     f32_t start = gui::get_cursor_pos_x();
     f32_t width = gui::get_content_region_avail().x;
     f32_t label_width = gui::calc_text_size("Resolution").x + 14.f;
@@ -1479,6 +1506,9 @@ export namespace fan::graphics::gui {
   // an on/off switch with its name at the left, the whole row is clickable
   inline bool settings_switch(const char* label, bool* value, const char* tooltip = nullptr,
     std::uint32_t accent = 0, std::uint32_t accent_hover = 0) {
+    if (settings_filter_hides(label, tooltip ? std::string_view(tooltip) : std::string_view{})) {
+      return false;
+    }
     // 0: the palette's
     accent = accent ? accent : widget_palette.accent;
     accent_hover = accent_hover ? accent_hover : widget_palette.accent_hover;

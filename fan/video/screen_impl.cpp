@@ -111,6 +111,96 @@ void fan::graphics::desktop_capture_t::release_duplication() {
   next_reopen = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
 }
 
+// the device path of the physical monitor shown on a display (\.\DISPLAY1), empty if none
+static std::wstring monitor_device_path(const wchar_t* gdi_name) {
+  UINT32 path_count = 0, mode_count = 0;
+  if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &path_count, &mode_count) != ERROR_SUCCESS) {
+    return {};
+  }
+  std::vector<DISPLAYCONFIG_PATH_INFO> paths(path_count);
+  std::vector<DISPLAYCONFIG_MODE_INFO> modes(mode_count);
+  if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &path_count, paths.data(), &mode_count, modes.data(), nullptr) != ERROR_SUCCESS) {
+    return {};
+  }
+  for (UINT32 i = 0; i < path_count; ++i) {
+    DISPLAYCONFIG_SOURCE_DEVICE_NAME source {};
+    source.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+    source.header.size = sizeof(source);
+    source.header.adapterId = paths[i].sourceInfo.adapterId;
+    source.header.id = paths[i].sourceInfo.id;
+    if (DisplayConfigGetDeviceInfo(&source.header) != ERROR_SUCCESS || wcscmp(source.viewGdiDeviceName, gdi_name) != 0) {
+      continue;
+    }
+    DISPLAYCONFIG_TARGET_DEVICE_NAME target {};
+    target.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+    target.header.size = sizeof(target);
+    target.header.adapterId = paths[i].targetInfo.adapterId;
+    target.header.id = paths[i].targetInfo.id;
+    if (DisplayConfigGetDeviceInfo(&target.header) == ERROR_SUCCESS && target.monitorDevicePath[0]) {
+      return target.monitorDevicePath;
+    }
+  }
+  return {};
+}
+
+static std::wstring monitor_device_path(HMONITOR monitor) {
+  MONITORINFOEXW info {};
+  info.cbSize = sizeof(info);
+  return GetMonitorInfoW(monitor, &info) ? monitor_device_path(info.szDevice) : std::wstring {};
+}
+
+struct monitor_by_path_t {
+  const std::wstring* path;
+  HMONITOR found;
+};
+static BOOL CALLBACK find_monitor_by_path(HMONITOR monitor, HDC, LPRECT, LPARAM param) {
+  auto* search = (monitor_by_path_t*)param;
+  if (monitor_device_path(monitor) == *search->path) {
+    search->found = monitor;
+    return FALSE;
+  }
+  return TRUE;
+}
+
+// the monitor to capture: the one asked for, or the pinned physical monitor where it is now
+std::uintptr_t fan::graphics::desktop_capture_t::pinned_target() {
+  std::uintptr_t want = target_monitor.load();
+  if (want != pinned_for || pinned_path.empty()) {
+    return want;
+  }
+  monitor_by_path_t search {&pinned_path, nullptr};
+  EnumDisplayMonitors(nullptr, nullptr, find_monitor_by_path, (LPARAM)&search);
+  std::uintptr_t now = (std::uintptr_t)search.found;
+  // turned off or unplugged: the asked one stays, the capture falls back to the main display until it is back
+  if (!now || now == want) {
+    return want;
+  }
+  // only if the user did not pick another one meanwhile
+  if (target_monitor.compare_exchange_strong(want, now)) {
+    pinned_for = now;
+    return now;
+  }
+  return want;
+}
+
+// called once an output is open for want: remembers the physical monitor behind it
+void fan::graphics::desktop_capture_t::pin_opened_monitor(std::uintptr_t want) {
+  if (want == pinned_for && !pinned_path.empty()) {
+    return;
+  }
+  std::wstring path = monitor_device_path((HMONITOR)opened_monitor);
+  if (path.empty()) {
+    return;
+  }
+  std::uintptr_t expected = want;
+  // the main display (0) becomes that monitor: it stays the shared one if Windows makes another one the main
+  if (want == 0 && !target_monitor.compare_exchange_strong(expected, opened_monitor)) {
+    return;
+  }
+  pinned_path = std::move(path);
+  pinned_for = want == 0 ? opened_monitor : want;
+}
+
 // how well an output fits: 2 the monitor asked for, 1 the main display, 0 another one, -1 not on the desktop
 static int capture_output_score(IDXGIOutput* output, std::uintptr_t want, DXGI_OUTPUT_DESC& desc) {
   if (output->GetDesc(&desc) != S_OK || !desc.AttachedToDesktop) {
@@ -130,7 +220,7 @@ bool fan::graphics::desktop_capture_t::open() {
 
   // the monitor asked for (target_monitor), else the main display, else any, on the adapter that drives it. The first
   // output of the first adapter was taken before, often not the main display
-  std::uintptr_t want = target_monitor.load();
+  std::uintptr_t want = pinned_target();
   IDXGIAdapter1* adapter = nullptr;
   IDXGIOutput* first_output = nullptr;
   int best = -1;
@@ -718,9 +808,18 @@ bool fan::graphics::desktop_capture_t::acquire(std::uint32_t timeout_ms) {
     return false; // the next frame comes from the new device
   }
 
+  // a change to the monitors (one turned on) can move the pinned one: looked up now and then, not every frame
+  bool pin_check = now >= next_pin_check;
+  if (pin_check) {
+    next_pin_check = now + std::chrono::seconds(1);
+    pinned_target();
+  }
   std::uintptr_t want = target_monitor.load();
   bool want_primary = want == 0;
   bool matches = want_primary ? captured_primary : (opened_monitor == want);
+  if (pin_check && matches && output) {
+    pin_opened_monitor(want);
+  }
   if (!matches && now >= next_switch_try) {
     next_switch_try = now + std::chrono::milliseconds(500);
     switch_output(want);

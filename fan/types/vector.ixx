@@ -600,3 +600,33 @@ export namespace fan::math {
     return {t > 0.f ? (target.x - start.x) / t : 0.f, vy};
   }
 }
+
+export namespace fan {
+  // up, down, left, right (y grows down)
+  inline constexpr std::array<fan::vec2i, 4> dirs4{{{0, -1}, {0, 1}, {-1, 0}, {1, 0}}};
+
+  // bounds check for 2d grids indexed as g[y][x] (vector<vector<T>>, vector<string>, ...)
+  template <std::ranges::random_access_range G>
+    requires std::ranges::sized_range<G> &&
+             std::ranges::sized_range<std::ranges::range_reference_t<G>>
+  constexpr bool in_bounds(G&& g, fan::vec2i p) {
+    if (p.y < 0 || p.y >= std::ranges::ssize(g)) return false;
+    return p.x >= 0 && p.x < std::ranges::ssize(std::ranges::begin(g)[p.y]);
+  }
+
+  // returns g[p.y][p.x] or nullopt when out of bounds
+  template <typename G>
+  constexpr auto at(G&& g, fan::vec2i p)
+    -> std::optional<std::ranges::range_value_t<std::ranges::range_reference_t<G>>> {
+    if (!fan::in_bounds(g, p)) return std::nullopt;
+    return std::ranges::begin(std::ranges::begin(g)[p.y])[p.x];
+  }
+
+  // positions p+d, p+2d, ... while inside the grid (grid must outlive the view)
+  template <typename G>
+  constexpr auto ray(G& g, fan::vec2i p, fan::vec2i d = 1) {
+    return std::views::iota(1)
+      | std::views::transform([p, d](int i) { return p + d * i; })
+      | std::views::take_while([gp = std::addressof(g)](fan::vec2i q) { return fan::in_bounds(*gp, q); });
+  }
+}
