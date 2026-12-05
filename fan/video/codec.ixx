@@ -60,7 +60,7 @@ export namespace fan {
         SCALING_HIGHEST
       };
 
-      scaling_quality_e scaling_quality = SCALING_FAST;
+      scaling_quality_e scaling_quality = SCALING_HIGHEST;
 
       codec_type_e codec = H264;
       rate_control_e rate_control = CBR;

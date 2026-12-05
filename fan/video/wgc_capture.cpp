@@ -169,15 +169,10 @@ namespace fan::graphics::wgc {
     if (device && SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(dxgi.put())))) {
       thread = SUCCEEDED(dxgi->SetGPUThreadPriority(7));
     }
-    // the process's class in the GPU scheduler: HIGH needs no administrator, REALTIME would
-    using set_class_t = LONG(APIENTRY*)(HANDLE, int);
-    bool process = false;
-    if (HMODULE gdi = GetModuleHandleW(L"gdi32.dll")) {
-      if (auto set_class = (set_class_t)GetProcAddress(gdi, "D3DKMTSetProcessSchedulingPriorityClass")) {
-        process = set_class(GetCurrentProcess(), 4 /* D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH */) == 0;
-      }
-    }
-    return thread && process ? "high (process and device)" : process ? "high (process)" : thread ? "high (device)" : "normal (could not raise)";
+    // Only this device (the capture copy and the encoder), not the process's class in the GPU scheduler: the class
+    // covered the window's draws and the watched stream's decode too, 60 times a second they went ahead of the game's
+    // frames and a game in front lost about 20 fps while watching
+    return thread ? "high (device)" : "normal (could not raise)";
   }
 
   bool take(session_t* session, ID3D11Texture2D** texture, std::uint32_t& width, std::uint32_t& height) {
