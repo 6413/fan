@@ -196,6 +196,8 @@ export namespace fan::graphics {
     bool render_debug_memory = false;
     bool show_fps = false;
     bool render_settings_menu = 0;
+    // set by the app when it used this frame's settings key (Esc) itself, the menu then stays as it is
+    bool settings_key_used = false;
     bool allow_docking = true;
     bool gui_initialized = false;
     fan::graphics::gui::text_logger_t text_logger;
@@ -1242,6 +1244,8 @@ fan::graphics::texture_pack_t texture_pack;
   }
   bool&                                 get_render_settings_menu() { return gui.render_settings_menu;
   }
+  // the app used this frame's Esc (left full screen, closed something): the settings menu does not toggle on it
+  void use_settings_key() { gui.settings_key_used = true; }
   bool&                                 get_show_fps()             { return gui.show_fps;
   }
   bool&                                 get_allow_docking()        { return gui.allow_docking;

@@ -1712,7 +1712,8 @@ void loco_t::process_gui() {
   if (gui.render_console) {
     gui.console.render();
   }
-  if (!get_smenu(this)->keybind_menu.is_capturing() &&
+  bool settings_key_used = std::exchange(gui.settings_key_used, false);
+  if (!settings_key_used && !get_smenu(this)->keybind_menu.is_capturing() &&
     input.input_action.is_clicked(fan::actions::toggle_settings) &&
     !get_smenu(this)->keybind_menu.should_suppress_input()) {
     if (gui.render_console) {
