@@ -81,6 +81,13 @@ export namespace fan {
     constexpr bool operator!=(const color& c) const {
       return !(*this == c);
     }
+    // c.equals(1, 0, 0) compares r, g, b; c.equals(1, 0, 0, 0.5) also a. C++ doesn't allow c == {1, 0, 0}
+    constexpr bool equals(f32_t r, f32_t g, f32_t b) const {
+      return this->r == r && this->g == g && this->b == b;
+    }
+    constexpr bool equals(f32_t r, f32_t g, f32_t b, f32_t a) const {
+      return equals(r, g, b) && this->a == a;
+    }
     constexpr f32_t& operator[](std::size_t x) {
       return !x ? this->r : x == 1 ? this->g : x == 2 ? this->b : x == 3 ? this->a : this->a;
     }

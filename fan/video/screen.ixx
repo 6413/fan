@@ -651,6 +651,12 @@ export namespace fan {
 
       // read and clear by the cli after a failed screen_read: the portal was cancelled or the capture could not open
       bool take_capture_open_failed() { return capture_open_failed.exchange(false); }
+      // from another thread: stop waiting for a share dialog that is open (the share stopped, the app closes)
+      void cancel_capture_open() {
+      #if !defined(_WIN32) && defined(MD_SCR_HAS_CANCEL_PORTAL)
+        MD_SCR_cancel_portal();
+      #endif
+      }
 
       resolution_manager_t resolution_manager;
 

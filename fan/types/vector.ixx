@@ -94,6 +94,13 @@ export namespace fan {
     template <typename U> requires std::is_arithmetic_v<U>
     constexpr bool operator!=(U v) const { for (access_type_t i=0; i<N; ++i) { if (derived()[i] != (T)v) return true; } return false; }
 
+    // v.equals(1, 2.5): == with plain numbers, since C++ doesn't allow v == {1, 2.5}
+    template <typename... Args> requires (sizeof...(Args) == N && (std::is_arithmetic_v<Args> && ...))
+    constexpr bool equals(Args... args) const {
+      access_type_t i = 0;
+      return ((derived()[i++] == (T)args) && ...);
+    }
+
     explicit constexpr operator bool() const {
       for (access_type_t i = 0; i < N; ++i) { if (derived()[i] != T(0)) return true; } return false;
     }
