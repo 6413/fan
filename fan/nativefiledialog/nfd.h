@@ -50,6 +50,12 @@ nfdresult_t NFD_SaveDialog( const nfdchar_t *filterList,
                             const nfdchar_t *defaultPath,
                             nfdchar_t **outPath );
 
+/* save dialog with a file name already filled in (defaultName may be NULL) */
+nfdresult_t NFD_SaveDialogNamed( const nfdchar_t *filterList,
+                                 const nfdchar_t *defaultPath,
+                                 const nfdchar_t *defaultName,
+                                 nfdchar_t **outPath );
+
 
 /* select folder dialog */
 nfdresult_t NFD_PickFolder( const nfdchar_t *defaultPath,

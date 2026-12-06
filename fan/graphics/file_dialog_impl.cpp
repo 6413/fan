@@ -97,6 +97,18 @@ namespace fan::graphics {
       return *this;
     }
 
+    dialog_t& save_file_named(std::string_view filter, std::string_view name, std::string_view folder, file_cb_t on_done, dismissed_cb_t on_dismissed = {}) {
+      launch([f = std::string(filter), n = std::string(name), d = std::string(folder)]() -> std::optional<std::string> {
+        std::string storage; nfdchar_t* p = nullptr;
+        const char* path = d.empty() ? dialog_default_path(storage) : d.c_str();
+        if (NFD_SaveDialogNamed(dialog_filter(f), path, n.empty() ? nullptr : n.c_str(), &p) == NFD_OKAY && p) {
+          std::string res = p; std::free(p); return res;
+        }
+        return std::nullopt;
+      }, std::move(on_done), std::move(on_dismissed));
+      return *this;
+    }
+
     dialog_t& open_folder(file_cb_t on_done, dismissed_cb_t on_dismissed = {}) {
       launch([]() -> std::optional<std::string> {
         std::string storage; nfdchar_t* p = nullptr;
@@ -120,6 +132,9 @@ namespace fan::graphics {
   }
   dialog_t& open_folder(file_cb_t on_done, dismissed_cb_t on_dismissed) {
     static dialog_t d; return d.open_folder(std::move(on_done), std::move(on_dismissed));
+  }
+  dialog_t& save_file_named(std::string_view filter, std::string_view name, std::string_view folder, file_cb_t on_done, dismissed_cb_t on_dismissed) {
+    static dialog_t d; return d.save_file_named(filter, name, folder, std::move(on_done), std::move(on_dismissed));
   }
 
   fan::event::waitv_t<std::optional<std::string>> co_open_file(std::string_view filter) {

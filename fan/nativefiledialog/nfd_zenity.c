@@ -275,6 +275,16 @@ nfdresult_t NFD_SaveDialog( const nfdchar_t *filterList,
     return result;
 }
 
+/* zenity takes no separate file name: the name is not filled in */
+nfdresult_t NFD_SaveDialogNamed( const nfdchar_t *filterList,
+                                 const nfdchar_t *defaultPath,
+                                 const nfdchar_t *defaultName,
+                                 nfdchar_t **outPath )
+{
+    (void)defaultName;
+    return NFD_SaveDialog( filterList, defaultPath, outPath );
+}
+
 nfdresult_t NFD_PickFolder(const nfdchar_t *defaultPath,
     nfdchar_t **outPath)
 {

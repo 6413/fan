@@ -574,6 +574,14 @@ nfdresult_t NFD_SaveDialog( const nfdchar_t *filterList,
                             const nfdchar_t *defaultPath,
                             nfdchar_t **outPath )
 {
+    return NFD_SaveDialogNamed( filterList, defaultPath, NULL, outPath );
+}
+
+nfdresult_t NFD_SaveDialogNamed( const nfdchar_t *filterList,
+                                 const nfdchar_t *defaultPath,
+                                 const nfdchar_t *defaultName,
+                                 nfdchar_t **outPath )
+{
     nfdresult_t nfdResult = NFD_ERROR;
 
     HRESULT coResult = COMInit();
@@ -606,6 +614,17 @@ nfdresult_t NFD_SaveDialog( const nfdchar_t *filterList,
     if ( !SetDefaultPath( fileSaveDialog, defaultPath ) )
     {
         goto end;
+    }
+
+    if ( defaultName && *defaultName )
+    {
+        wchar_t *nameW = {0};
+        CopyNFDCharToWChar( defaultName, &nameW );
+        if ( nameW )
+        {
+            fileSaveDialog->SetFileName( nameW );
+            NFDi_Free( nameW );
+        }
     }
 
     // Show the dialog.
