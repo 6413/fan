@@ -1,6 +1,7 @@
 // Windows Graphics Capture of one window, see wgc_capture.h. A plain source file (not a module): C++/WinRT's
-// headers are too big and too macro heavy for a module's global fragment
-#if defined(_WIN32)
+// headers are too big and too macro heavy for a module's global fragment. Only where screen_impl.cpp uses it (a
+// build with the window, video and 2D), every project lists this file and in the others it compiles to nothing
+#if defined(_WIN32) && defined(FAN_WINDOW) && defined(FAN_VIDEO) && defined(FAN_2D)
 
 #include "wgc_capture.h"
 
