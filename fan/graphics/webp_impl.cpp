@@ -82,7 +82,7 @@ bool fan::webp::write(fan::str_view_t path, void* data, fan::vec2i size, int cha
   std::uint8_t* out = nullptr;
   std::size_t out_size = ::WebPEncodeRGBA((const std::uint8_t*)data, size.x, size.y, size.x * channels, quality, &out);
   if (!out_size) {
-    return true;
+    return false; // nothing was written
   }
   bool ret = fan::io::file::write(std::string(path.data(), path.size()), std::string((char*)out, out_size), std::ios_base::binary);
   ::WebPFree(out);
