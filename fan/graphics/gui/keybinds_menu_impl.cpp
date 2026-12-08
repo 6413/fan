@@ -92,7 +92,7 @@ namespace fan::graphics::gui {
     f32_t key_button_height = std::max(26.f, gui::get_text_line_height() + 10.f);
 
     bool is_listening = listening_states[listening_index];
-    std::string label = is_listening ? label_press_keys : fan::graphics::ctx().input_action->combo_to_string(combo);
+    std::string label = is_listening ? std::string(fan::tr(label_press_keys)) : fan::graphics::ctx().input_action->combo_to_string(combo);
 
     fan::vec2 cell_pad = gui::get_style().CellPadding;
     fan::vec2 cursor = gui::get_cursor_screen_pos();
@@ -221,7 +221,8 @@ namespace fan::graphics::gui {
     f32_t y_offset = (key_button_height - text_height) * 0.5f;
 
     gui::set_cursor_pos_y(gui::get_cursor_pos_y() + y_offset);
-    std::string action_label(action_name);
+    // the action names are keys in the saved keybinds: only what is shown is translated
+    std::string action_label = fan::tr(std::string(action_name));
     gui::text(action_label.c_str());
 
     combo_t keyboard_combo = bindings.keyboard.empty() ? combo_t {} : bindings.keyboard[0];
@@ -317,7 +318,7 @@ namespace fan::graphics::gui {
     f32_t action_col_width = 180.f;
     for (const auto& [group_name, actions] : grouped) {
       for (const auto& action_name : actions) {
-        action_col_width = std::max(action_col_width, gui::calc_text_size(action_name).x + 16.f * 2.f + 12.f);
+        action_col_width = std::max(action_col_width, gui::calc_text_size(fan::tr(action_name)).x + 16.f * 2.f + 12.f);
       }
     }
 
@@ -332,7 +333,7 @@ namespace fan::graphics::gui {
       }
 
     gui::push_font(gui::get_font(28, gui::font::bold));
-      std::string display_name = group_name.empty() ? label_other : group_name;
+      std::string display_name = fan::tr(group_name.empty() ? std::string(label_other) : group_name);
       gui::text(title_color, display_name.c_str());
 
       gui::pop_font();
@@ -362,10 +363,10 @@ namespace fan::graphics::gui {
         gui::table_flags_borders_inner_v |
         gui::table_flags_no_clip
       )) {
-        gui::table_setup_column(label_action, gui::table_column_flags_width_fixed, action_col_width);
-        gui::table_setup_column(device_name_keyboard, gui::table_column_flags_width_fixed, device_col_width);
-        gui::table_setup_column(device_name_mouse, gui::table_column_flags_width_fixed, device_col_width);
-        gui::table_setup_column(device_name_gamepad, gui::table_column_flags_width_fixed, device_col_width);
+        gui::table_setup_column(fan::tr(label_action), gui::table_column_flags_width_fixed, action_col_width);
+        gui::table_setup_column(fan::tr(device_name_keyboard), gui::table_column_flags_width_fixed, device_col_width);
+        gui::table_setup_column(fan::tr(device_name_mouse), gui::table_column_flags_width_fixed, device_col_width);
+        gui::table_setup_column(fan::tr(device_name_gamepad), gui::table_column_flags_width_fixed, device_col_width);
         gui::table_headers_row();
 
         for (const auto& action_name : actions) {
@@ -385,7 +386,7 @@ namespace fan::graphics::gui {
     gui::dummy(fan::vec2(0.f, 5.f));
     gui::push_style_var(gui::style_var_frame_padding, fan::vec2(15.f, 10.f));
 
-    if (gui::button(label_reset_defaults, fan::vec2(190.f, 40.f))) {
+    if (gui::button(fan::tr(label_reset_defaults), fan::vec2(190.f, 40.f))) {
       menu->reset_keybinds_cb();
       menu->mark_dirty();
     }
@@ -394,7 +395,7 @@ namespace fan::graphics::gui {
     gui::dummy(fan::vec2(10.f, 0.f));
     gui::same_line();
 
-    if (gui::button(label_save, fan::vec2(100.f, 40.f))) {
+    if (gui::button(fan::tr(label_save), fan::vec2(100.f, 40.f))) {
       menu->save_cb();
     }
 
@@ -409,12 +410,12 @@ namespace fan::graphics::gui {
     gui::set_next_window_bg_alpha(0.99);
     gui::begin("##Keybinds Right", nullptr, wnd_flags);
     gui::push_font(gui::get_font(32, gui::font::bold));
-    gui::text(title_color, label_keybind_info);
+    gui::text(title_color, fan::tr(label_keybind_info));
     gui::pop_font();
     gui::new_line();
-    gui::text(label_click_to_rebind, {.wrapped=true});
-    gui::text(label_right_click_remove, {.wrapped=true});
-    gui::text(label_esc_to_cancel, {.wrapped=true});
+    gui::text(fan::tr(label_click_to_rebind), {.wrapped=true});
+    gui::text(fan::tr(label_right_click_remove), {.wrapped=true});
+    gui::text(fan::tr(label_esc_to_cancel), {.wrapped=true});
     gui::end();
   }
 

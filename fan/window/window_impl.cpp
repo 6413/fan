@@ -389,6 +389,13 @@ namespace fan {
 
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfw_window = glfwCreateWindow(w, h, props.name.c_str(), use_mon, nullptr);
+  #if defined(fan_platform_unix)
+    // a full screen window minimized itself whenever something else took the focus for a moment, like wl-paste
+    // reading the clipboard on GNOME (it opens a window of its own to do that)
+    if (glfw_window) {
+      glfwSetWindowAttrib(glfw_window, GLFW_AUTO_ICONIFY, GLFW_FALSE);
+    }
+  #endif
 
     if (glfw_window == nullptr) {
       glfwTerminate();

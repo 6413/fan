@@ -328,7 +328,7 @@ namespace fan::graphics::gui {
     gui::table_next_row();
     gui::table_next_column();
     gui::align_text_to_frame_padding();
-    gui::text(label);
+    gui::text(fan::tr(label));
     gui::table_next_column();
     return gui::checkbox(enabled);
   }
@@ -338,7 +338,7 @@ namespace fan::graphics::gui {
     gui::table_next_column();
     gui::align_text_to_frame_padding();
     gui::set_cursor_pos_x(gui::get_cursor_pos_x() + sublabel_indent);
-    gui::text(sublabel);
+    gui::text(fan::tr(sublabel));
     gui::table_next_column();
     gui::set_cursor_pos_x(gui::get_cursor_pos_x() + subwidget_indent);
     widget_fn();
@@ -359,7 +359,7 @@ namespace fan::graphics::gui {
   void settings_menu_t::menu_graphics_left(settings_menu_t* menu, const fan::vec2& next_window_position, const fan::vec2& next_window_size) {
     begin_menu_left("##Menu Graphics Left", next_window_position, next_window_size);
     {
-      gui::text(title_color, "DISPLAY");
+      gui::text(title_color, fan::tr("DISPLAY"));
       gui::begin_table("settings_left_table_display", 2, gui::table_flags_borders_inner_h | gui::table_flags_borders_outer_h);
       {
         gui::table_next_row();
@@ -379,7 +379,7 @@ namespace fan::graphics::gui {
     gui::new_line();
 
     {
-      gui::text(title_color, "POST PROCESSING");
+      gui::text(title_color, fan::tr("POST PROCESSING"));
       gui::begin_table("settings_left_table_post_processing", 2,
         gui::table_flags_borders_inner_h | gui::table_flags_borders_outer_h | gui::table_flags_no_clip);
 
@@ -410,16 +410,16 @@ namespace fan::graphics::gui {
       static const char* post_process_modes[] = {"None", "Bloom", "Blur", "Bloom + Blur"};
 
       gui::table_next_column();
-      gui::text("Post process");
+      gui::text(fan::tr("Post process"));
       gui::table_next_column();
       int mode = menu->config.post_processing.mode;
       if (mode < 0 || mode >= (int)std::size(post_process_modes)) {
         mode = 0;
       }
-      if (gui::begin_combo("##PostProcessMode", post_process_modes[mode])) {
+      if (gui::begin_combo("##PostProcessMode", fan::tr(post_process_modes[mode]))) {
         for (int i = 0; i < std::size(post_process_modes); ++i) {
           bool is_selected = mode == i;
-          if (gui::selectable(post_process_modes[i], is_selected)) {
+          if (gui::selectable(fan::tr(post_process_modes[i]), is_selected)) {
             mode = i;
             menu->config.post_processing.mode = mode;
             gloco()->open_props.post_process_mode = (fan::graphics::post_process_mode_e)mode;
@@ -537,12 +537,12 @@ namespace fan::graphics::gui {
               }
             });
             draw_sub_row("Focus presets", [&] {
-              if (gui::button("Center")) {
+              if (gui::button(fan::tr("Center"))) {
                 menu->config.post_processing.blur_focus_position = fan::vec2(0.5f, 0.5f);
                 sync_focus_position();
               }
               gui::same_line();
-              if (gui::button("Mouse")) {
+              if (gui::button(fan::tr("Mouse"))) {
                 fan::vec2 mouse_position = gloco()->get_raw_mouse_position();
                 fan::vec2 window_size = gloco()->window.get_size();
                 menu->config.post_processing.blur_focus_position = fan::vec2(
@@ -592,7 +592,7 @@ namespace fan::graphics::gui {
     gui::new_line();
     gui::new_line();
     {
-      gui::text(title_color, "PERFORMANCE STATS");
+      gui::text(title_color, fan::tr("PERFORMANCE STATS"));
       gui::new_line();
       gui::begin_table("settings_left_table_performance_stats", 2,
         gui::table_flags_borders_inner_h | gui::table_flags_borders_outer_h | gui::table_flags_no_clip);
@@ -627,16 +627,16 @@ namespace fan::graphics::gui {
     gui::new_line();
     gui::new_line();
     {
-      gui::text(title_color, "DEBUG");
+      gui::text(title_color, fan::tr("DEBUG"));
       gui::begin_table("settings_left_table_debug", 2, gui::table_flags_borders_inner_h | gui::table_flags_borders_outer_h);
 
     #if defined(FAN_2D)
       {
         gui::table_next_row();
         gui::table_next_column();
-        gui::text("Frustum culling");
+        gui::text(fan::tr("Frustum culling"));
         gui::table_next_column();
-        gui::text("Enable frustum culling");
+        gui::text(fan::tr("Enable frustum culling"));
         if (gui::checkbox(&((fan::graphics::culling::culling_t*)gloco()->shapes.visibility)->enabled)) {
           gloco()->set_culling_enabled(((fan::graphics::culling::culling_t*)gloco()->shapes.visibility)->enabled);
           menu->config.debug.frustum_culling_enabled = ((fan::graphics::culling::culling_t*)gloco()->shapes.visibility)->enabled;
@@ -665,7 +665,7 @@ namespace fan::graphics::gui {
       {
         gui::table_next_row();
         gui::table_next_column();
-        gui::text("Background Alpha");
+        gui::text(fan::tr("Background Alpha"));
         gui::table_next_column();
         if (gui::slider(&menu->config.debug.settings_bg_alpha, 0.0f, 1.0f, gui::slider_flags_always_clamp)) {
           menu->mark_dirty();
@@ -676,13 +676,13 @@ namespace fan::graphics::gui {
         static const char* fill_modes[] = {"Fill", "Line"};
         gui::table_next_row();
         gui::table_next_column();
-        gui::text("Fill mode");
+        gui::text(fan::tr("Fill mode"));
         gui::table_next_column();
         static int fill_mode = 0;
-        if (gui::begin_combo("##Fill_mode", fill_modes[fill_mode])) {
+        if (gui::begin_combo("##Fill_mode", fan::tr(fill_modes[fill_mode]))) {
           for (int i = 0; i < std::size(fill_modes); ++i) {
             bool is_selected = (fill_mode == i);
-            if (gui::selectable(fill_modes[i], is_selected)) {
+            if (gui::selectable(fan::tr(fill_modes[i]), is_selected)) {
               fill_mode = i;
               gloco()->renderer_state.force_line_draw = (i == 1);
               menu->config.debug.fill_mode = i;
@@ -705,7 +705,7 @@ namespace fan::graphics::gui {
     gui::set_next_window_bg_alpha(bg_alpha);
     gui::begin("##Menu Graphics Right", nullptr, wnd_flags);
     gui::push_font(gui::get_font(32, gui::font::bold));
-    gui::text(title_color, "Setting Info");
+    gui::text(title_color, fan::tr("Setting Info"));
     gui::pop_font();
     fan::vec2 cursor_pos = gui::get_cursor_pos();
     gui::draw_list_t* draw_list = gui::get_window_draw_list();
@@ -726,7 +726,7 @@ namespace fan::graphics::gui {
       {
         gui::table_next_row();
         gui::table_next_column();
-        gui::text("Volume");
+        gui::text(fan::tr("Volume"));
         gui::table_next_column();
         f32_t volume = fan::audio::get_volume();
         if (gui::slider(&volume, 0.f, 1.f, gui::slider_flags_always_clamp)) {
@@ -845,12 +845,12 @@ namespace fan::graphics::gui {
     static constexpr const char* display_mode_names[] = {"Windowed", "Borderless", "Fullscreen"};
     gui::table_next_column();
     gui::align_text_to_frame_padding();
-    gui::text("Display Mode");
+    gui::text(fan::tr("Display Mode"));
     gui::table_next_column();
-    if (gui::begin_combo("##Display Mode", display_mode_names[gloco()->open_props.window_open_mode - 1])) {
+    if (gui::begin_combo("##Display Mode", fan::tr(display_mode_names[gloco()->open_props.window_open_mode - 1]))) {
       for (int i = 0; i < std::size(display_mode_names); ++i) {
         bool is_selected = (gloco()->open_props.window_open_mode - 1 == i);
-        if (gui::selectable(display_mode_names[i], is_selected)) {
+        if (gui::selectable(fan::tr(display_mode_names[i]), is_selected)) {
           gloco()->open_props.window_open_mode = i + 1;
           config.display.display_mode = i + 1;
           mark_dirty();
@@ -865,7 +865,7 @@ namespace fan::graphics::gui {
   void settings_menu_t::render_target_fps() {
     gui::table_next_column();
     gui::align_text_to_frame_padding();
-    gui::text("Target Framerate");
+    gui::text(fan::tr("Target Framerate"));
     gui::table_next_column();
     gui::same_line();
     if (gui::arrow_button("##left_arrow", gui::dir_left)) change_target_fps(-1);
@@ -888,7 +888,7 @@ namespace fan::graphics::gui {
 
     gui::table_next_column();
     gui::align_text_to_frame_padding();
-    gui::text("Resolution");
+    gui::text(fan::tr("Resolution"));
     gui::table_next_column();
     fan::vec2i window_size = gloco()->window.get_size();
     std::string custom_res = std::to_string(window_size.x) + "x" + std::to_string(window_size.y);
@@ -929,14 +929,14 @@ namespace fan::graphics::gui {
   }
 
   void settings_menu_t::render_interface_settings() {
-    gui::text(title_color, "INTERFACE");
+    gui::text(title_color, fan::tr("INTERFACE"));
     gui::begin_table("settings_left_table_interface", 2, gui::table_flags_borders_inner_h | gui::table_flags_borders_outer_h);
     font_drop_type = -1;
 
     gui::table_next_row();
     gui::table_next_column();
     gui::align_text_to_frame_padding();
-    gui::text("Text size");
+    gui::text(fan::tr("Text size"));
     gui::table_next_column();
     // apply while dragging: the text changes under the slider, and the value is saved when the mouse lets go
     if (gui::slider("##font_scale", &config.interface_.font_scale, 0.5f, 3.f, gui::slider_flags_always_clamp)) {
@@ -953,10 +953,10 @@ namespace fan::graphics::gui {
       gui::table_next_row();
       gui::table_next_column();
       gui::align_text_to_frame_padding();
-      gui::text(labels[t]);
+      gui::text(fan::tr(labels[t]));
       gui::table_next_column();
       gui::push_id(t);
-      if (gui::button("Pick...")) {
+      if (gui::button(fan::tr("Pick..."))) {
         // the dialog runs on its own thread: opening it on the render thread froze the window until it was closed
         fan::graphics::open_file("ttf,otf", [this, t](std::string_view picked) {
           set_font_file(t, std::string(picked));
@@ -964,17 +964,17 @@ namespace fan::graphics::gui {
       }
       if (gui::is_item_hovered()) {
         font_drop_type = t;
-        gui::set_tooltip("Or drop a .ttf or .otf here");
+        gui::set_tooltip(fan::tr("Or drop a .ttf or .otf here"));
       }
       std::string& path = config.interface_.font_paths[t];
       gui::same_line();
       if (path.empty()) {
-        gui::text_disabled("default");
+        gui::text_disabled(fan::tr("default"));
       }
       else {
         gui::text_disabled(std::filesystem::path(path).filename().string());
         gui::same_line();
-        if (gui::button("Default")) {
+        if (gui::button(fan::tr("Default"))) {
           path.clear();
           gui::set_font_path((gui::font::type_t)t, std::string());
           gui::reload_fonts();
@@ -1018,7 +1018,7 @@ namespace fan::graphics::gui {
     );
     gui::push_font(gui::get_font(48, gui::font::bold));
     gui::indent(min_x);
-    gui::text("Settings");
+    gui::text(fan::tr("Settings"));
     gui::pop_font();
     gui::unindent(min_x);
     render_separator_full_width();
@@ -1034,7 +1034,7 @@ namespace fan::graphics::gui {
       gui::push_style_color(gui::col_button, is_toggled
         ? gui::get_color(gui::col_button_hovered)
         : fan::colors::transparent);
-      if (gui::button(pages[i].name.c_str())) {
+      if (gui::button(fan::tr(pages[i].name.c_str()))) {
         pages[i].toggle = !pages[i].toggle;
         if (pages[i].toggle) {
           reset_page_selection();

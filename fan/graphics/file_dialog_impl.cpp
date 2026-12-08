@@ -14,6 +14,11 @@ import fan.event;
 import std;
 
 namespace fan::graphics {
+  // one file dialog at a time, whichever dialog_t opened it: on Linux nativefiledialog runs GTK on the dialog's own
+  // thread, and two GTK dialogs at once (a second click on a button while the first is still open) crashed the
+  // program inside GTK. A dialog asked for while one is open is not shown
+  static std::atomic<bool> dialog_open{false};
+
   static const char* dialog_filter(const std::string& filter) {
     return filter.empty() ? nullptr : filter.c_str();
   }
@@ -37,9 +42,13 @@ namespace fan::graphics {
 
     template <typename Fn>
     void launch(Fn&& nfd_fn, auto on_done, auto on_dismiss) {
+      if (dialog_open.exchange(true)) {
+        return;
+      }
       pending_.store(true);
       fan::event::thread_create([this, nfd_fn = std::forward<Fn>(nfd_fn), on_done = std::move(on_done), on_dismiss = std::move(on_dismiss)]() mutable {
         auto result = nfd_fn();
+        dialog_open.store(false);
         fan::event::post_to_main([this, result = std::move(result), on_done = std::move(on_done), on_dismiss = std::move(on_dismiss)]() mutable {
           pending_.store(false);
           if (result) {

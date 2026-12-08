@@ -46,7 +46,9 @@ import fan.types.color;
 import fan.types.matrix;
 import fan.math;
 import fan.print.error;
+import fan.print;
 import fan.io.file;
+import fan.i18n;
 import fan.graphics.common_context;
 import fan.graphics.gui.types;
 import fan.window.input;
@@ -2044,6 +2046,88 @@ namespace fan::graphics::gui {
     get_io().Fonts->AddFontFromFileTTF(resolved_emoji_path.string().c_str(), font_size, &cfg, emoji_ranges);
   }
 
+  // Chinese text: a CJK font from the system merged into the regular and bold fonts while the language needs it.
+  // imgui 1.91 rasterizes every glyph at every size up front, so not the whole CJK block: every size up to 36 gets
+  // only the characters the language's strings use, and the size the text is drawn at also gets the common
+  // characters (ImGui's 2500 most used simplified ones) so chat and names show
+  struct cjk_font_t {
+    std::string path;
+    int index = 0;
+  };
+
+  static bool is_cjk(std::uint32_t c) {
+    return (c >= 0x2E80 && c <= 0x9FFF) || (c >= 0xAC00 && c <= 0xD7AF) || (c >= 0xF900 && c <= 0xFAFF) ||
+      (c >= 0xFE30 && c <= 0xFE4F) || (c >= 0xFF00 && c <= 0xFFEF);
+  }
+
+  static bool text_needs_cjk(const std::string& text) {
+    const char* p = text.c_str();
+    const char* end = p + text.size();
+    while (p < end) {
+      unsigned int c = 0;
+      int n = ImTextCharFromUtf8(&c, p, end);
+      if (n <= 0) {
+        break;
+      }
+      if (is_cjk(c)) {
+        return true;
+      }
+      p += n;
+    }
+    return false;
+  }
+
+  static cjk_font_t find_cjk_font() {
+    // a font put next to the program wins: fonts/cjk.ttf, .otf or .ttc
+    for (const char* own : {"fonts/cjk.ttf", "fonts/cjk.otf", "fonts/cjk.ttc"}) {
+      std::filesystem::path p = fan::io::file::find_relative_path(own);
+      if (!p.empty()) {
+        return {p.string(), 0};
+      }
+    }
+    static const cjk_font_t system_fonts[] = {
+#if defined(_WIN32)
+      {"C:/Windows/Fonts/msyh.ttc", 0},     // Microsoft YaHei, in every Windows since 7
+      {"C:/Windows/Fonts/Deng.ttf", 0},
+      {"C:/Windows/Fonts/simhei.ttf", 0},
+      {"C:/Windows/Fonts/simsun.ttc", 0},
+#elif defined(__APPLE__)
+      {"/System/Library/Fonts/PingFang.ttc", 0},
+      {"/System/Library/Fonts/STHeiti Medium.ttc", 0},
+#else
+      // the Noto Sans CJK collections hold JP, KR, SC, TC, HK in that order: 2 is simplified Chinese
+      {"/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", 2},
+      {"/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 2},
+      {"/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc", 2},
+      {"/usr/share/fonts/noto/NotoSansCJK-Regular.ttc", 2},
+      {"/run/current-system/sw/share/X11/fonts/NotoSansCJK-Regular.ttc", 2},
+      {"/usr/share/fonts/adobe-source-han-sans/SourceHanSansCN-Regular.otf", 0},
+      {"/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc", 0},
+      {"/usr/share/fonts/truetype/wqy/wqy-microhei.ttc", 0},
+      {"/usr/share/fonts/wenquanyi/wqy-zenhei/wqy-zenhei.ttc", 0},
+      {"/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf", 0},
+#endif
+    };
+    for (const auto& f : system_fonts) {
+      std::error_code ec;
+      if (std::filesystem::is_regular_file(f.path, ec)) {
+        return f;
+      }
+    }
+    return {};
+  }
+
+  // what the fonts were last built for: a language change that needs other glyphs builds them again
+  static std::string& fonts_glyph_text() {
+    static std::string text;
+    return text;
+  }
+
+  static std::string wanted_glyph_text() {
+    std::string text = fan::i18n::all_text();
+    return text_needs_cjk(text) ? text : std::string();
+  }
+
   void load_font_family(void (*custom_font_cb)(f32_t) = [](f32_t) {}) {
     auto& io = get_io();
     io.Fonts->Clear();
@@ -2076,6 +2160,63 @@ namespace fan::graphics::gui {
       }
     }
 
+    fonts_glyph_text() = wanted_glyph_text();
+    // Chinese: its strings' characters, the language names and, at the text size, the common set
+    std::string glyph_text = fonts_glyph_text();
+    for (const auto& language : fan::i18n::languages) {
+      glyph_text += language.name;
+    }
+    bool full_set = !fonts_glyph_text().empty();
+    // kept until the next load: the atlas reads the ranges when it builds, and the font file is shared by every size
+    // (AddFontFromFileTTF would keep its own copy of a 20 MB file for each one)
+    static ImVector<ImWchar> cjk_ranges_small, cjk_ranges_full;
+    static std::string cjk_data_path;
+    static std::vector<unsigned char> cjk_data;
+    cjk_ranges_small.clear();
+    cjk_ranges_full.clear();
+    cjk_font_t cjk;
+    if (full_set) {
+      cjk = find_cjk_font();
+      if (cjk.path.empty()) {
+        fan::print("no font with Chinese characters found, put one at fonts/cjk.ttf");
+      }
+      else if (cjk.path != cjk_data_path) {
+        std::ifstream file(cjk.path, std::ios::binary);
+        cjk_data.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        cjk_data_path = cjk_data.empty() ? std::string() : cjk.path;
+        if (cjk_data.empty()) {
+          cjk.path.clear();
+        }
+      }
+    }
+    else {
+      // the atlas was cleared above: nothing points at the file any more
+      cjk_data = {};
+      cjk_data_path.clear();
+    }
+    if (!cjk.path.empty()) {
+      ImFontGlyphRangesBuilder builder;
+      builder.AddText(glyph_text.c_str());
+      builder.AddText("\xe3\x80\x81\xe3\x80\x82\xef\xbc\x8c\xef\xbc\x9a\xef\xbc\x9f\xef\xbc\x81\xef\xbc\x88\xef\xbc\x89\xe2\x80\x9c\xe2\x80\x9d\xe3\x80\x8a\xe3\x80\x8b");   // 、。，：？！（）“”《》
+      builder.BuildRanges(&cjk_ranges_small);
+      builder.AddRanges(io.Fonts->GetGlyphRangesChineseSimplifiedCommon());
+      builder.BuildRanges(&cjk_ranges_full);
+    }
+    auto merge_cjk = [&](f32_t font_size, bool full) {
+      if (cjk.path.empty()) {
+        return;
+      }
+      ImFontConfig cjk_cfg;
+      cjk_cfg.MergeMode = true;
+      cjk_cfg.FontNo = cjk.index;
+      cjk_cfg.OversampleH = 1;
+      cjk_cfg.OversampleV = 1;
+      cjk_cfg.PixelSnapH = true;
+      cjk_cfg.FontDataOwnedByAtlas = false;
+      io.Fonts->AddFontFromMemoryTTF(cjk_data.data(), (int)cjk_data.size(), font_size, &cjk_cfg,
+        full ? cjk_ranges_full.Data : cjk_ranges_small.Data);
+    };
+
     for (std::size_t i = 0; i < std::size(font_sizes); ++i) {
       f32_t font_size = font_sizes[i] * 2.f;
 
@@ -2093,6 +2234,9 @@ namespace fan::graphics::gui {
           if (emojis_enabled && t == font::regular && font_sizes[i] <= 36) {
             bool full = i + 2 >= text_index && i <= text_index + 2;
             merge_emoji_font(font_size, full);
+          }
+          if ((t == font::regular || t == font::bold) && font_sizes[i] <= 36) {
+            merge_cjk(font_size, t == font::regular && i == text_index);
           }
         }
       }
@@ -2163,6 +2307,14 @@ namespace fan::graphics::gui {
   void new_frame() {
     // a font picked in the settings: the atlas is made again between frames (it can't change during one), and the
     // Vulkan texture with it (that waits for the GPU to finish the frames still using the old one)
+    // a language change: the fonts get the glyphs the new language's text needs (or drop them)
+    static std::uint64_t seen_language = ~0ull;   // the first frame checks too: the language may be set before the fonts are built
+    if (seen_language != fan::i18n::generation()) {
+      seen_language = fan::i18n::generation();
+      if (wanted_glyph_text() != fonts_glyph_text()) {
+        fonts_reload_pending() = true;
+      }
+    }
     if (fonts_reload_pending()) {
       fonts_reload_pending() = false;
       auto& fonts = get_font_array();

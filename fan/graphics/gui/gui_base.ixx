@@ -36,6 +36,7 @@ import std;
 #endif
 
 import fan.types;
+export import fan.i18n;
 import fan.window.input;
 import fan.graphics.gui.types;
 import fan.types.vector;
@@ -1420,6 +1421,7 @@ export namespace fan::graphics::gui {
 
   // a section title: small, in the accent, with a thin line under it
   inline void settings_section(const char* title) {
+    title = fan::tr(title);
     if (settings_filtering()) {
       return;
     }
@@ -1433,12 +1435,13 @@ export namespace fan::graphics::gui {
   // One setting: its name at the left, the control filling the rest of the row. A narrow panel puts the name above
   template <typename F>
   void settings_row(const char* label, F&& control) {
+    label = fan::tr(label);
     if (settings_filter_hides(label)) {
       return;
     }
     f32_t start = gui::get_cursor_pos_x();
     f32_t width = gui::get_content_region_avail().x;
-    f32_t label_width = gui::calc_text_size("Resolution").x + 14.f;
+    f32_t label_width = gui::calc_text_size(fan::tr("Resolution")).x + 14.f;
     // a name longer than its column (Notification sounds) goes above the control, not under it
     bool label_too_long = gui::calc_text_size(label).x + 10.f > label_width;
     gui::push_id(label);
@@ -1506,6 +1509,8 @@ export namespace fan::graphics::gui {
   // an on/off switch with its name at the left, the whole row is clickable
   inline bool settings_switch(const char* label, bool* value, const char* tooltip = nullptr,
     std::uint32_t accent = 0, std::uint32_t accent_hover = 0) {
+    label = fan::tr(label);
+    tooltip = tooltip ? fan::tr(tooltip) : nullptr;
     if (settings_filter_hides(label, tooltip ? std::string_view(tooltip) : std::string_view{})) {
       return false;
     }
@@ -1642,7 +1647,7 @@ export namespace fan::graphics::gui {
     draw_icon(list, c, size * (style == icon_button_style_t::overlay ? 0.56f : 0.56f), icon_color,
       style == icon_button_style_t::overlay);
     if (hovered && !tooltip.empty()) {
-      gui::set_tooltip(tooltip);
+      gui::set_tooltip(fan::tr(std::string(tooltip)));
     }
     return clicked;
   }
