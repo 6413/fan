@@ -629,7 +629,8 @@ namespace fan {
 
     fan::event::task_t tcp_listen(listen_address_t address, tcp_t::listen_cb_t lambda) {
       tcp_t tcp;
-      co_await tcp.listen(address, lambda, false);
+      // tcp is a fresh socket here, so it has to be bound or it listens on a random port
+      co_await tcp.listen(address, lambda, true);
     }
 
     socket_address_t::socket_address_t() {

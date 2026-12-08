@@ -1865,7 +1865,8 @@ VkResult fan::vulkan::context_t::end_render(fan::window_t* window) {
 
   auto result = vkQueuePresentKHR(present_queue, &presentInfo);
 
-  if (!window_shown) {
+  // a window opened with flags::hidden stays hidden (headless runs, tests)
+  if (!window_shown && !(window->flags & fan::window_t::flags::hidden)) {
     window_shown = true;
     vkQueueWaitIdle(present_queue);
     window->show();

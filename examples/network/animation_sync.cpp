@@ -91,7 +91,7 @@ void split_screen(fan::graphics::line_t& splitter) {
     wall.set_render_view(server_render_view);
   }
   fan::graphics::gui::text("Local view");
-  fan::graphics::gui::text_at("Peer view", fan::vec2(10.f + mid_x, 0));
+  fan::graphics::gui::text_box_at("Peer view", fan::vec2(10.f + mid_x, 0));
 }
 
 void move_shape_based_on_input() {

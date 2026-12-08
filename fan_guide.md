@@ -82,6 +82,7 @@ engine properties / lifecycle:
   // no renderer selection — Vulkan is the only backend
   engine_t engine{props};
 
+  props.window_flags = fan::window_t::flags::hidden;  // window never shown (headless runs, tests)
   engine.set_target_fps(60)                 // 0 = unlimited (idle mode)
   engine.set_vsync(bool)
   engine.set_window_name(str)
@@ -229,9 +230,14 @@ shapes (all use designated init syntax):
   // VERIFIED — canonical properties_t field declaration order (designated
   // initializers must be listed in this order or it won't compile / silently
   // reorders if you get it wrong — always check the header, don't guess):
-  //   sprite_t: position, parallax_factor, size, rotation_point, color, angle,
-  //             flags, tc_position, tc_size, seed, texture_pack_unique_id,
-  //             sprite_sheet_data, image
+  //   fan::graphics::sprite_t (user-facing, sprite_properties_t in graphics.ixx):
+  //             render_view, position, size, angle, color, rotation_point, image,
+  //             tc_position, tc_size, images, parallax_factor, blending, flags, ...
+  //   fan::graphics::light_t (light_properties_t): render_view, position,
+  //             parallax_factor, size, rotation_point, color, ...
+  //   fan::graphics::shapes::sprite_t::properties_t (engine-internal): position,
+  //             parallax_factor, size, rotation_point, color, angle, flags,
+  //             tc_position, tc_size, seed, texture_pack_unique_id, sprite_sheet_data, image
   //   rectangle_t: position, size, color, outline_color, angle
   //   (most shapes end with #include <fan/graphics/base_props.inl>, which appends:
   //   visible, camera, viewport, draw_mode, vertex_count, blending — in that order.
@@ -387,6 +393,9 @@ camera helpers:
   fan::graphics::camera_set_target(camera, target, move_speed)  // smooth follow
   fan::graphics::camera_look_at(target, move_speed)             // default camera
   // move_speed == 0 teleports instantly, >0 lerps at speed * delta_time
+  engine.camera_set_center(engine.orthographic_render_view.camera, fan::vec3(p, 0))  // p in the middle of the view
+  engine.camera_set_zoom(engine.orthographic_render_view.camera, 2.5f)  // pixel-art zoom
+  engine.get_mouse_position(engine.orthographic_render_view)  // mouse in world coords
   engine.camera_move_to(shape)          // snap camera to shape position
   engine.camera_move_to_smooth(shape)   // lerp camera toward shape
   engine.camera_set_target(target, speed)
@@ -827,6 +836,20 @@ images:
   engine.create_noise_image(size, seed)
   engine.create_noise_image(size, precomputed_data)
 
+  // pixel art from text rows, one char per pixel (graphics.ixx):
+  static const char* const rows[] = { ".kk.", "kyyk", ".kk." };
+  fan::graphics::text_palette_t pal{ {'k', fan::colors::black}, {'y', fan::colors::yellow} };  // others transparent
+  fan::graphics::image_t img = fan::graphics::image_from_text(rows, pal, /*flip_x*/ false, /*width, 0 = longest row*/ 0);
+  // last argument: Scale2x passes, each doubles the resolution with smoothed diagonals (2 = 4x), same display size
+  fan::graphics::image_t sharp = fan::graphics::image_from_text(rows, pal, false, 0, 2);
+  std::vector<fan::color> big = fan::graphics::scale2x(pixels, w, h);  // the same upscale for any color buffer
+
+  // CPU pixel buffer shown as one pixel-art sprite (falling sand, minimaps, procedural textures):
+  fan::graphics::pixel_canvas_t canvas;
+  canvas.open(fan::vec2ui(w, h), center_vec3, half_size_vec2);  // after engine_t exists
+  canvas.set(x, y, 0xRRGGBB);  canvas.upload();                  // upload once per frame
+  canvas.sprite.set_visible(false);
+
   // presets:
   fan::graphics::image_presets::pixel_art()         // nearest filter, clamp_to_border
   fan::graphics::image_presets::pixel_art_repeat()  // nearest filter, repeat
@@ -1005,15 +1028,29 @@ process spawning:
   result.ok()  // bool
 
 networking (import fan.network;):
-  // TCP server:
-  fan::network::tcp_t server
-  server.listen(port, [](fan::network::connection_t& conn) {
-    conn.on_data = [&](std::span<const std::uint8_t> data) { ... }
-  })
+  // TCP server (VERIFIED): one coroutine per client; tcp_listen and tcp_server_listen both bind the port
+  fan::event::task_t listen_task = fan::network::tcp_server_listen({ .port = 7777 },
+    [&](fan::network::tcp_t& client) -> fan::event::task_t {
+      std::vector<char> msg;                     // buffer_t = std::vector<char>
+      fan::network::message_t m;
+      while ((m = co_await client.read())) {     // framed messages, may arrive in pieces
+        msg.insert(msg.end(), m.buffer.begin(), m.buffer.end());
+        if (!m.done || msg.empty()) continue;
+        /* handle msg */ msg.clear();
+      }
+      // loop ends on disconnect
+      // shorter: co_await client.read_messages([](const fan::network::buffer_t& msg) { ... });
+    });
+  // binary packets:
+  fan::network::packet_writer_t w; w.put(std::uint8_t(1)).put(pos_x).put_rle(bytes, n); c.write(w.data);
+  fan::network::packet_reader_t r(msg); auto t = r.get<std::uint8_t>(); r.get_rle(dst, n);
+  if (!r.ok) { /* packet was short or malformed */ }
   // TCP client:
-  fan::network::client_t client
-  client.connect("127.0.0.1", port)
-  client.send(data)
+  fan::network::tcp_t c;
+  co_await c.connect("127.0.0.1", 7777);       // throws std::exception on failure
+  c.write(buffer);                             // framed; safe without co_await (fire and forget)
+  co_await c.write(buffer);                    // or wait until sent
+  client.broadcast([](const fan::network::tcp_t& other) { ... });  // every other client of a server
   // HTTP client (namespace fan::network::http, needs libcurl build):
   auto res = co_await fan::network::http::get(url);       // std::expected<response_t, std::string>
   if (res) { res->... } else { res.error(); }

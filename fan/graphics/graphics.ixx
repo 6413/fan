@@ -594,6 +594,104 @@ export namespace fan::graphics {
 
 
 
+  // character -> color for image_from_text, characters without a color stay transparent
+  struct text_palette_t {
+    std::array<fan::color, 128> colors{};
+    std::array<bool, 128> used{};
+
+    text_palette_t() = default;
+    text_palette_t(std::initializer_list<std::pair<char, fan::color>> entries) {
+      for (auto& e : entries) set(e.first, e.second);
+    }
+    void set(char ch, const fan::color& c) {
+      std::uint8_t i = (std::uint8_t)ch & 127;
+      colors[i] = c;
+      used[i] = true;
+    }
+  };
+
+  // Scale2x (EPX) pixel-art upscale: doubles the size and rounds staircase diagonals instead of blurring
+  inline std::vector<fan::color> scale2x(std::span<const fan::color> src, std::size_t w, std::size_t h) {
+    auto same = [](const fan::color& a, const fan::color& b) {
+      return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+    };
+    std::vector<fan::color> out(w * h * 4);
+    for (std::size_t y = 0; y < h; ++y) {
+      for (std::size_t x = 0; x < w; ++x) {
+        const fan::color& p = src[y * w + x];
+        const fan::color& a = y > 0 ? src[(y - 1) * w + x] : p;
+        const fan::color& b = x + 1 < w ? src[y * w + x + 1] : p;
+        const fan::color& c = x > 0 ? src[y * w + x - 1] : p;
+        const fan::color& d = y + 1 < h ? src[(y + 1) * w + x] : p;
+        std::size_t o = (y * 2) * (w * 2) + x * 2;
+        out[o] = same(c, a) && !same(c, d) && !same(a, b) ? a : p;
+        out[o + 1] = same(a, b) && !same(a, c) && !same(b, d) ? b : p;
+        out[o + w * 2] = same(d, c) && !same(d, b) && !same(c, a) ? c : p;
+        out[o + w * 2 + 1] = same(b, d) && !same(b, a) && !same(d, c) ? d : p;
+      }
+    }
+    return out;
+  }
+
+  // pixel art from rows of text, one character per pixel. width 0 = longest row, longer rows are clipped.
+  // scale2x_passes doubles the texture resolution per pass with Scale2x (2 = 4x)
+  inline image_t image_from_text(std::span<const char* const> rows, const text_palette_t& palette, bool flip_x = false, std::size_t width = 0, int scale2x_passes = 0) {
+    if (width == 0) {
+      for (const char* r : rows) width = std::max(width, std::strlen(r));
+    }
+    if (width == 0 || rows.empty()) {
+      return image_t();
+    }
+    std::vector<fan::color> px(width * rows.size(), fan::color(0, 0, 0, 0));
+    for (std::size_t y = 0; y < rows.size(); ++y) {
+      for (std::size_t x = 0; x < width && rows[y][x]; ++x) {
+        std::uint8_t i = (std::uint8_t)rows[y][x] & 127;
+        if (palette.used[i]) {
+          px[y * width + (flip_x ? width - 1 - x : x)] = palette.colors[i];
+        }
+      }
+    }
+    std::size_t height = rows.size();
+    for (int i = 0; i < scale2x_passes; ++i) {
+      px = scale2x(px, width, height);
+      width *= 2;
+      height *= 2;
+    }
+    return image_t(std::span<const fan::color>(px), fan::vec2ui((std::uint32_t)width, (std::uint32_t)height));
+  }
+
+  // CPU-side RGBA pixels shown as one pixel-art sprite: write with set(), then upload() once per frame
+  struct pixel_canvas_t {
+    fan::vec2ui size = 0;
+    std::vector<std::uint8_t> pixels;
+    image_t image;
+    sprite_t sprite;
+
+    void open(const fan::vec2ui& pixel_size, const fan::vec3& center, const fan::vec2& half_size) {
+      size = pixel_size;
+      pixels.assign((std::size_t)size.x * size.y * 4, 255);
+      image = image_t(fan::vec2i((int)size.x, (int)size.y), 4, image_presets::pixel_art());
+      sprite = sprite_t{ {
+        .position = center,
+        .size = half_size,
+        .image = image,
+      } };
+    }
+    void set(std::uint32_t x, std::uint32_t y, std::uint32_t rgb, std::uint8_t alpha = 255) {
+      if (x >= size.x || y >= size.y) {
+        return;
+      }
+      std::uint8_t* p = &pixels[((std::size_t)y * size.x + x) * 4];
+      p[0] = (rgb >> 16) & 255;
+      p[1] = (rgb >> 8) & 255;
+      p[2] = rgb & 255;
+      p[3] = alpha;
+    }
+    void upload() {
+      image.update(pixels.data(), 4);
+    }
+  };
+
 #endif
 }
 

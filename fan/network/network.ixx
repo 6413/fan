@@ -90,6 +90,64 @@ export namespace fan {
 
     using buffer_t = std::vector<char>;
 
+    // builds a binary packet: put() appends trivially copyable values in order
+    struct packet_writer_t {
+      buffer_t data;
+
+      template <typename T> requires std::is_trivially_copyable_v<T>
+      packet_writer_t& put(const T& v) {
+        const char* p = reinterpret_cast<const char*>(&v);
+        data.insert(data.end(), p, p + sizeof(T));
+        return *this;
+      }
+      packet_writer_t& put_bytes(const void* src, std::size_t n) {
+        const char* p = static_cast<const char*>(src);
+        data.insert(data.end(), p, p + n);
+        return *this;
+      }
+      // run-length encoded bytes as (count, value) pairs, good for tile and cell grids
+      packet_writer_t& put_rle(const std::uint8_t* src, std::size_t n) {
+        for (std::size_t i = 0; i < n;) {
+          std::uint8_t v = src[i], run = 1;
+          while (i + run < n && src[i + run] == v && run < 255) ++run;
+          put(run);
+          put(v);
+          i += run;
+        }
+        return *this;
+      }
+    };
+
+    // reads a packet back; after reading past the end ok is false and get() returns T{}
+    struct packet_reader_t {
+      const char* p = nullptr;
+      const char* end = nullptr;
+      bool ok = true;
+
+      packet_reader_t(const buffer_t& b) : p(b.data()), end(b.data() + b.size()) {}
+      packet_reader_t(const char* data, std::size_t size) : p(data), end(data + size) {}
+
+      template <typename T> requires std::is_trivially_copyable_v<T>
+      T get() {
+        T v{};
+        if (!ok || end - p < (std::ptrdiff_t)sizeof(T)) { ok = false; p = end; return v; }
+        std::memcpy(&v, p, sizeof(T));
+        p += sizeof(T);
+        return v;
+      }
+      // fills exactly n bytes written by put_rle, returns ok
+      bool get_rle(std::uint8_t* dst, std::size_t n) {
+        std::size_t i = 0;
+        while (i < n && ok) {
+          std::uint8_t run = get<std::uint8_t>(), v = get<std::uint8_t>();
+          if (!ok || run == 0) { ok = false; break; }
+          for (int k = 0; k < run && i < n; ++k) dst[i++] = v;
+        }
+        return ok;
+      }
+      std::size_t remaining() const { return (std::size_t)(end - p); }
+    };
+
     struct data_t {
       buffer_t buffer;
       ssize_t status = error_code::unknown;
@@ -352,6 +410,19 @@ export namespace fan {
       typed_reader_t<T> read() const {
         auto& r = get_reader();
         return typed_reader_t<T>(r);
+      }
+      // calls on_message with each complete framed message (sent with write) until the connection closes
+      fan::event::task_t read_messages(std::function<void(const buffer_t&)> on_message) const {
+        buffer_t msg;
+        message_t m;
+        while ((m = co_await read())) {
+          msg.insert(msg.end(), m.buffer.begin(), m.buffer.end());
+          if (!m.done || msg.empty()) {
+            continue;
+          }
+          on_message(msg);
+          msg.clear();
+        }
       }
 
       writer_t write(const buffer_t& data) const {
