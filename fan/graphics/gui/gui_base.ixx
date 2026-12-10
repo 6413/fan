@@ -1348,23 +1348,31 @@ export namespace fan::graphics::gui {
     return height * 0.62f + 8.f + gui::calc_text_size(text).x + 30.f;
   }
 
-  // a small rounded label, like HOST or LIVE, on the current line
-  inline void badge(std::string_view text, std::uint32_t fill, std::uint32_t ink) {
+  // the width badge() and level_badge() take for this text
+  inline f32_t badge_width(std::string_view text) {
+    return gui::calc_text_size(std::string(text)).x + 14.f;
+  }
+
+  // a small rounded label, like HOST or LIVE, on the current line. min_width: at least this wide, the text centred,
+  // so badges in a column line up
+  inline void badge(std::string_view text, std::uint32_t fill, std::uint32_t ink, f32_t min_width = 0.f) {
     std::string label(text);
     fan::vec2 size = gui::calc_text_size(label);
     fan::vec2 at = gui::get_cursor_screen_pos() + fan::vec2(0, -1.f);
     fan::vec2 box = size + fan::vec2(14.f, 2.f);
+    box.x = std::max(box.x, min_width);
     gui::get_window_draw_list()->AddRectFilled(at, at + box, fill, box.y * 0.5f);
-    gui::get_window_draw_list()->AddText(at + fan::vec2(7.f, 1.f), ink, label.c_str());
+    gui::get_window_draw_list()->AddText(at + fan::vec2((box.x - size.x) * 0.5f, 1.f), ink, label.c_str());
     gui::dummy(box - fan::vec2(0, 2.f));
   }
 
   // a badge whose fill is a level meter: level (0..1) of its width is filled with the meter colour
-  inline void level_badge(std::string_view text, f32_t level, std::uint32_t fill, std::uint32_t meter, std::uint32_t ink) {
+  inline void level_badge(std::string_view text, f32_t level, std::uint32_t fill, std::uint32_t meter, std::uint32_t ink, f32_t min_width = 0.f) {
     std::string label(text);
     fan::vec2 size = gui::calc_text_size(label);
     fan::vec2 at = gui::get_cursor_screen_pos() + fan::vec2(0, -1.f);
     fan::vec2 box = size + fan::vec2(14.f, 2.f);
+    box.x = std::max(box.x, min_width);
     auto* list = gui::get_window_draw_list();
     list->AddRectFilled(at, at + box, fill, box.y * 0.5f);
     if (level > 0.f) {
@@ -1372,7 +1380,7 @@ export namespace fan::graphics::gui {
       list->AddRectFilled(at, at + box, meter, box.y * 0.5f);
       list->PopClipRect();
     }
-    list->AddText(at + fan::vec2(7.f, 1.f), ink, label.c_str());
+    list->AddText(at + fan::vec2((box.x - size.x) * 0.5f, 1.f), ink, label.c_str());
     gui::dummy(box - fan::vec2(0, 2.f));
   }
 

@@ -567,6 +567,7 @@ export namespace fan {
 
       int start();
       void stop();
+      void drain_socket(uv_udp_t* handle);
 
       bool await_ready() const { return !queue.empty(); }
       void await_suspend(std::coroutine_handle<> h);

@@ -888,6 +888,7 @@ namespace fan {
               return;
             }
             self->queue.emplace_back(buffer_t(buf->base, buf->base + nread), socket_address_t(addr), nread);
+            self->drain_socket(handle);
           }
           else {
             self->queue.emplace_back(buffer_t{}, socket_address_t{}, nread);
@@ -897,6 +898,41 @@ namespace fan {
           }
         }
       );
+    }
+
+    /* libuv reads at most about 32 datagrams per pass of the event loop (on Windows per completed read, on unix per poll
+       event). The loop here also draws the window, so when drawing slows to 30 a second only ~1000 datagrams a second get
+       read, less than one 15 Mbit/s video stream: the rest wait in the 8 MB socket buffer for seconds and then are dropped.
+       The socket is non-blocking, so read everything that is waiting here, up to the queue limit */
+    void udp_recvfrom_t::drain_socket(uv_udp_t* handle) {
+      uv_os_fd_t fd;
+      if (uv_fileno(reinterpret_cast<uv_handle_t*>(handle), &fd) != 0) {
+        return;
+      }
+    #if defined(_WIN32)
+      SOCKET s = (SOCKET)fd;
+      using addr_len_t = int;
+    #else
+      int s = fd;
+      using addr_len_t = socklen_t;
+    #endif
+      while (receiving && queue.size() < max_queue_size) {
+        sockaddr_storage from;
+        addr_len_t from_len = sizeof(from);
+      #if defined(_WIN32)
+        int n = ::recvfrom(s, (char*)recv_buffer.data(), (int)recv_buffer.size(), 0, (sockaddr*)&from, &from_len);
+      #else
+        ssize_t n = ::recvfrom(s, recv_buffer.data(), recv_buffer.size(), 0, (sockaddr*)&from, &from_len);
+      #endif
+        // nothing more waiting (WSAEWOULDBLOCK / EAGAIN), or an error libuv reports on its own next read
+        if (n <= 0) {
+          break;
+        }
+        if (!matches_expected_sender((const sockaddr*)&from)) {
+          continue;
+        }
+        queue.emplace_back(buffer_t(recv_buffer.data(), recv_buffer.data() + n), socket_address_t((const sockaddr*)&from), n);
+      }
     }
 
     void udp_recvfrom_t::stop() {
