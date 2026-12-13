@@ -124,6 +124,7 @@ export namespace fan::physics {
     bool fast_rotation = false;
     bool is_bullet = false;
     bool allow_sleep = true;
+    f32_t tangent_speed = 0.f; // conveyor belt: the surface pushes what touches it along at this many pixels/s
   };
 
   struct body_type_e {

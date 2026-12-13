@@ -612,6 +612,16 @@ export namespace fan {
   // up, down, left, right (y grows down)
   inline constexpr std::array<fan::vec2i, 4> dirs4{{{0, -1}, {0, 1}, {-1, 0}, {1, 0}}};
 
+  // flat index of cell c in a row-major grid (y * width + x)
+  constexpr int cell_index(fan::vec2i c, fan::vec2i grid_size) {
+    return c.y * grid_size.x + c.x;
+  }
+
+  // inverse of cell_index
+  constexpr fan::vec2i index_to_cell(int index, fan::vec2i grid_size) {
+    return {index % grid_size.x, index / grid_size.x};
+  }
+
   // bounds check for 2d grids indexed as g[y][x] (vector<vector<T>>, vector<string>, ...)
   template <std::ranges::random_access_range G>
     requires std::ranges::sized_range<G> &&

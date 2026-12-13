@@ -46,6 +46,6 @@ void main() {
   vec3 offset = v3(28u);
   vec3 angle = v3(40u);
   vec2 rotation_point = v2(52u);
-  vec2 rotated = rotation_point + rotate2(position.xy - rotation_point, -angle.z);
+  vec2 rotated = rotation_point + rotate2(position.xy - rotation_point, angle.z);
   gl_Position = project2(vec3(offset.xy + rotated, offset.z));
 }

@@ -141,6 +141,8 @@ export namespace fan {
       shape_id_t(const b2ShapeId& shape_id);
 
       void set_friction(f32_t friction);
+      // conveyor belt speed in pixels/s, see shape_properties_t::tangent_speed
+      void set_tangent_speed(f32_t speed);
       void set_filter(b2Filter filter);
       bool operator==(const shape_id_t& shape) const;
       bool operator!=(const shape_id_t& shape) const;
@@ -228,6 +230,25 @@ export namespace fan {
       f32_t get_gravity_scale() const;
       void set_gravity_scale(f32_t scale);
       bool is_sensor() const;
+
+      f32_t get_physics_angle() const;
+      // position in pixels, like get_position
+      void set_physics_transform(const fan::vec2& position, f32_t radians);
+      // kinematic bodies: sets the velocity that reaches this pose in one physics step, so contacts
+      // see the real motion. call it from a physics step callback (add_physics_step_callback)
+      void move_kinematic(const fan::vec2& position, f32_t radians);
+
+      // more shapes on this body, in pixels, local to the body (see context_t::create_body)
+      shape_id_t add_circle(const fan::vec2& center, f32_t radius, const shape_properties_t& shape_properties = {});
+      shape_id_t add_box(const fan::vec2& center, const fan::vec2& half_size, f32_t angle = 0, const shape_properties_t& shape_properties = {});
+      // convex, at most 8 points (the hull of the points is used)
+      shape_id_t add_polygon(const fan::vec2* points, int count, const shape_properties_t& shape_properties = {});
+      shape_id_t add_polygon(const std::vector<fan::vec2>& points, const shape_properties_t& shape_properties = {});
+      // spur gear centered on the body: one polygon per tooth (fan::math::gear_tooth), plus a root
+      // circle for external gears when fill_center. internal gears get only their teeth, add_ring around them
+      void add_gear(int teeth, f32_t module, bool internal = false, bool fill_center = true, const shape_properties_t& shape_properties = {});
+      // annulus made of 'segments' quads
+      void add_ring(f32_t inner_radius, f32_t outer_radius, int segments = 48, const shape_properties_t& shape_properties = {});
     };
 
     struct joint_id_t : b2JointId {
@@ -327,6 +348,10 @@ export namespace fan {
       entity_t create_rectangle(const fan::vec2& position, const fan::vec2& size, f32_t angle = 0, std::uint8_t body_type = body_type_e::static_body, const shape_properties_t& shape_properties = {});
 
       entity_t create_circle(const fan::vec2& position, f32_t radius, f32_t angle = 0, std::uint8_t body_type = body_type_e::static_body, const shape_properties_t& shape_properties = {});
+
+      // a body with no shapes yet, give it some with add_circle, add_box, add_polygon, add_gear
+      // (only the body fields of shape_properties are used: damping, fixed_rotation, bullet, sleep)
+      entity_t create_body(const fan::vec2& position, std::uint8_t body_type = body_type_e::static_body, f32_t angle = 0, const shape_properties_t& shape_properties = {});
 
       fan::physics::entity_t create_capsule(const fan::vec2& position, f32_t angle, const fan::physics::capsule_t& info, std::uint8_t body_type, const shape_properties_t& shape_properties);
 

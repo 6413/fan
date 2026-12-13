@@ -307,6 +307,92 @@ export namespace fan::graphics {
     void update_vertices(const std::vector<fan::graphics::vertex_t>& verts);
   };
 
+  // vertex builders for polygon_t with draw_mode = primitive_topology_t::triangles, in local space
+  // fills a star-shaped outline with triangles from 'center', center_color fading to rim_color
+  std::vector<vertex_t> polygon_fill(const std::vector<fan::vec2>& outline, const fan::color& center_color, const fan::color& rim_color, const fan::vec2& center = fan::vec2(0, 0));
+  // triangles between two closed outlines with the same point count, e.g. a ring
+  std::vector<vertex_t> polygon_band(const std::vector<fan::vec2>& inner, const std::vector<fan::vec2>& outer, const fan::color& inner_color, const fan::color& outer_color);
+  // the same angles as 'outline', moved to distance 'radius' from the origin (for bands)
+  std::vector<fan::vec2> outline_at_radius(const std::vector<fan::vec2>& outline, f32_t radius);
+  // closed circle outline
+  std::vector<fan::vec2> circle_outline(f32_t radius, int segments = 64);
+  // spur gear outline (fan::math::gear_tooth): teeth centered on angles 2*pi*i/teeth, pitch radius
+  // module*teeth/2. gears that mesh share a module. internal teeth point toward the center
+  std::vector<fan::vec2> gear_outline(int teeth, f32_t module, bool internal = false);
+  // appends one triangle, a color per corner
+  void append_triangle(std::vector<vertex_t>& v, const fan::vec2& a, const fan::vec2& b, const fan::vec2& c, const fan::color& ca, const fan::color& cb, const fan::color& cc);
+  // appends a filled circle around 'center'
+  void append_disk(std::vector<vertex_t>& v, const fan::vec2& center, f32_t radius, const fan::color& color, int segments = 16);
+  // appends a ring sector between radii r0 and r1 from angle a0 to a1 (radians), e.g. spokes cut out of a wheel
+  void append_ring_sector(std::vector<vertex_t>& v, f32_t r0, f32_t r1, f32_t a0, f32_t a1, const fan::color& color, int segments = 8);
+  // a polygon_t drawing a triangle list (from the builders above) at 'position'
+  polygon_t triangles_polygon(const std::vector<vertex_t>& vertices, const fan::vec3& position);
+
+  // a spur gear shape. Gears that mesh share a module (tooth size); mesh_with puts one next to another with its
+  // teeth in the other's gaps, then drive(angle) on every gear of a train turns them all together:
+  //   fan::graphics::gear_t a{{ .position = fan::vec3(400, 300, 0), .teeth = 20 }}, b{{ .teeth = 12 }};
+  //   b.mesh_with(a, 0.f);              // to the right of a
+  //   loop: t += dt; a.drive(t); b.drive(t);
+  struct gear_properties_t {
+    const render_view_t* render_view = fan::graphics::ctx().orthographic_render_view;
+    fan::vec3 position = fan::vec3(0, 0, 0);
+    int teeth = 16;
+    f32_t module = 8.f; // pitch radius = module * teeth / 2
+    fan::color color = fan::color(0.85f, 0.65f, 0.3f, 1.f);
+    f32_t angle = 0;
+    bool details = true; // spokes or holes and a hub cap, drawn at position.z + 1
+    // a picture to draw instead of the flat colored teeth (turns with the gear): the gear centered in it, the
+    // image's half width covering image_radius world units (0: the tip radius). Unlit, or lit by
+    // set_material_lighting when normal_map and material_map are given too (see sprite_flags_e::material)
+    const fan::graphics::image_t* image = nullptr;
+    const fan::graphics::image_t* normal_map = nullptr;
+    const fan::graphics::image_t* material_map = nullptr;
+    f32_t image_radius = 0;
+    // with an image: a shadow of the picture cast this far (world units, away from the light) at position.z - 50
+    fan::vec2 shadow_offset = fan::vec2(0, 0);
+    f32_t shadow_alpha = 0.55f;
+    // with a lit image: the gear is this thick, its side showing below its face (as from a camera tilted a little
+    // toward the top of the screen), drawn at position.z - 1 and - 2
+    f32_t thickness = 0;
+  };
+  // lighting for sprites drawn with flags = sprite_flags_e::material: color in image, a normal map in images[1]
+  // (normal * 0.5 + 0.5, x along the image's width, y down it, z out of it) and a material map in images[2]
+  // (r specular strength, g gloss, b ambient occlusion, a metalness). Positions are in world units, position.z
+  // is a light's height above the picture. Call each frame the camera or the lights move; up to 8 lights.
+  struct material_light_t {
+    fan::vec3 position = fan::vec3(0, 0, 300);
+    f32_t radius = 600.f; // fades out by this distance across the picture
+    fan::color color = fan::color(1, 1, 1, 1); // rgb * a
+  };
+  void set_material_lighting(const fan::color& ambient, const fan::vec3& key_direction, const fan::color& key_color,
+    const std::vector<material_light_t>& lights, const render_view_t& render_view = *fan::graphics::ctx().orthographic_render_view);
+  // a second directional light for those sprites, usually low and from behind, so it catches edges and bevels (a rim
+  // light). Off until set; color alpha scales it
+  void set_material_rim_light(const fan::vec3& direction, const fan::color& color);
+
+  struct gear_t {
+    int teeth = 0;
+    f32_t module = 0;
+    f32_t speed = 1, phase = 0; // drive(t) sets angle = speed * t + phase
+    fan::graphics::shapes::shape_t body, detail, shadow, shadow_soft, side[2];
+    fan::vec2 shadow_offset = fan::vec2(0, 0), side_offset = fan::vec2(0, 0);
+
+    gear_t() = default;
+    gear_t(const gear_properties_t& p);
+    f32_t pitch_radius() const { return module * teeth * 0.5f; }
+    f32_t tip_radius() const { return pitch_radius() + module; }
+    fan::vec3 get_position() const { return body.get_position(); }
+    fan::vec2 center() const { fan::vec3 p = get_position(); return fan::vec2(p.x, p.y); }
+    f32_t angle_at(f32_t t) const { return std::fmod(speed * t + phase, fan::math::two_pi); }
+    // move and turn the teeth and the details together
+    void set_position(const fan::vec3& position);
+    void set_angle(f32_t angle);
+    // moves this gear next to 'driver', 'direction' radians from the driver's center, meshing with it:
+    // it turns the other way, driver.teeth / teeth times as fast
+    void mesh_with(const gear_t& driver, f32_t direction);
+    void drive(f32_t t);
+  };
+
   struct grid_properties_t {
     const render_view_t* render_view = fan::graphics::ctx().orthographic_render_view;
     fan::vec3 position = fan::vec3(0, 0, 0);
@@ -533,6 +619,9 @@ export namespace fan::graphics {
 
   fan::graphics::shapes::shape_t& line(const line_properties_t& props = {});
   fan::graphics::shapes::shape_t& line(const fan::vec3& src, const fan::vec3& dst, const fan::color& color = fan::colors::white, f32_t thickness = line_properties_t().thickness, render_view_t* render_view = fan::graphics::ctx().orthographic_render_view);
+  // draws for one frame, like line(): an arc around center.xy from angle a0 to a1 (radians, +angle turns the
+  // same way as set_angle) with an arrow head at a1, at depth center.z
+  void arc_arrow(const fan::vec3& center, f32_t radius, f32_t a0, f32_t a1, const fan::color& color = fan::colors::white, f32_t thickness = 3.f, f32_t head = 9.f, render_view_t* render_view = fan::graphics::ctx().orthographic_render_view);
   fan::graphics::shapes::shape_t& light(const light_properties_t& props = {});
   fan::graphics::shapes::shape_t& light(const fan::vec3& position, const fan::vec2& size, const fan::color& color = fan::colors::white, render_view_t* render_view = fan::graphics::ctx().orthographic_render_view);
   fan::graphics::shapes::shape_t& circle(const circle_properties_t& props = {});
@@ -859,6 +948,43 @@ export namespace fan::graphics {
 
     template <typename T>
     fan::graphics::shapes::shape_t& operator[](const fan::vec2_wrap_t<T>& v);
+
+    // flat access, 0 .. tile_count() - 1, row by row
+    fan::graphics::shapes::shape_t& operator[](int index) {
+      fan::vec2i c = fan::index_to_cell(index, get_cell_count());
+      return shapes[c.y][c.x];
+    }
+    int tile_count() {
+      fan::vec2i c = get_cell_count();
+      return c.x * c.y;
+    }
+
+    // exactly cells.x * cells.y square tiles, as big as fits in area
+    static tilemap_t from_cells(
+      const fan::vec2i& cells,
+      const fan::color& color,
+      const fan::vec2& area = fan::window::get_size(),
+      const fan::vec3& offset = fan::vec3(0),
+      render_view_t* render_view = fan::graphics::ctx().orthographic_render_view
+    ) {
+      f32_t t = std::min(area.x / cells.x, area.y / cells.y);
+      // +0.5 tile so create's floor(area / t) can't round cells.x * t / t down to cells.x - 1
+      return tilemap_t(fan::vec2(t, t), color, fan::vec2((cells.x + 0.5f) * t, (cells.y + 0.5f) * t), offset, render_view);
+    }
+
+    // near-square grid with at least n tiles: ceil(sqrt(n)) columns, only as many rows as needed
+    static tilemap_t from_count(
+      int n,
+      const fan::color& color,
+      const fan::vec2& area = fan::window::get_size(),
+      const fan::vec3& offset = fan::vec3(0),
+      render_view_t* render_view = fan::graphics::ctx().orthographic_render_view
+    ) {
+      n = std::max(1, n);
+      int cols = (int)std::ceil(std::sqrt((f64_t)n));
+      int rows = (n + cols - 1) / cols;
+      return from_cells(fan::vec2i(cols, rows), color, area, offset, render_view);
+    }
 
     void add_wall(const fan::vec2i& cell, fan::pathfind::generator& gen);
     void remove_wall(const fan::vec2i& cell, fan::pathfind::generator& gen);

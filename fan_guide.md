@@ -217,6 +217,23 @@ shapes (all use designated init syntax):
   shape.get_size()                   // fan::vec2
   shape.set_color(fan::color(...))
   shape.set_angle(fan::vec3(0, 0, radians))
+  // every 2D shape, polygon_t included, turns by +angle: the same way as vec2::from_angle and box2d
+
+  polygon_t vertex builders (draw_mode = primitive_topology_t::triangles, local space):
+    fan::graphics::polygon_fill(outline, center_color, rim_color)   // star-shaped outline
+    fan::graphics::polygon_band(inner, outer, inner_color, outer_color)  // same point counts, e.g. rings
+    fan::graphics::outline_at_radius(outline, r), circle_outline(r, segments)
+    fan::graphics::gear_outline(teeth, module, internal)  // profile from fan::math::gear_tooth, pitch r = module*teeth/2
+    fan::graphics::append_triangle(v, a, b, c, ca, cb, cc), append_disk(v, center, r, color, segments = 16)
+    fan::graphics::append_ring_sector(v, r0, r1, a0, a1, color, segments = 8)  // e.g. spokes cut out of a wheel
+    fan::graphics::triangles_polygon(vertices, fan::vec3 position)  // polygon_t for any of the above, triangle list, no culling
+  gear shape: fan::graphics::gear_t a{{ .position = fan::vec3(400, 300, 0), .teeth = 20, .module = 8 }}, b{{ .teeth = 12 }};
+    b.mesh_with(a, direction_radians);  // placed next to a, teeth interleaved, turns the other way at a.teeth/b.teeth
+    each frame: a.drive(t); b.drive(t);  // one shared t turns the whole train; physics teeth: body.add_gear(teeth, module, ...)
+  immediate (one frame, like fan::graphics::line): fan::graphics::arc_arrow(center3, radius, a0, a1, color, thickness, head)
+  text over a world point: gui::text(str, { .pos = fan::graphics::world_to_screen(world), .overlay = true })
+
+  angles: fan::math::wrap_angle -> [0, 2pi), normalize_angle -> [-pi, pi], angle_difference(from, to) shortest signed turn
   fan::graphics::shape_t             // type-erased handle, holds any shape
 
   // VERIFIED — polygon_t is UNTEXTURED: fan::graphics::vertex_t (used by
@@ -445,6 +462,16 @@ physics (box2d wrapper, enable with engine.update_physics(true)):
 
   body_type: fan::physics::body_type_e::static_body / dynamic_body / kinematic_body
 
+  bodies with several shapes (pixels, local to the body):
+    auto b = engine.get_physics_context().create_body(pos, body_type_e::kinematic_body, angle);
+    b.add_circle(center, radius, props); b.add_box(center, half_size, angle, props);
+    b.add_polygon(points, props);              // convex, max 8 points (hull)
+    b.add_gear(teeth, module, internal, fill_center, props);  // one polygon per tooth (+ root circle)
+    b.add_ring(inner_r, outer_r, segments, props);
+    b.get_physics_angle() / b.set_physics_transform(pos, radians)
+    b.move_kinematic(pos, radians)   // from a physics step callback: velocity reaching the pose in one step
+  // note: props.friction defaults to 0, pass {.friction = 0.6f} for things that should grip
+
   shape_properties_t:
     {.fixed_rotation = true, .is_sensor = true, .friction = 0.f,
      .filter = {.categoryBits = 0x1, .maskBits = 0x2}}
@@ -457,6 +484,8 @@ physics (box2d wrapper, enable with engine.update_physics(true)):
     body.apply_linear_impulse_center(v)
     body.apply_force_center(v)
     body.set_gravity_scale(f32_t)
+    engine.get_physics_context().set_gravity(fan::vec2)   // pixels/s^2, like every fan physics value: default is 9.8 m/s^2 = (0, 9.8f * fan::physics::length_units_per_meter), not (0, 9.8f)
+    shape_id_t.set_tangent_speed(f32_t)   // conveyor belt: pixels/s along the surface, also shape_properties_t.tangent_speed
     body.set_mass(f32_t)
     body.set_restitution(f32_t)
     body.set_friction(f32_t)

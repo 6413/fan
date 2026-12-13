@@ -44,8 +44,33 @@ export namespace fan {
 
 export namespace fan {
   namespace math {
+    // angle in [0, 2*pi)
     inline f32_t wrap_angle(f32_t radians) {
-      return std::fmod(std::abs(radians), pi * 2.f);
+      f32_t r = std::fmod(radians, pi * 2.f);
+      return r < 0 ? r + pi * 2.f : r;
+    }
+    // signed angle in [-pi, pi]
+    inline f32_t normalize_angle(f32_t radians) {
+      return std::remainder(radians, pi * 2.f);
+    }
+    // shortest signed turn from 'from' to 'to'
+    inline f32_t angle_difference(f32_t from, f32_t to) {
+      return normalize_angle(to - from);
+    }
+
+    // spur gear tooth profile shared by fan::graphics::gear_outline and body_id_t::add_gear.
+    // tooth 0 as (angle, radius) points; tooth i is the same turned by 2*pi*i/teeth.
+    // pitch radius is module*teeth/2; internal teeth (ring gears) point toward the center
+    struct gear_point_t { f32_t angle, radius; };
+    inline std::array<gear_point_t, 6> gear_tooth(int teeth, f32_t module, bool internal = false) {
+      f32_t r = module * teeth * 0.5f;
+      f32_t tip = internal ? r - module : r + module;
+      f32_t root = internal ? r + 1.25f * module : r - 1.25f * module;
+      f32_t p = pi * 2.f / teeth;
+      return { {
+        {-0.33f * p, root}, {-0.23f * p, r}, {-0.12f * p, tip},
+        { 0.12f * p, tip},  { 0.23f * p, r}, { 0.33f * p, root}
+      } };
     }
 
     template<typename T, typename... Ts>

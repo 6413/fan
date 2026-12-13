@@ -27,6 +27,9 @@ export namespace fan::audio {
     std::string device_id;
     // records every app except discord's process tree (windows only), device_id is then unused
     bool exclude_discord = false;
+    // records every app except this program's own process tree (windows only), before exclude_discord: what this
+    // program plays itself (voices, a watched stream's sound) would otherwise go back out in the recording
+    bool exclude_self = false;
     // records only this process and its children (windows 10 2004 and later), before everything above. 0: off
     std::uint32_t only_pid = 0;
     f32_t gain = 1.f;
@@ -510,7 +513,10 @@ export namespace fan::audio {
     std::size_t read_frame = 0;
     std::size_t buffered_frames = 0;
     bool primed = false;
-    std::uint32_t target_frames = stream_frame_size * 3;
+    // the sound stopped (ran out, or a jump ahead): the next samples fade in instead of starting at full level, a
+    // sudden step is heard as a click, and many of them as crackle
+    bool fade_in = true;
+    std::uint32_t target_frames = stream_frame_size * 4;
     std::uint32_t max_frames = stream_frame_size * 15;
     std::atomic<f32_t> volume = 1.f;
   };

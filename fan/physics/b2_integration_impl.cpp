@@ -7,6 +7,7 @@ module;
 module fan.physics.b2_integration;
 
 import std;
+import fan.math;
 
 import fan.utility;
 import fan.memory;
@@ -85,6 +86,13 @@ namespace fan::physics {
 
   shape_id_t::shape_id_t(const b2ShapeId& shape_id) : b2ShapeId(shape_id) {}
 
+  void shape_id_t::set_tangent_speed(f32_t speed) {
+    queue_one_time_command([id = *this, speed]() {
+      b2SurfaceMaterial m = b2Shape_GetSurfaceMaterial(id);
+      m.tangentSpeed = speed / length_units_per_meter;
+      b2Shape_SetSurfaceMaterial(id, m);
+    });
+  }
   void shape_id_t::set_friction(f32_t friction) {
     queue_one_time_command([id = *this, friction]() {
       b2Shape_SetFriction(id, friction);
@@ -306,6 +314,77 @@ namespace fan::physics {
     return b2Shape_IsSensor(*this);
   }
 
+  static b2ShapeDef make_shape_def(const shape_properties_t& p) {
+    b2ShapeDef d = b2DefaultShapeDef();
+    d.enablePreSolveEvents = p.presolve_events;
+    d.enableContactEvents = p.contact_events;
+    d.density = p.density;
+    d.material.friction = p.friction;
+    d.material.restitution = p.restitution;
+    d.material.tangentSpeed = p.tangent_speed / length_units_per_meter;
+    d.isSensor = p.is_sensor;
+    d.enableSensorEvents = true;
+    d.filter = p.filter;
+    return d;
+  }
+
+  f32_t body_id_t::get_physics_angle() const {
+    return b2Rot_GetAngle(b2Body_GetRotation(*this));
+  }
+  void body_id_t::set_physics_transform(const fan::vec2& position, f32_t radians) {
+    b2Body_SetTransform(*this, position / length_units_per_meter, b2MakeRot(radians));
+  }
+  void body_id_t::move_kinematic(const fan::vec2& position, f32_t radians) {
+    b2Transform t{ position / length_units_per_meter, b2MakeRot(radians) };
+    b2Body_SetTargetTransform(*this, t, default_physics_timestep);
+  }
+
+  shape_id_t body_id_t::add_circle(const fan::vec2& center, f32_t radius, const shape_properties_t& shape_properties) {
+    b2Circle c{ center / length_units_per_meter, radius / (f32_t)length_units_per_meter };
+    b2ShapeDef d = make_shape_def(shape_properties);
+    return b2CreateCircleShape(*this, &d, &c);
+  }
+  shape_id_t body_id_t::add_box(const fan::vec2& center, const fan::vec2& half_size, f32_t angle, const shape_properties_t& shape_properties) {
+    fan::vec2 h = half_size / length_units_per_meter;
+    b2Polygon box = b2MakeOffsetBox(h.x, h.y, center / length_units_per_meter, b2MakeRot(angle));
+    b2ShapeDef d = make_shape_def(shape_properties);
+    return b2CreatePolygonShape(*this, &d, &box);
+  }
+  shape_id_t body_id_t::add_polygon(const fan::vec2* points, int count, const shape_properties_t& shape_properties) {
+    b2Vec2 v[B2_MAX_POLYGON_VERTICES];
+    count = std::min(count, (int)B2_MAX_POLYGON_VERTICES);
+    for (int i = 0; i < count; ++i) v[i] = points[i] / length_units_per_meter;
+    b2Hull hull = b2ComputeHull(v, count);
+    if (hull.count < 3) return b2_nullShapeId;
+    b2Polygon polygon = b2MakePolygon(&hull, 0.f);
+    b2ShapeDef d = make_shape_def(shape_properties);
+    return b2CreatePolygonShape(*this, &d, &polygon);
+  }
+  shape_id_t body_id_t::add_polygon(const std::vector<fan::vec2>& points, const shape_properties_t& shape_properties) {
+    return add_polygon(points.data(), (int)points.size(), shape_properties);
+  }
+  void body_id_t::add_gear(int teeth, f32_t module, bool internal, bool fill_center, const shape_properties_t& shape_properties) {
+    auto tooth = fan::math::gear_tooth(teeth, module, internal);
+    for (int i = 0; i < teeth; ++i) {
+      f32_t turn = fan::math::two_pi * i / teeth;
+      fan::vec2 pts[6];
+      for (std::size_t j = 0; j < tooth.size(); ++j) {
+        f32_t a = tooth[j].angle + turn;
+        pts[j] = fan::vec2(std::cos(a), std::sin(a)) * tooth[j].radius;
+      }
+      add_polygon(pts, (int)tooth.size(), shape_properties);
+    }
+    if (!internal && fill_center) add_circle(fan::vec2(0, 0), tooth[0].radius, shape_properties);
+  }
+  void body_id_t::add_ring(f32_t inner_radius, f32_t outer_radius, int segments, const shape_properties_t& shape_properties) {
+    for (int i = 0; i < segments; ++i) {
+      f32_t a0 = fan::math::two_pi * i / segments, a1 = fan::math::two_pi * (i + 1) / segments;
+      fan::vec2 d0(std::cos(a0), std::sin(a0)), d1(std::cos(a1), std::sin(a1));
+      fan::vec2 pts[] = { d0 * inner_radius, d0 * outer_radius, d1 * outer_radius, d1 * inner_radius };
+      add_polygon(pts, 4, shape_properties);
+    }
+  }
+
   capsule_t::capsule_t(const b2Capsule& capsule) : b2Capsule(capsule) {}
 
   segment_t::segment_t(const b2Segment& segment) : b2Segment(segment) {}
@@ -442,6 +521,22 @@ namespace fan::physics {
     shape_def.filter = shape_properties.filter;
 
     b2CreateCircleShape(entity, &shape_def, &shape);
+    return entity;
+  }
+
+  entity_t context_t::create_body(const fan::vec2& position, std::uint8_t body_type, f32_t angle, const shape_properties_t& shape_properties) {
+    b2BodyDef body_def = b2DefaultBodyDef();
+    body_def.position = position / length_units_per_meter;
+    body_def.rotation = b2MakeRot(angle);
+    body_def.type = (b2BodyType)body_type;
+    body_def.fixedRotation = shape_properties.fixed_rotation;
+    body_def.linearDamping = shape_properties.linear_damping;
+    body_def.angularDamping = shape_properties.angular_damping;
+    body_def.allowFastRotation = shape_properties.fast_rotation;
+    body_def.isBullet = shape_properties.is_bullet;
+    body_def.enableSleep = shape_properties.allow_sleep;
+    entity_t entity;
+    entity = b2CreateBody(world_id, &body_def);
     return entity;
   }
 

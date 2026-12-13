@@ -298,6 +298,7 @@ void apply_source_member_names(const std::string_view source, std::vector<fan::g
     std::string name = nf == std::string::npos
       ? std::string(decl.substr(0, ns + 1))
       : std::string(decl.substr(nf + 1, ns - nf));
+    name = name.substr(0, name.find('[')); // arrays: "u_lights[8]" is found as "u_lights"
     if (name.empty()) { continue; }
     uniforms[i].name = std::move(name);
 

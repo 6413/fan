@@ -367,6 +367,17 @@ namespace fan::audio {
       error = "could not record only the shared app: " + reason;
       return ok;
     }
+  #if defined(_WIN32)
+    if (options.exclude_self && can_exclude_processes()) {
+      if (start_process(GetCurrentProcessId(), false)) {
+        return true;
+      }
+      std::string reason = error;
+      bool ok = start_device(options.device_id);
+      error = "could not leave out this program's own sound: " + reason;
+      return ok;
+    }
+  #endif
     if (options.exclude_discord && can_exclude_processes()) {
       if (std::uint32_t pid = find_discord_pid()) {
         if (start_process(pid, false)) {
@@ -887,6 +898,7 @@ namespace fan::audio {
       std::size_t skip = std::min<std::size_t>(buffered_frames + frame_count - target_frames, buffered_frames);
       read_frame = (read_frame + skip) % capacity;
       buffered_frames -= skip;
+      fade_in = true;
     }
     std::size_t write_frame = (read_frame + buffered_frames) % capacity;
     std::size_t first = std::min<std::size_t>(frame_count, capacity - write_frame);
@@ -907,6 +919,29 @@ namespace fan::audio {
         out[i * stream_channels + c] = ring[at + c] * gain;
       }
     }
+    // about 2 ms: short enough not to be heard as a fade, long enough that the step is no click
+    constexpr std::size_t fade_frames = stream_sample_rate / 500;
+    if (count && fade_in) {
+      std::size_t n = std::min(count, fade_frames);
+      for (std::size_t i = 0; i < n; ++i) {
+        f32_t k = (f32_t)(i + 1) / (f32_t)(n + 1);
+        for (std::uint32_t c = 0; c < stream_channels; ++c) {
+          out[i * stream_channels + c] *= k;
+        }
+      }
+      fade_in = false;
+    }
+    // ran out in the middle: what there was fades out before the silence
+    if (count < frame_count) {
+      std::size_t n = std::min(count, fade_frames);
+      for (std::size_t i = 0; i < n; ++i) {
+        f32_t k = (f32_t)(n - i) / (f32_t)(n + 1);
+        for (std::uint32_t c = 0; c < stream_channels; ++c) {
+          out[(count - n + i) * stream_channels + c] *= k;
+        }
+      }
+      fade_in = true;
+    }
     std::memset(out + count * stream_channels, 0, (frame_count - count) * stream_channels * sizeof(f32_t));
     read_frame = (read_frame + count) % capacity;
     buffered_frames -= count;
@@ -918,6 +953,7 @@ namespace fan::audio {
     read_frame = 0;
     buffered_frames = 0;
     primed = false;
+    fade_in = true;
   }
 
   void live_player_t::set_volume(f32_t value) {

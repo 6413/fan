@@ -61,9 +61,7 @@ export namespace fan::spatial {
     movement_dynamic
   };
 
-  constexpr int cell_index(const fan::vec2i& c, const fan::vec2i& grid_size){
-    return c.y * grid_size.x + c.x;
-  }
+  using fan::cell_index;
 
   constexpr fan::vec2i world_to_cell_clamped(const fan::vec2& p, const fan::vec2& world_min, const fan::vec2& cell_size, const fan::vec2i& grid_size){
     fan::vec2i c = fan::vec2i((p - world_min) / cell_size);

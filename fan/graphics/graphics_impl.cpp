@@ -369,6 +369,261 @@ sprite_t::sprite_t(const fan::vec3& position, const fan::vec2& size, const fan::
     props.gpu_dirty = true;
   }
 
+  std::vector<vertex_t> polygon_fill(const std::vector<fan::vec2>& outline, const fan::color& center_color, const fan::color& rim_color, const fan::vec2& center) {
+    std::vector<vertex_t> v;
+    v.reserve(outline.size() * 3);
+    for (std::size_t i = 0; i < outline.size(); ++i) {
+      const fan::vec2& a = outline[i];
+      const fan::vec2& b = outline[(i + 1) % outline.size()];
+      v.push_back({ .position = fan::vec3(center.x, center.y, 0), .color = center_color });
+      v.push_back({ .position = fan::vec3(a.x, a.y, 0), .color = rim_color });
+      v.push_back({ .position = fan::vec3(b.x, b.y, 0), .color = rim_color });
+    }
+    return v;
+  }
+
+  std::vector<vertex_t> polygon_band(const std::vector<fan::vec2>& inner, const std::vector<fan::vec2>& outer, const fan::color& inner_color, const fan::color& outer_color) {
+    std::vector<vertex_t> v;
+    std::size_t n = std::min(inner.size(), outer.size());
+    v.reserve(n * 6);
+    auto put = [&](const fan::vec2& p, const fan::color& c) { v.push_back({ .position = fan::vec3(p.x, p.y, 0), .color = c }); };
+    for (std::size_t i = 0; i < n; ++i) {
+      std::size_t j = (i + 1) % n;
+      put(inner[i], inner_color); put(outer[i], outer_color); put(outer[j], outer_color);
+      put(inner[i], inner_color); put(outer[j], outer_color); put(inner[j], inner_color);
+    }
+    return v;
+  }
+
+  std::vector<fan::vec2> outline_at_radius(const std::vector<fan::vec2>& outline, f32_t radius) {
+    std::vector<fan::vec2> p;
+    p.reserve(outline.size());
+    for (const fan::vec2& q : outline) p.push_back(fan::vec2::from_angle(q.angle(), radius));
+    return p;
+  }
+
+  std::vector<fan::vec2> circle_outline(f32_t radius, int segments) {
+    std::vector<fan::vec2> p;
+    p.reserve(segments);
+    for (int i = 0; i < segments; ++i) p.push_back(fan::vec2::from_angle(fan::math::two_pi * i / segments, radius));
+    return p;
+  }
+
+  std::vector<fan::vec2> gear_outline(int teeth, f32_t module, bool internal) {
+    auto tooth = fan::math::gear_tooth(teeth, module, internal);
+    f32_t root = tooth[0].radius, step = fan::math::two_pi / teeth;
+    std::vector<fan::vec2> p;
+    p.reserve(teeth * 7);
+    for (int i = 0; i < teeth; ++i) {
+      f32_t turn = step * i;
+      p.push_back(fan::vec2::from_angle(turn - step * 0.5f, root)); // middle of the gap before the tooth
+      for (const auto& t : tooth) p.push_back(fan::vec2::from_angle(turn + t.angle, t.radius));
+    }
+    return p;
+  }
+
+  void append_triangle(std::vector<vertex_t>& v, const fan::vec2& a, const fan::vec2& b, const fan::vec2& c, const fan::color& ca, const fan::color& cb, const fan::color& cc) {
+    v.push_back({ .position = fan::vec3(a.x, a.y, 0), .color = ca });
+    v.push_back({ .position = fan::vec3(b.x, b.y, 0), .color = cb });
+    v.push_back({ .position = fan::vec3(c.x, c.y, 0), .color = cc });
+  }
+
+  void append_disk(std::vector<vertex_t>& v, const fan::vec2& center, f32_t radius, const fan::color& color, int segments) {
+    for (int i = 0; i < segments; ++i) {
+      append_triangle(v, center, center + fan::vec2::from_angle(fan::math::two_pi * i / segments, radius),
+        center + fan::vec2::from_angle(fan::math::two_pi * (i + 1) / segments, radius), color, color, color);
+    }
+  }
+
+  void append_ring_sector(std::vector<vertex_t>& v, f32_t r0, f32_t r1, f32_t a0, f32_t a1, const fan::color& color, int segments) {
+    for (int i = 0; i < segments; ++i) {
+      f32_t t0 = a0 + (a1 - a0) * i / segments, t1 = a0 + (a1 - a0) * (i + 1) / segments;
+      fan::vec2 p00 = fan::vec2::from_angle(t0, r0), p01 = fan::vec2::from_angle(t0, r1);
+      fan::vec2 p10 = fan::vec2::from_angle(t1, r0), p11 = fan::vec2::from_angle(t1, r1);
+      append_triangle(v, p00, p01, p11, color, color, color);
+      append_triangle(v, p00, p11, p10, color, color, color);
+    }
+  }
+
+  polygon_t triangles_polygon(const std::vector<vertex_t>& vertices, const fan::vec3& position) {
+    return polygon_t{ {
+      .position = position,
+      .vertices = vertices,
+      .draw_mode = primitive_topology_t::triangles,
+      .enable_culling = false
+    } };
+  }
+
+  gear_t::gear_t(const gear_properties_t& p) : teeth(p.teeth), module(p.module), phase(p.angle), shadow_offset(p.shadow_offset) {
+    if (p.image && (p.shadow_offset.x != 0 || p.shadow_offset.y != 0)) {
+      f32_t r = p.image_radius > 0 ? p.image_radius : tip_radius();
+      // a tight contact shadow and a wider, fainter one further out for the penumbra
+      auto cast = [&](f32_t k, f32_t grow, f32_t alpha) {
+        return unlit_sprite_t{ {
+          .render_view = p.render_view,
+          .position = p.position + fan::vec3(p.shadow_offset * k, -50.f),
+          .size = fan::vec2(r, r) * grow,
+          .angle = fan::vec3(0, 0, p.angle),
+          .color = fan::color(0, 0, 0, alpha),
+          .image = *p.image,
+          .enable_culling = false
+        } };
+      };
+      shadow = cast(0.5f, 1.f, p.shadow_alpha);
+      shadow_soft = cast(1.f, 1.06f, p.shadow_alpha * 0.45f);
+    }
+    if (p.image && p.normal_map && p.material_map) {
+      f32_t r = p.image_radius > 0 ? p.image_radius : tip_radius();
+      sprite_properties_t sp{
+        .render_view = p.render_view,
+        .position = p.position,
+        .size = fan::vec2(r, r),
+        .angle = fan::vec3(0, 0, p.angle),
+        .image = *p.image,
+        .flags = sprite_flags_e::material,
+        .enable_culling = false
+      };
+      sp.images[1] = *p.normal_map;
+      sp.images[2] = *p.material_map;
+      if (p.thickness > 0) {
+        side_offset = fan::vec2(0.3f, 1.f).normalize() * p.thickness;
+        for (int i = 0; i < 2; ++i) {
+          sprite_properties_t ss = sp;
+          ss.position = p.position + fan::vec3(side_offset * (0.5f + 0.5f * i), -1.f - i);
+          f32_t k = 0.55f - 0.17f * i; // the side faces away from the light, darker further down
+          ss.color = fan::color(k, k, k, 1);
+          side[i] = sprite_t{ ss };
+        }
+      }
+      body = sprite_t{ sp };
+      return;
+    }
+    if (p.image) {
+      f32_t r = p.image_radius > 0 ? p.image_radius : tip_radius();
+      body = unlit_sprite_t{ {
+        .render_view = p.render_view,
+        .position = p.position,
+        .size = fan::vec2(r, r),
+        .angle = fan::vec3(0, 0, p.angle),
+        .image = *p.image,
+        .enable_culling = false
+      } };
+      return;
+    }
+    body = polygon_t{ {
+      .render_view = p.render_view,
+      .position = p.position,
+      .vertices = polygon_fill(gear_outline(p.teeth, p.module), p.color.mult_no_alpha(0.75f), p.color),
+      .angle = fan::vec3(0, 0, p.angle),
+      .draw_mode = primitive_topology_t::triangles,
+      .enable_culling = false
+    } };
+    if (!p.details) return;
+    std::vector<vertex_t> v;
+    fan::color hole = p.color.mult_no_alpha(0.3f);
+    f32_t root = pitch_radius() - 1.25f * module, hub = std::clamp(pitch_radius() * 0.2f, 8.f, 20.f);
+    if (root > 58.f) {
+      // five spokes' worth of cut-outs in big gears
+      f32_t r0 = hub * 1.8f, r1 = root - std::max(8.f, module * 1.6f), w = fan::math::two_pi / 5 * 0.3f;
+      for (int i = 0; i < 5; ++i) append_ring_sector(v, r0, r1, fan::math::two_pi * i / 5 - w, fan::math::two_pi * i / 5 + w, hole);
+    }
+    else if (root > hub + 4.f) {
+      f32_t rr = (hub + root) * 0.5f, s = std::min((root - hub) * 0.3f, 6.f);
+      for (int i = 0; i < 3; ++i) append_disk(v, fan::vec2::from_angle(fan::math::two_pi * i / 3, rr), s, hole);
+    }
+    fan::color cap(p.color.r * 0.55f + 0.45f, p.color.g * 0.55f + 0.45f, p.color.b * 0.55f + 0.45f, p.color.a);
+    append_disk(v, 0, hub * 0.7f, cap.mult_no_alpha(0.85f), 20);
+    append_disk(v, 0, hub * 0.55f, cap, 20);
+    append_disk(v, fan::vec2(hub * 0.3f, 0), hub * 0.12f, hole, 8); // a key mark, so small gears show they turn
+    append_disk(v, 0, hub * 0.2f, hole, 12);
+    detail = polygon_t{ {
+      .render_view = p.render_view,
+      .position = p.position + fan::vec3(0, 0, 1),
+      .vertices = v,
+      .angle = fan::vec3(0, 0, p.angle),
+      .draw_mode = primitive_topology_t::triangles,
+      .enable_culling = false
+    } };
+  }
+
+  void set_material_lighting(const fan::color& ambient, const fan::vec3& key_direction, const fan::color& key_color,
+    const std::vector<material_light_t>& lights, const render_view_t& render_view) {
+    auto nr = shader_get_nr(fan::graphics::shapes::shape_type_t::sprite);
+    using v4 = std::array<f32_t, 4>;
+    v4 a{ ambient.r * ambient.a, ambient.g * ambient.a, ambient.b * ambient.a, 1 };
+    fan::vec3 k = key_direction.normalize();
+    v4 kd{ k.x, k.y, k.z, 0 }, kc{ key_color.r * key_color.a, key_color.g * key_color.a, key_color.b * key_color.a, 1 };
+    std::array<v4, 8> pos{}, col{};
+    std::int32_t n = (std::int32_t)std::min<std::size_t>(lights.size(), 8);
+    for (std::int32_t i = 0; i < n; ++i) {
+      const auto& l = lights[i];
+      fan::vec2 w(l.position.x, l.position.y);
+      fan::vec2 sp = world_to_screen(w, render_view);
+      f32_t px = (f32_t)(world_to_screen(w + fan::vec2(1, 0), render_view) - sp).length(); // screen pixels per world unit
+      pos[i] = { sp.x, sp.y, l.position.z * px, l.radius * px };
+      col[i] = { l.color.r * l.color.a, l.color.g * l.color.a, l.color.b * l.color.a, 1 };
+    }
+    shader_set_value(nr, "u_ambient", a);
+    shader_set_value(nr, "u_key", kd);
+    shader_set_value(nr, "u_key_color", kc);
+    shader_set_value(nr, "u_lights", pos.data(), sizeof(pos));
+    shader_set_value(nr, "u_light_colors", col.data(), sizeof(col));
+    shader_set_value(nr, "u_light_count", n);
+  }
+
+  void set_material_rim_light(const fan::vec3& direction, const fan::color& color) {
+    auto nr = shader_get_nr(fan::graphics::shapes::shape_type_t::sprite);
+    fan::vec3 d = direction.normalize();
+    shader_set_value(nr, "u_rim", std::array<f32_t, 4>{ d.x, d.y, d.z, 0 });
+    shader_set_value(nr, "u_rim_color", std::array<f32_t, 4>{ color.r * color.a, color.g * color.a, color.b * color.a, 1 });
+  }
+
+  void gear_t::set_position(const fan::vec3& position) {
+    body.set_position(position);
+    if (detail) detail.set_position(position + fan::vec3(0, 0, 1));
+    if (shadow) shadow.set_position(position + fan::vec3(shadow_offset * 0.5f, -50.f));
+    if (shadow_soft) shadow_soft.set_position(position + fan::vec3(shadow_offset, -50.f));
+    for (int i = 0; i < 2; ++i) if (side[i]) side[i].set_position(position + fan::vec3(side_offset * (0.5f + 0.5f * i), -1.f - i));
+  }
+
+  void gear_t::set_angle(f32_t angle) {
+    body.set_angle(fan::vec3(0, 0, angle));
+    if (detail) detail.set_angle(fan::vec3(0, 0, angle));
+    if (shadow) shadow.set_angle(fan::vec3(0, 0, angle));
+    if (shadow_soft) shadow_soft.set_angle(fan::vec3(0, 0, angle));
+    for (auto& s : side) if (s) s.set_angle(fan::vec3(0, 0, angle));
+  }
+
+  void gear_t::mesh_with(const gear_t& driver, f32_t direction) {
+    fan::vec2 p = driver.center() + fan::vec2::from_angle(direction, driver.pitch_radius() + pitch_radius());
+    set_position(fan::vec3(p.x, p.y, get_position().z));
+    f32_t ratio = (f32_t)driver.teeth / teeth;
+    speed = -driver.speed * ratio;
+    // a driver tooth on the line between the centers meets a gap of this gear
+    phase = -ratio * driver.phase + direction + fan::math::pi - fan::math::pi / teeth + direction * ratio;
+    set_angle(phase);
+  }
+
+  void gear_t::drive(f32_t t) {
+    set_angle(angle_at(t));
+  }
+
+  void arc_arrow(const fan::vec3& center, f32_t radius, f32_t a0, f32_t a1, const fan::color& color, f32_t thickness, f32_t head, render_view_t* render_view) {
+    fan::vec2 c(center.x, center.y);
+    int segments = std::max(2, (int)(std::abs(a1 - a0) * radius / 12.f));
+    auto at = [&](f32_t a) { fan::vec2 p = c + fan::vec2::from_angle(a, radius); return fan::vec3(p.x, p.y, center.z); };
+    for (int i = 0; i < segments; ++i) {
+      line(at(a0 + (a1 - a0) * i / segments), at(a0 + (a1 - a0) * (i + 1) / segments), color, thickness, render_view);
+    }
+    // two strokes back from the tip, along the arc's direction of travel
+    fan::vec3 tip = at(a1);
+    fan::vec2 out = fan::vec2::from_angle(a1, 1.f), along = fan::vec2(-out.y, out.x) * (a1 > a0 ? 1.f : -1.f);
+    for (f32_t side : { 1.f, -1.f }) {
+      fan::vec2 q = fan::vec2(tip.x, tip.y) - along * head + out * (head * 0.65f * side);
+      line(tip, fan::vec3(q.x, q.y, center.z), color, thickness, render_view);
+    }
+  }
+
   grid_t::grid_t(grid_properties_t p) {
     *(fan::graphics::shapes::shape_t*)this = fan::graphics::shapes::shape_t(
       fan_init_struct(

@@ -212,7 +212,9 @@ export namespace fan::graphics {
       lava = 1 << 1, // does this belong here
       additive = 1 << 2,
       multiplicative = 1 << 3,
-      use_hsl = 1 << 4
+      use_hsl = 1 << 4,
+      // lit with a normal map (images[1]) and material map (images[2]) by fan::graphics::set_material_lighting
+      material = 1 << 5
     };
   };
 
