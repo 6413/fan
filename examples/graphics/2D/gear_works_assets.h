@@ -69,7 +69,14 @@ namespace gw {
     float warp = size / cells_n * 0.3f;
     float wx = x + (fbm(x, y, size, cells_n * 3, seed + 40, 3) - 0.5f) * warp;
     float wy = y + (fbm(x + 57.f, y + 13.f, size, cells_n * 3, seed + 41, 3) - 0.5f) * warp;
-    float n = fbm(wx, wy, size, cells_n, seed, 7) + bias;
+    float n = 0, amp = 0.5f, norm = 0.5f * (1.f - std::ldexp(1.f, -7)) * 2.f;
+    for (int i = 0; i < 7; ++i) {
+      int c = cells_n << i;
+      n += amp * noise(wx * c / size, wy * c / size, c, seed + i * 31);
+      amp *= 0.5f;
+      if ((n + 2.f * amp) / norm + bias < 0.5f) return {}; // even all the finer octaves at most can't reach the halo
+    }
+    n = n / norm + bias;
     float cover = smooth(0.645f, 0.657f, n);
     return { cover, smooth(0.645f, 0.655f, n) * smooth(0.7f, 0.665f, n), smooth(0.67f, 0.8f, n), smooth(0.5f, 0.645f, n) * (1.f - cover) };
   }
@@ -122,7 +129,10 @@ namespace gw {
   };
 
   // color, normal and material maps from f(x, y) -> texel_t; repeat tiles the height for the normals too
-  material_t material_from(fan::graphics::engine_t& e, int w, int h, bool repeat, const std::vector<texel_t>& t, float bump = 2.5f) {
+  struct maps_t {
+    std::vector<fan::color> color, normal, mat;
+  };
+  maps_t maps_from(int w, int h, bool repeat, const std::vector<texel_t>& t, float bump) {
     std::vector<fan::color> color(t.size()), normal(t.size()), mat(t.size());
     auto height = [&](int x, int y) {
       x = repeat ? (x + w) % w : std::clamp(x, 0, w - 1);
@@ -142,6 +152,9 @@ namespace gw {
       normal[i] = fan::color(enc(n.x * 0.5f + 0.5f), enc(n.y * 0.5f + 0.5f), enc(n.z * 0.5f + 0.5f), 1.f);
       mat[i] = fan::color(enc(t[i].spec), enc(t[i].gloss), enc(t[i].ao), std::clamp(t[i].metal, 0.f, 1.f));
     }
+    return { std::move(color), std::move(normal), std::move(mat) };
+  }
+  material_t upload(fan::graphics::engine_t& e, int w, int h, bool repeat, maps_t m) { // by value: image_load takes non-const data
     auto p = fan::graphics::image_presets::smooth();
     if (repeat) {
       auto r = fan::graphics::image_presets::pixel_art_repeat();
@@ -150,7 +163,68 @@ namespace gw {
       p = r;
     }
     fan::vec2ui sz(w, h);
-    return { e.image_load(color.data(), sz, p), e.image_load(normal.data(), sz, p), e.image_load(mat.data(), sz, p) };
+    return { e.image_load(m.color.data(), sz, p), e.image_load(m.normal.data(), sz, p), e.image_load(m.mat.data(), sz, p) };
+  }
+  material_t material_from(fan::graphics::engine_t& e, int w, int h, bool repeat, const std::vector<texel_t>& t, float bump = 2.5f) {
+    return upload(e, w, h, repeat, maps_from(w, h, repeat, t, bump));
+  }
+
+  // ---- the made pictures are kept in the temp folder, so only the first start after a rebuild makes them ----
+  // (8 bits a channel, as the GPU gets them anyway). Any rebuild of the demo makes them again
+  constexpr char CACHE_STAMP[32] = __DATE__ " " __TIME__;
+  std::filesystem::path cache_file(const std::string& key) {
+    std::error_code ec;
+    auto dir = std::filesystem::temp_directory_path(ec) / "fan_gear_works";
+    std::filesystem::create_directories(dir, ec);
+    return dir / (key + ".bin");
+  }
+  bool cache_load(const std::string& key, int w, int h, maps_t& m) {
+    std::ifstream f(cache_file(key), std::ios::binary);
+    char stamp[32]{};
+    int size[2]{};
+    if (!f.read(stamp, sizeof(stamp)) || !f.read((char*)size, sizeof(size))) return false;
+    if (std::memcmp(stamp, CACHE_STAMP, sizeof(stamp)) != 0 || size[0] != w || size[1] != h) return false;
+    std::size_t n = (std::size_t)w * h;
+    std::vector<std::uint8_t> b(n * 4);
+    for (auto* v : { &m.color, &m.normal, &m.mat }) {
+      if (!f.read((char*)b.data(), (std::streamsize)b.size())) return false;
+      v->resize(n);
+      for (std::size_t i = 0; i < n; ++i) (*v)[i] = fan::color(b[i * 4] / 255.f, b[i * 4 + 1] / 255.f, b[i * 4 + 2] / 255.f, b[i * 4 + 3] / 255.f);
+    }
+    return true;
+  }
+  void cache_save(const std::string& key, int w, int h, const maps_t& m) {
+    auto path = cache_file(key), part = path;
+    part += ".part";
+    {
+      std::ofstream f(part, std::ios::binary);
+      int size[2]{ w, h };
+      f.write(CACHE_STAMP, sizeof(CACHE_STAMP));
+      f.write((const char*)size, sizeof(size));
+      std::vector<std::uint8_t> b;
+      for (auto* v : { &m.color, &m.normal, &m.mat }) {
+        b.resize(v->size() * 4);
+        for (std::size_t i = 0; i < v->size(); ++i) {
+          const fan::color& c = (*v)[i];
+          float ch[4]{ c.r, c.g, c.b, c.a };
+          for (int k = 0; k < 4; ++k) b[i * 4 + k] = (std::uint8_t)std::lround(std::clamp(ch[k], 0.f, 1.f) * 255.f);
+        }
+        f.write((const char*)b.data(), (std::streamsize)b.size());
+      }
+      if (!f) return;
+    }
+    std::error_code ec;
+    std::filesystem::rename(part, path, ec);
+  }
+  // make_texels() -> std::vector<texel_t>, called only when the cache has no picture for key
+  template <typename F>
+  material_t cached_material(fan::graphics::engine_t& e, const std::string& key, int w, int h, bool repeat, F make_texels, float bump = 2.5f) {
+    maps_t m;
+    if (!cache_load(key, w, h, m)) {
+      m = maps_from(w, h, repeat, make_texels(), bump);
+      cache_save(key, w, h, m);
+    }
+    return upload(e, w, h, repeat, m);
   }
   template <typename F>
   std::vector<texel_t> texels(int w, int h, F f) {
@@ -159,8 +233,8 @@ namespace gw {
     return t;
   }
   template <typename F>
-  material_t make_material(fan::graphics::engine_t& e, int w, int h, bool repeat, F f, float bump = 2.5f) {
-    return material_from(e, w, h, repeat, texels(w, h, f), bump);
+  material_t make_material(fan::graphics::engine_t& e, const std::string& key, int w, int h, bool repeat, F f, float bump = 2.5f) {
+    return cached_material(e, key, w, h, repeat, [&] { return texels(w, h, f); }, bump);
   }
   // the same surface mirrored left to right (heights too, so it lights right)
   std::vector<texel_t> mirrored(const std::vector<texel_t>& t, int w, int h) {
@@ -437,7 +511,8 @@ namespace gw {
       t.albedo = fan::color(t.albedo.r * k, t.albedo.g * k, t.albedo.b * k, t.albedo.a);
       return t;
     };
-    return { make_material(e, n, n, false, px), S * 0.5f / GEAR_PX };
+    auto key = std::format("gear_{}_{}_{:08x}", teeth, (int)std::lround(m * 100.f), (std::uint32_t)paint.get_rgba());
+    return { make_material(e, key, n, n, false, px), S * 0.5f / GEAR_PX };
   }
 
   // ---- a machine's three pressed blades on a hub, drawn turning with the gear on its axle ----
@@ -500,7 +575,7 @@ namespace gw {
       t.albedo.a = cover;
       return t;
     };
-    return { make_material(e, n, n, false, px), S * 0.5f / GEAR_PX };
+    return { make_material(e, std::format("blades_{}", seed), n, n, false, px), S * 0.5f / GEAR_PX };
   }
 
   struct textures_t {
@@ -524,15 +599,21 @@ namespace gw {
   textures_t make_textures(fan::graphics::engine_t& e) {
     textures_t t;
     for (int seed = 0; seed < 2; ++seed) {
-      auto scr = scratch_map(PLATE_S, 50 + seed);
-      auto tx = texels(PLATE_S, PLATE_S, [&](float x, float y) { return plate_px(x, y, seed, scr); });
-      t.plates.push_back(material_from(e, PLATE_S, PLATE_S, true, tx));
-      t.plates.push_back(material_from(e, PLATE_S, PLATE_S, true, mirrored(tx, PLATE_S, PLATE_S)));
+      std::vector<texel_t> tx; // made only if a panel isn't in the cache
+      auto made = [&]() -> const std::vector<texel_t>& {
+        if (tx.empty()) {
+          auto scr = scratch_map(PLATE_S, 50 + seed);
+          tx = texels(PLATE_S, PLATE_S, [&](float x, float y) { return plate_px(x, y, seed, scr); });
+        }
+        return tx;
+      };
+      t.plates.push_back(cached_material(e, std::format("plate_{}", seed), PLATE_S, PLATE_S, true, made));
+      t.plates.push_back(cached_material(e, std::format("plate_{}_mirrored", seed), PLATE_S, PLATE_S, true, [&] { return mirrored(made(), PLATE_S, PLATE_S); }));
     }
     t.fan_blades = make_blades_image(e, fan::color(0.4f, 0.45f, 0.5f, 1), false, 3);
     t.pump_blades = make_blades_image(e, fan::color(0.7f, 0.5f, 0.24f, 1), true, 9);
-    t.tread = make_material(e, 512, 256, true, tread_px);
-    t.peg = make_material(e, 96, 96, false, peg_px);
+    t.tread = make_material(e, "tread", 512, 256, true, tread_px);
+    t.peg = make_material(e, "peg", 96, 96, false, peg_px);
     t.dirt = dark_overlay(e, 680, 208, [](float x, float y) {
         // big soft grime and oil stains that don't repeat with the plate tiles
         return 0.38f * smooth(0.42f, 0.8f, fbm(x, y, 680.f, 4, 31, 5)) + 0.2f * smooth(0.6f, 0.85f, fbm(x + 90.f, y, 680.f, 9, 32, 3));
