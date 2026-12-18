@@ -83,6 +83,9 @@ export namespace fan::graphics::gui {
   // (Vulkan with dual-source blending, subpixel_supported); reloads the fonts when it changes
   void set_font_subpixel(bool enabled);
   bool get_font_subpixel();
+  // ClearType-style text for a screen whose stripes go blue, green, red
+  void set_font_subpixel_bgr(bool bgr);
+  bool get_font_subpixel_bgr();
   bool subpixel_supported();
   f32_t get_font_scale();
   void set_font_scale(f32_t scale);
@@ -340,6 +343,8 @@ export namespace fan::graphics::gui {
   void receive_drag_drop_target(str_view_t id, std::function<void(const std::vector<std::string>&)> receive_func, char separator = ';');
 
   bool slider_scalar(str_view_t label, data_type_t data_type, void* p_data, const void* p_min, const void* p_max, const char* format = NULL, slider_flags_t flags = 0);
+  // sliders without a visible label show their value right of them, not on the bar (a look, as in the Lantern launcher)
+  void set_slider_value_beside(bool beside);
   bool slider_scalar_n(str_view_t label, data_type_t data_type, void* p_data, int components, const void* p_min, const void* p_max, const char* format = NULL, slider_flags_t flags = 0);
 
   bool drag_scalar(str_view_t label, data_type_t data_type, void* p_data, f32_t v_speed = 1.0f, const void* p_min = NULL, const void* p_max = NULL, const char* format = NULL, slider_flags_t flags = 0);

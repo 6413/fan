@@ -58,6 +58,8 @@ export namespace fan::graphics::gui {
       f32_t font_weight = 1.f;
       // ClearType-style text (gui::set_font_subpixel), where the gpu can draw it
       bool font_subpixel = true;
+      // the screen's colour stripes go blue, green, red
+      bool font_subpixel_bgr = false;
       std::string font_paths[3];
     };
     struct post_processing_t {

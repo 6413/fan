@@ -365,6 +365,10 @@ namespace
                         {
                             r = multiply_table[r]; g = multiply_table[g]; b = multiply_table[b];
                         }
+                        if (UserFlags & ImGuiFreeTypeBuilderFlags_SubpixelBgr)
+                        {
+                            uint8_t t = r; r = b; b = t;
+                        }
                         dst[x] = IM_COL32(r, g, b, 0);
                     }
                 break;

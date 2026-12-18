@@ -23,6 +23,7 @@ inline constexpr fan::i18n::entry_t fan_strings_fi[] = {
   {"Text size", "Tekstin koko"},
   {"Text weight", "Tekstin paksuus"},
   {"ClearType-style text", "ClearType-tyylinen teksti"},
+  {"Screen colour order BGR", "Näytön värijärjestys BGR"},
   {"Pick...", "Valitse..."},
   {"Or drop a .ttf or .otf here", "Tai pudota .ttf- tai .otf-tiedosto tähän"},
   {"default", "oletus"},

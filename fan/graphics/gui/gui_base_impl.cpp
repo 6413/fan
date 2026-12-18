@@ -12,7 +12,7 @@ module;
   #if defined(IMGUI_ENABLE_FREETYPE)
     #include <fan/imgui/misc/freetype/imgui_freetype.h>
   #else
-    enum { ImGuiFreeTypeBuilderFlags_LoadColor = 0, ImGuiFreeTypeBuilderFlags_LightHinting = 0, ImGuiFreeTypeBuilderFlags_SubpixelLcd = 0 };
+    enum { ImGuiFreeTypeBuilderFlags_LoadColor = 0, ImGuiFreeTypeBuilderFlags_LightHinting = 0, ImGuiFreeTypeBuilderFlags_SubpixelLcd = 0, ImGuiFreeTypeBuilderFlags_SubpixelBgr = 0 };
   #endif
   #if defined(FAN_WASM)
     #include <fan/imgui/imgui_impl_wgpu.h>
@@ -1535,8 +1535,40 @@ namespace fan::graphics::gui {
     });
   }
 
+  // the value beside the slider instead of on it (set_slider_value_beside)
+  static bool slider_value_beside = false;
+  void set_slider_value_beside(bool beside) { slider_value_beside = beside; }
+
   bool slider_scalar(str_view_t label, data_type_t data_type, void* p_data, const void* p_min, const void* p_max, const char* format, slider_flags_t flags) {
-    return ImGui::SliderScalar(label, data_type, p_data, p_min, p_max, format, flags);
+    const char* label_c = label;
+    // only a slider without a visible label: a shown label already sits right of it
+    if (!slider_value_beside || ImGui::FindRenderedTextEnd(label_c) != label_c || !p_min || !p_max) {
+      return ImGui::SliderScalar(label, data_type, p_data, p_min, p_max, format, flags);
+    }
+    if (!format) {
+      format = ImGui::DataTypeGetInfo(data_type)->PrintFmt;
+    }
+    // the value's column as wide as the widest value it can show, so the slider does not jump while dragging
+    char buf[64];
+    auto width_of = [&](const void* value) {
+      ImGui::DataTypeFormatString(buf, IM_ARRAYSIZE(buf), data_type, value, format);
+      return ImGui::CalcTextSize(buf).x;
+    };
+    f32_t value_width = std::max(width_of(p_min), width_of(p_max));
+    f32_t spacing = ImGui::GetStyle().ItemInnerSpacing.x * 2.f;
+    f32_t width = ImGui::CalcItemWidth();
+    ImGui::SetNextItemWidth(std::max(width - value_width - spacing, width * 0.4f));
+    // the slider's own text hidden (kept as its format, so Ctrl+click typing still works)
+    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0, 0, 0, 0));
+    bool changed = ImGui::SliderScalar(label, data_type, p_data, p_min, p_max, format, flags);
+    ImGui::PopStyleColor();
+    // drawn, not an item: the caller's is_item_* still ask about the slider
+    ImGui::DataTypeFormatString(buf, IM_ARRAYSIZE(buf), data_type, p_data, format);
+    ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+    ImVec2 text_size = ImGui::CalcTextSize(buf);
+    ImVec2 at(max.x + spacing + value_width - text_size.x, min.y + (max.y - min.y - text_size.y) * 0.5f);
+    ImGui::GetWindowDrawList()->AddText(at, ImGui::GetColorU32(ImGuiCol_Text), buf);
+    return changed;
   }
 
   bool slider_scalar_n(str_view_t label, data_type_t data_type, void* p_data, int components, const void* p_min, const void* p_max, const char* format, slider_flags_t flags) {
@@ -1920,6 +1952,17 @@ namespace fan::graphics::gui {
     return ImGui_ImplVulkan_HasSubpixelText();
   #endif
   }
+  // the screen's stripes go blue, green, red (some monitors): the coloured edges the other way round
+  static bool font_subpixel_bgr = false;
+  bool get_font_subpixel_bgr() { return font_subpixel_bgr; }
+  void set_font_subpixel_bgr(bool bgr) {
+    if (bgr != font_subpixel_bgr) {
+      font_subpixel_bgr = bgr;
+      if (font_subpixel) {
+        reload_fonts();
+      }
+    }
+  }
   void set_font_subpixel(bool enabled) {
     if (enabled != font_subpixel) {
       font_subpixel = enabled;
@@ -2275,6 +2318,9 @@ namespace fan::graphics::gui {
       cfg.RasterizerMultiply = font_weight;
       if (font_subpixel && subpixel_supported()) {
         cfg.FontBuilderFlags |= ImGuiFreeTypeBuilderFlags_SubpixelLcd;
+        if (font_subpixel_bgr) {
+          cfg.FontBuilderFlags |= ImGuiFreeTypeBuilderFlags_SubpixelBgr;
+        }
       }
 
       for (int t = 0; t < font::count; ++t) {
