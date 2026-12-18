@@ -21,6 +21,7 @@ inline constexpr fan::i18n::entry_t fan_strings_fi[] = {
   {"Resolution", "Resoluutio"},
   {"INTERFACE", "KÄYTTÖLIITTYMÄ"},
   {"Text size", "Tekstin koko"},
+  {"Text weight", "Tekstin paksuus"},
   {"Pick...", "Valitse..."},
   {"Or drop a .ttf or .otf here", "Tai pudota .ttf- tai .otf-tiedosto tähän"},
   {"default", "oletus"},

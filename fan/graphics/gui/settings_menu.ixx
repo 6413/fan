@@ -54,6 +54,8 @@ export namespace fan::graphics::gui {
     // the gui text size and the font files, an empty path is the built-in font
     struct interface_settings_t {
       f32_t font_scale = 1.f;
+      // how solid the letters are: their edges' coverage times this (gui::set_font_weight), 1 as the font is
+      f32_t font_weight = 1.f;
       std::string font_paths[3];
     };
     struct post_processing_t {

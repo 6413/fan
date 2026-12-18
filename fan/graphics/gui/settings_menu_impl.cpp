@@ -96,6 +96,7 @@ namespace fan::graphics::gui {
     if (j.contains("fonts") && j["fonts"].is_object()) {
       const auto& f = j["fonts"];
       f.get_if("scale", interface_.font_scale);
+      f.get_if("weight", interface_.font_weight);
       static const char* names[] = {"regular", "bold", "mono"};
       for (int t = 0; t < 3; ++t) {
         f.get_if(names[t], interface_.font_paths[t]);
@@ -186,6 +187,7 @@ namespace fan::graphics::gui {
     j["audio"]["volume"] = audio.volume;
 
     j["fonts"]["scale"] = interface_.font_scale;
+    j["fonts"]["weight"] = interface_.font_weight;
     j["fonts"]["regular"] = interface_.font_paths[0];
     j["fonts"]["bold"] = interface_.font_paths[1];
     j["fonts"]["mono"] = interface_.font_paths[2];
@@ -793,6 +795,7 @@ namespace fan::graphics::gui {
         }
       }
       gui::set_font_scale(config.interface_.font_scale);
+      gui::set_font_weight(config.interface_.font_weight);
     }
     if (!runtime) {
       gloco()->open_props.window_open_mode = config.display.display_mode;
@@ -945,6 +948,18 @@ namespace fan::graphics::gui {
     }
     if (gui::is_item_deactivated_after_edit()) {
       gui::set_font_scale(config.interface_.font_scale);
+      mark_dirty();
+    }
+
+    gui::table_next_row();
+    gui::table_next_column();
+    gui::align_text_to_frame_padding();
+    gui::text(fan::tr("Text weight"));
+    gui::table_next_column();
+    // applied when the mouse lets go: every change builds the fonts again, too slow for each frame of a drag
+    gui::slider("##font_weight", &config.interface_.font_weight, 0.5f, 2.f, gui::slider_flags_always_clamp);
+    if (gui::is_item_deactivated_after_edit()) {
+      gui::set_font_weight(config.interface_.font_weight);
       mark_dirty();
     }
 
