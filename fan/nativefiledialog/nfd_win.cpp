@@ -29,6 +29,29 @@
 #include <shobjidl.h>
 #include "nfd_common.h"
 
+// fan: the dialog owned by this program's window, so it comes up in front of it. With no owner it could open behind a
+// window kept on top (full screen, over a game), where it could not be seen, and every later click on a button that
+// opens one was ignored while that hidden one stayed open
+struct nfd_owner_search_t { DWORD pid; HWND found; };
+static BOOL CALLBACK nfd_find_owner(HWND hwnd, LPARAM lparam)
+{
+    nfd_owner_search_t* search = (nfd_owner_search_t*)lparam;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid == search->pid && IsWindowVisible(hwnd) && GetWindow(hwnd, GW_OWNER) == NULL)
+    {
+        search->found = hwnd;
+        return FALSE;
+    }
+    return TRUE;
+}
+static HWND nfd_owner_window()
+{
+    nfd_owner_search_t search = { GetCurrentProcessId(), NULL };
+    EnumWindows(nfd_find_owner, (LPARAM)&search);
+    return search.found;
+}
+
 
 #define COM_INITFLAGS ::COINIT_APARTMENTTHREADED | ::COINIT_DISABLE_OLE1DDE
 
@@ -425,7 +448,7 @@ nfdresult_t NFD_OpenDialog( const nfdchar_t *filterList,
     }    
 
     // Show the dialog.
-    result = fileOpenDialog->Show(NULL);
+    result = fileOpenDialog->Show(nfd_owner_window());
     if ( SUCCEEDED(result) )
     {
         // Get the file name
@@ -531,7 +554,7 @@ nfdresult_t NFD_OpenDialogMultiple( const nfdchar_t *filterList,
     }
  
     // Show the dialog.
-    result = fileOpenDialog->Show(NULL);
+    result = fileOpenDialog->Show(nfd_owner_window());
     if ( SUCCEEDED(result) )
     {
         IShellItemArray *shellItems;
@@ -628,7 +651,7 @@ nfdresult_t NFD_SaveDialogNamed( const nfdchar_t *filterList,
     }
 
     // Show the dialog.
-    result = fileSaveDialog->Show(NULL);
+    result = fileSaveDialog->Show(nfd_owner_window());
     if ( SUCCEEDED(result) )
     {
         // Get the file name
@@ -728,7 +751,7 @@ nfdresult_t NFD_PickFolder(const nfdchar_t *defaultPath,
     }
 
     // Show the dialog to the user
-    result = fileDialog->Show(NULL);
+    result = fileDialog->Show(nfd_owner_window());
     if ( SUCCEEDED(result) )
     {
         // Get the folder name

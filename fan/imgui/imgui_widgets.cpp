@@ -3279,9 +3279,11 @@ bool ImGui::SliderScalar(const char* label, ImGuiDataType data_type, void* p_dat
     if (g.LogEnabled)
         LogSetNextTextDecoration("{", "}");
     // a dark edge keeps the value readable when the grab moves under it
-    if (!g.LogEnabled)
+    // as see-through as the text: a hidden value (the value shown beside the slider instead) has no edge either
+    const float text_alpha = GetStyleColorVec4(ImGuiCol_Text).w;
+    if (!g.LogEnabled && text_alpha > 0.0f)
     {
-        PushStyleColor(ImGuiCol_Text, IM_COL32(0, 0, 0, 255));
+        PushStyleColor(ImGuiCol_Text, IM_COL32(0, 0, 0, (int)(text_alpha * 255.0f)));
         for (int dx = -1; dx <= 1; ++dx)
             for (int dy = -1; dy <= 1; ++dy)
                 if (dx != 0 || dy != 0)
