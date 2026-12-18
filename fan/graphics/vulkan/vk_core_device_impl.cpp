@@ -1886,6 +1886,19 @@ VkSurfaceFormatKHR fan::vulkan::context_t::choose_swap_surface_format(const std:
 }
 VkPresentModeKHR fan::vulkan::context_t::choose_swap_present_mode(const std::vector<VkPresentModeKHR>& available_present_modes) {
   if (vsync) {
+  #if GLFW_VERSION_MAJOR > 3 || (GLFW_VERSION_MAJOR == 3 && GLFW_VERSION_MINOR >= 4)
+    // Wayland never tears, every frame waits for the compositor anyway. FIFO there also blocks the drawing thread
+    // until the compositor asks for the next frame, and it can stop asking (window covered, another workspace, a
+    // focus change): the window stood still, Alt+Enter brought it back. Mailbox shows the newest frame without
+    // waiting, for a program that paces itself to the refresh rate (window_t::get_refresh_rate)
+    if (vsync_without_waiting && glfwGetPlatform() == GLFW_PLATFORM_WAYLAND) {
+      for (const auto& available_present_mode : available_present_modes) {
+        if (available_present_mode == VK_PRESENT_MODE_MAILBOX_KHR) {
+          return VK_PRESENT_MODE_MAILBOX_KHR;
+        }
+      }
+    }
+  #endif
     for (const auto& available_present_mode : available_present_modes) {
       if (available_present_mode == VK_PRESENT_MODE_FIFO_KHR) {
         return VK_PRESENT_MODE_FIFO_KHR;

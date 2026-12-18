@@ -994,6 +994,8 @@ public:
   fan::vec2 screen_to_ndc(const fan::vec2& screen_pos);
   fan::vec2 ndc_to_screen(const fan::vec2& ndc_position);
   void set_vsync(bool flag);
+  // vsync on Wayland that never holds the drawing thread back (the program paces its own draws). Vulkan only
+  void set_vsync_without_waiting(bool flag);
   void start_timer();
   static void idle_cb(void* idle_handle);
   void start_idle(bool start_idle = true);

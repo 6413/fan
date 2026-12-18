@@ -402,6 +402,9 @@ export namespace fan {
     // the window has the keyboard focus (false while another program is in front)
     bool is_focused();
     bool is_wayland() const;
+    // the screen's refresh rate (draws a second) the window is on. Wayland doesn't tell where a window is: the
+    // fastest screen there, so pacing to it never shows a frame late
+    int get_refresh_rate();
 
 #if defined(fan_platform_windows)
     //---------------------------Windows specific code---------------------------

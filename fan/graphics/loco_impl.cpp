@@ -2257,6 +2257,14 @@ void loco_t::set_vsync(bool flag) {
   fan::graphics::get_vk_context().set_vsync(&window, flag);
 }
 
+void loco_t::set_vsync_without_waiting(bool flag) {
+  auto& vk = fan::graphics::get_vk_context();
+  if (vk.vsync_without_waiting != flag) {
+    vk.vsync_without_waiting = flag;
+    vk.SwapChainRebuild = true;
+  }
+}
+
 void loco_t::start_timer() {
   if (target_fps <= 0) return;
 

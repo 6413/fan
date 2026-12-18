@@ -567,6 +567,8 @@ export namespace fan {
       bool shapes_top = false;
 
       bool vsync = true;
+      // vsync on Wayland without waiting for the compositor (mailbox): for programs that pace their own draws
+      bool vsync_without_waiting = false;
       std::uint32_t image_index;
 
       fan::vulkan::context_t::pipeline_t render_fullscreen_pl;

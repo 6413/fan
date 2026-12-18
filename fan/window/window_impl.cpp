@@ -1121,6 +1121,25 @@ namespace fan {
   #endif
   }
 
+  int window_t::get_refresh_rate() {
+    int rate = 0;
+    if (is_wayland()) {
+      int count = 0;
+      GLFWmonitor** monitors = glfwGetMonitors(&count);
+      for (int i = 0; i < count; ++i) {
+        if (const GLFWvidmode* vm = glfwGetVideoMode(monitors[i])) {
+          rate = std::max(rate, vm->refreshRate);
+        }
+      }
+    }
+    else if (GLFWmonitor* monitor = get_current_monitor()) {
+      if (const GLFWvidmode* vm = glfwGetVideoMode(monitor)) {
+        rate = vm->refreshRate;
+      }
+    }
+    return rate > 0 ? rate : 60;
+  }
+
 #if defined(fan_platform_windows)
   //---------------------------Windows specific code---------------------------
 
