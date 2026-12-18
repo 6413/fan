@@ -331,6 +331,26 @@ namespace fan {
 
     fan::graphics::gui::begin("console", 0, fan::graphics::gui::window_flags_topmost);
 
+    // a terminal: the mono font at the text size (the fonts are made at twice the size get_font is asked for, with
+    // the text size setting on top) and a near black background. The editor's palette background showed as a light
+    // grey through the gui's linear colours
+    {
+      static bool palettes_set = false;
+      if (!palettes_set) {
+        palettes_set = true;
+        for (auto* editor : {&state->editor, &state->input}) {
+          auto palette = editor->GetPalette();
+          palette[(int)TextEditor::PaletteIndex::Background] = 0xff020202u;
+          editor->SetPalette(palette);
+        }
+      }
+    }
+    float scale = fan::graphics::gui::get_font_scale();
+    auto* mono = fan::graphics::gui::get_font(ImGui::GetFontSize() / (scale > 0.f ? scale : 1.f), fan::graphics::gui::font::mono);
+    if (mono) {
+      ImGui::PushFont(mono);
+    }
+
     ImGui::BeginChild("output_buffer", ImVec2(0, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 1), false);
     state->editor.Render("editor");
     ImGui::EndChild();
@@ -430,6 +450,9 @@ namespace fan {
     }
 
     ImGui::EndChild();
+    if (mono) {
+      ImGui::PopFont();
+    }
     fan::graphics::gui::end();
   }
 #endif
