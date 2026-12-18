@@ -1558,13 +1558,54 @@ namespace fan::graphics::gui {
     f32_t spacing = ImGui::GetStyle().ItemInnerSpacing.x * 2.f;
     f32_t width = ImGui::CalcItemWidth();
     ImGui::SetNextItemWidth(std::max(width - value_width - spacing, width * 0.4f));
-    // the slider's own text hidden (kept as its format, so Ctrl+click typing still works)
-    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0, 0, 0, 0));
+    // typing a value (Ctrl+click): the ordinary field, so what is typed shows
+    if (ImGui::TempInputIsActive(ImGui::GetCurrentWindow()->GetID(label_c))) {
+      return ImGui::SliderScalar(label, data_type, p_data, p_min, p_max, format, flags);
+    }
+    // Lantern's look: no box, a thin rounded track filled up to a round handle. ImGui's slider still does the work
+    // (dragging, keys, Ctrl+click), drawn see-through under ours
+    ImU32 fill = ImGui::GetColorU32(ImGuiCol_SliderGrabActive);
+    ImU32 track = ImGui::GetColorU32(ImGuiCol_FrameBg);
+    ImU32 knob = ImGui::GetColorU32(ImGuiCol_Text);
+    const ImGuiCol hidden[] = { ImGuiCol_Text, ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive, ImGuiCol_SliderGrab, ImGuiCol_SliderGrabActive, ImGuiCol_Border };
+    for (ImGuiCol c : hidden) {
+      ImGui::PushStyleColor(c, IM_COL32(0, 0, 0, 0));
+    }
     bool changed = ImGui::SliderScalar(label, data_type, p_data, p_min, p_max, format, flags);
-    ImGui::PopStyleColor();
+    ImGui::PopStyleColor(IM_ARRAYSIZE(hidden));
     // drawn, not an item: the caller's is_item_* still ask about the slider
-    ImGui::DataTypeFormatString(buf, IM_ARRAYSIZE(buf), data_type, p_data, format);
     ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+    {
+      auto as_double = [&](const void* v) -> double {
+        switch (data_type) {
+          case ImGuiDataType_S8: return *(const ImS8*)v;
+          case ImGuiDataType_U8: return *(const ImU8*)v;
+          case ImGuiDataType_S16: return *(const ImS16*)v;
+          case ImGuiDataType_U16: return *(const ImU16*)v;
+          case ImGuiDataType_S32: return *(const ImS32*)v;
+          case ImGuiDataType_U32: return *(const ImU32*)v;
+          case ImGuiDataType_S64: return (double)*(const ImS64*)v;
+          case ImGuiDataType_U64: return (double)*(const ImU64*)v;
+          case ImGuiDataType_Float: return *(const float*)v;
+          case ImGuiDataType_Double: return *(const double*)v;
+          default: return 0.0;
+        }
+      };
+      double lo = as_double(p_min), hi = as_double(p_max);
+      f32_t t = hi != lo ? (f32_t)std::clamp((as_double(p_data) - lo) / (hi - lo), 0.0, 1.0) : 0.f;
+      auto* list = ImGui::GetWindowDrawList();
+      f32_t h = max.y - min.y;
+      f32_t radius = std::max(4.f, h * 0.3f);
+      f32_t thickness = std::max(3.f, h * 0.14f);
+      f32_t cy = (min.y + max.y) * 0.5f;
+      f32_t x0 = min.x + radius, x1 = max.x - radius;
+      f32_t x = x0 + (x1 - x0) * t;
+      list->AddRectFilled(ImVec2(x0, cy - thickness * 0.5f), ImVec2(x1, cy + thickness * 0.5f), track, thickness * 0.5f);
+      list->AddRectFilled(ImVec2(x0, cy - thickness * 0.5f), ImVec2(x, cy + thickness * 0.5f), fill, thickness * 0.5f);
+      bool hot = ImGui::IsItemActive() || ImGui::IsItemHovered();
+      list->AddCircleFilled(ImVec2(x, cy), hot ? radius * 1.12f : radius, knob, 24);
+    }
+    ImGui::DataTypeFormatString(buf, IM_ARRAYSIZE(buf), data_type, p_data, format);
     ImVec2 text_size = ImGui::CalcTextSize(buf);
     ImVec2 at(max.x + spacing + value_width - text_size.x, min.y + (max.y - min.y - text_size.y) * 0.5f);
     ImGui::GetWindowDrawList()->AddText(at, ImGui::GetColorU32(ImGuiCol_Text), buf);
