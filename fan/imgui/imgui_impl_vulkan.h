@@ -115,6 +115,8 @@ IMGUI_IMPL_API void             ImGui_ImplVulkan_RenderDrawData(ImDrawData* draw
 // atlas is then drawn with each colour blended on its own. HasSubpixelText: that pipeline is there (or will be)
 IMGUI_IMPL_API void             ImGui_ImplVulkan_SetDualSourceBlend(bool enabled);
 IMGUI_IMPL_API bool             ImGui_ImplVulkan_HasSubpixelText();
+// fan: whether the font atlas now built has subpixel glyphs (set by whoever builds it, with the fonts)
+IMGUI_IMPL_API void             ImGui_ImplVulkan_SetSubpixelAtlas(bool enabled);
 IMGUI_IMPL_API bool             ImGui_ImplVulkan_CreateFontsTexture();
 IMGUI_IMPL_API void             ImGui_ImplVulkan_DestroyFontsTexture();
 IMGUI_IMPL_API void             ImGui_ImplVulkan_SetMinImageCount(uint32_t min_image_count); // To override MinImageCount after initialization (e.g. if swap chain is recreated)

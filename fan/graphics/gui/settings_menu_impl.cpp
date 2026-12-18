@@ -97,6 +97,7 @@ namespace fan::graphics::gui {
       const auto& f = j["fonts"];
       f.get_if("scale", interface_.font_scale);
       f.get_if("weight", interface_.font_weight);
+      f.get_if("subpixel", interface_.font_subpixel);
       static const char* names[] = {"regular", "bold", "mono"};
       for (int t = 0; t < 3; ++t) {
         f.get_if(names[t], interface_.font_paths[t]);
@@ -188,6 +189,7 @@ namespace fan::graphics::gui {
 
     j["fonts"]["scale"] = interface_.font_scale;
     j["fonts"]["weight"] = interface_.font_weight;
+    j["fonts"]["subpixel"] = interface_.font_subpixel;
     j["fonts"]["regular"] = interface_.font_paths[0];
     j["fonts"]["bold"] = interface_.font_paths[1];
     j["fonts"]["mono"] = interface_.font_paths[2];
@@ -796,6 +798,7 @@ namespace fan::graphics::gui {
       }
       gui::set_font_scale(config.interface_.font_scale);
       gui::set_font_weight(config.interface_.font_weight);
+      gui::set_font_subpixel(config.interface_.font_subpixel);
     }
     if (!runtime) {
       gloco()->open_props.window_open_mode = config.display.display_mode;
@@ -961,6 +964,18 @@ namespace fan::graphics::gui {
     if (gui::is_item_deactivated_after_edit()) {
       gui::set_font_weight(config.interface_.font_weight);
       mark_dirty();
+    }
+
+    if (gui::subpixel_supported()) {
+      gui::table_next_row();
+      gui::table_next_column();
+      gui::align_text_to_frame_padding();
+      gui::text(fan::tr("ClearType-style text"));
+      gui::table_next_column();
+      if (gui::checkbox("##font_subpixel", &config.interface_.font_subpixel)) {
+        gui::set_font_subpixel(config.interface_.font_subpixel);
+        mark_dirty();
+      }
     }
 
     static const char* labels[] = {"Text font", "Bold font", "Mono font"};

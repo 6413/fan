@@ -22,6 +22,7 @@ inline constexpr fan::i18n::entry_t fan_strings_zh_CN[] = {
   {"INTERFACE", "界面"},
   {"Text size", "文字大小"},
   {"Text weight", "文字粗细"},
+  {"ClearType-style text", "ClearType 风格文字"},
   {"Pick...", "选择…"},
   {"Or drop a .ttf or .otf here", "或把 .ttf / .otf 文件拖到这里"},
   {"default", "默认"},

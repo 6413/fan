@@ -56,6 +56,8 @@ export namespace fan::graphics::gui {
       f32_t font_scale = 1.f;
       // how solid the letters are: their edges' coverage times this (gui::set_font_weight), 1 as the font is
       f32_t font_weight = 1.f;
+      // ClearType-style text (gui::set_font_subpixel), where the gpu can draw it
+      bool font_subpixel = true;
       std::string font_paths[3];
     };
     struct post_processing_t {

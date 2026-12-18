@@ -491,6 +491,8 @@ static void ImGui_ImplVulkan_SetupRenderState(ImDrawData* draw_data, VkPipeline 
 }
 
 // Render function
+static bool g_ImGuiVulkanSubpixelAtlas = false;
+
 void ImGui_ImplVulkan_RenderDrawData(ImDrawData* draw_data, VkCommandBuffer command_buffer, VkPipeline pipeline)
 {
     // Avoid rendering when minimized, scale coordinates for retina displays (screen coordinates != framebuffer coordinates)
@@ -577,7 +579,7 @@ void ImGui_ImplVulkan_RenderDrawData(ImDrawData* draw_data, VkCommandBuffer comm
     // fan: the font atlas with the subpixel pipeline, everything else with the given one. bound: what is bound now
     // (null after a user callback: whatever it bound stays until the atlas needs the other)
     VkPipeline bound = pipeline;
-    const bool lcd_text = bd->PipelineLcd != VK_NULL_HANDLE && pipeline == bd->Pipeline;
+    const bool lcd_text = g_ImGuiVulkanSubpixelAtlas && bd->PipelineLcd != VK_NULL_HANDLE && pipeline == bd->Pipeline;
     for (int n = 0; n < draw_data->CmdListsCount; n++)
     {
         const ImDrawList* draw_list = draw_data->CmdLists[n];
@@ -989,6 +991,9 @@ static uint32_t __glsl_shader_frag_lcd_spv[] =
 
 static bool g_ImGuiVulkanDualSrcBlend = false;
 void ImGui_ImplVulkan_SetDualSourceBlend(bool enabled) { g_ImGuiVulkanDualSrcBlend = enabled; }
+// the font atlas has subpixel glyphs: only then is it drawn with the subpixel pipeline. An ordinary atlas has white
+// texels with alpha 0 (glyph edges, the baked lines), which that shader reads as fully covered subpixel texels
+void ImGui_ImplVulkan_SetSubpixelAtlas(bool enabled) { g_ImGuiVulkanSubpixelAtlas = enabled; }
 bool ImGui_ImplVulkan_HasSubpixelText()
 {
     ImGui_ImplVulkan_Data* bd = ImGui_ImplVulkan_GetBackendData();

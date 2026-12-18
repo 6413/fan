@@ -1902,7 +1902,7 @@ namespace fan::graphics::gui {
   static f32_t font_weight = 1.f;
   f32_t get_font_weight() { return font_weight; }
   // subpixel (ClearType-like) text: letters drawn per colour stripe, the coloured edges Windows' own text has
-  static bool font_subpixel = false;
+  static bool font_subpixel = true;
   bool get_font_subpixel() { return font_subpixel; }
   bool subpixel_supported() {
   #if defined(FAN_WASM) || !defined(IMGUI_ENABLE_FREETYPE)
@@ -2169,6 +2169,11 @@ namespace fan::graphics::gui {
     else {
       io.Fonts->Flags &= ~ImFontAtlasFlags_NoBakedLines;
     }
+  #if !defined(FAN_WASM) && defined(IMGUI_ENABLE_FREETYPE)
+    // the backend draws the atlas the subpixel way only while it has subpixel glyphs: leaving the subpixel text
+    // turned the ordinary atlas' see-through texels into white boxes around every letter
+    ImGui_ImplVulkan_SetSubpixelAtlas(font_subpixel && subpixel_supported());
+  #endif
 
     auto& paths = get_font_paths();
     auto& fonts = get_font_array();
