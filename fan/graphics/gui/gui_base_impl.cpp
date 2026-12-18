@@ -1185,6 +1185,15 @@ namespace fan::graphics::gui {
     text(str, style);
   }
 
+  void set_text_outline_shadow(bool shadow) {
+    ImGui::SetTextOutlineShadow(shadow);
+  }
+  void push_text_outline_off() {
+    ImGui::PushTextOutlineOff();
+  }
+  void pop_text_outline_off() {
+    ImGui::PopTextOutlineOff();
+  }
   void set_text_outline(f32_t thickness, const fan::color& color) {
     ImGui::SetTextOutline(thickness, ImGui::ColorConvertFloat4ToU32(ImVec4(color.r, color.g, color.b, color.a)));
   }

@@ -1673,6 +1673,14 @@ static ImU32 GTextOutlineColor = IM_COL32(0, 0, 0, 255);
 // backend's subpixel shader takes as "grey coverage", so the outline has no colour fringes
 static bool GTextSubpixel = false;
 void ImGui::SetTextSubpixel(bool enabled) { GTextSubpixel = enabled; }
+// fan: a shadow (one soft copy down right) instead of the ring around the letters
+static bool GTextOutlineShadow = false;
+void ImGui::SetTextOutlineShadow(bool shadow) { GTextOutlineShadow = shadow; }
+// fan: no outline while above 0: text on a solid field (a button, a slider, a tab) reads without one, and a dark ring
+// that small filled the letters in
+static int GTextOutlineOff = 0;
+void ImGui::PushTextOutlineOff() { GTextOutlineOff++; }
+void ImGui::PopTextOutlineOff() { IM_ASSERT(GTextOutlineOff > 0); GTextOutlineOff--; }
 
 void ImGui::SetTextOutline(float thickness, ImU32 color)
 {
@@ -1708,7 +1716,7 @@ void ImDrawList::AddText(ImFont* font, float font_size, const ImVec2& pos, ImU32
         clip_rect.w = ImMin(clip_rect.w, cpu_fine_clip_rect->w);
     }
     // fan: the outline first, the text over it. Light text only: a dark one (on a light field) needs none
-    if (GTextOutlineThickness > 0.0f)
+    if (GTextOutlineThickness > 0.0f && GTextOutlineOff == 0)
     {
         float r = ((col >> IM_COL32_R_SHIFT) & 0xFF) / 255.0f, g = ((col >> IM_COL32_G_SHIFT) & 0xFF) / 255.0f, b = ((col >> IM_COL32_B_SHIFT) & 0xFF) / 255.0f;
         if (r * 0.3f + g * 0.59f + b * 0.11f > 0.35f)
@@ -1717,15 +1725,24 @@ void ImDrawList::AddText(ImFont* font, float font_size, const ImVec2& pos, ImU32
             unsigned int outline_alpha = ((GTextOutlineColor >> IM_COL32_A_SHIFT) & 0xFF) * text_alpha / 255;
             ImU32 outline = (GTextOutlineColor & ~IM_COL32_A_MASK) | (outline_alpha << IM_COL32_A_SHIFT);
             // whole pixels: RenderText truncates the position, 0.7 to one side and -0.7 to the other made a lopsided
-            // outline. The four diagonals at half strength round its corners
+            // outline. Soft: the sides at about half strength, the diagonals lighter still to round the corners. A
+            // full ring that dark filled small letters in
             const float t = ImMax(1.0f, IM_ROUND(GTextOutlineThickness));
-            unsigned int diagonal_alpha = outline_alpha / 2;
-            ImU32 outline_diagonal = (GTextOutlineColor & ~IM_COL32_A_MASK) | (diagonal_alpha << IM_COL32_A_SHIFT);
-            const ImVec2 offsets[8] = { ImVec2(-t, 0), ImVec2(t, 0), ImVec2(0, -t), ImVec2(0, t), ImVec2(-t, -t), ImVec2(t, -t), ImVec2(-t, t), ImVec2(t, t) };
+            auto with_alpha = [&](unsigned int a) { return (GTextOutlineColor & ~IM_COL32_A_MASK) | (a << IM_COL32_A_SHIFT); };
             const int vtx_first = VtxBuffer.Size;
-            if (outline_alpha > 0)
+            if (outline_alpha > 0 && GTextOutlineShadow)
+            {
+                // a shadow: one copy a pixel down and right, a fainter one past it
+                font->RenderText(this, font_size, ImVec2(pos.x + t, pos.y + t), with_alpha(outline_alpha * 3 / 4), clip_rect, text_begin, text_end, wrap_width, cpu_fine_clip_rect != NULL);
+                font->RenderText(this, font_size, ImVec2(pos.x + t + 1.0f, pos.y + t + 1.0f), with_alpha(outline_alpha / 4), clip_rect, text_begin, text_end, wrap_width, cpu_fine_clip_rect != NULL);
+            }
+            else if (outline_alpha > 0)
+            {
+                ImU32 side = with_alpha(outline_alpha * 11 / 20), diagonal = with_alpha(outline_alpha * 3 / 10);
+                const ImVec2 offsets[8] = { ImVec2(-t, 0), ImVec2(t, 0), ImVec2(0, -t), ImVec2(0, t), ImVec2(-t, -t), ImVec2(t, -t), ImVec2(-t, t), ImVec2(t, t) };
                 for (int i = 0; i < 8; i++)
-                    font->RenderText(this, font_size, ImVec2(pos.x + offsets[i].x, pos.y + offsets[i].y), i < 4 ? outline : outline_diagonal, clip_rect, text_begin, text_end, wrap_width, cpu_fine_clip_rect != NULL);
+                    font->RenderText(this, font_size, ImVec2(pos.x + offsets[i].x, pos.y + offsets[i].y), i < 4 ? side : diagonal, clip_rect, text_begin, text_end, wrap_width, cpu_fine_clip_rect != NULL);
+            }
             if (GTextSubpixel)
                 for (int i = vtx_first; i < VtxBuffer.Size; i++)
                     VtxBuffer.Data[i].uv.x += 2.0f;

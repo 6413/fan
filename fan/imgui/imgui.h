@@ -1085,6 +1085,9 @@ namespace ImGui
     // text's own. Readable text over a bright background picture or video
     IMGUI_API void          SetTextOutline(float thickness, ImU32 color);
     IMGUI_API void          SetTextSubpixel(bool enabled); // fan: the font atlas has subpixel glyphs (set by the backend)
+    IMGUI_API void          SetTextOutlineShadow(bool shadow); // fan: a shadow down right instead of a ring
+    IMGUI_API void          PushTextOutlineOff(); // fan: no text outline until the matching pop (text on solid fields)
+    IMGUI_API void          PopTextOutlineOff();
     IMGUI_API void*         MemAlloc(size_t size);
     IMGUI_API void          MemFree(void* ptr);
 

@@ -181,6 +181,11 @@ export namespace fan::graphics::gui {
   void text_outlined(std::string_view str, text_style_t style = {});
   // every text drawn from now on gets an outline (thickness in pixels, 0 turns it off)
   void set_text_outline(f32_t thickness, const fan::color& color = fan::colors::black);
+  // the outline as a shadow down right instead of a ring around the letters
+  void set_text_outline_shadow(bool shadow);
+  // no outline until the matching pop: text on a solid field (a button) reads without one
+  void push_text_outline_off();
+  void pop_text_outline_off();
   void text_wrapped(std::string_view str, text_style_t style = {});
 
   template <typename... args_t>
@@ -1690,7 +1695,9 @@ export namespace fan::graphics::gui {
     std::uint32_t ink = with_style_alpha(enabled ? 0xffffffffu : 0xff606060u);
     draw_icon(list, start + fan::vec2(icon_size * 0.5f, height * 0.5f), icon_size * 0.8f, ink, false);
     std::string label(text);
+    gui::push_text_outline_off(); // on its own solid fill
     list->AddText(start + fan::vec2(icon_size + 8.f, (height - gui::get_font_size()) * 0.5f), ink, label.c_str());
+    gui::pop_text_outline_off();
     return clicked && enabled;
   }
 
