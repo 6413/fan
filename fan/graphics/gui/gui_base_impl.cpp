@@ -1898,6 +1898,16 @@ namespace fan::graphics::gui {
   }
 
   static f32_t font_scale = 1.f;
+  // how dark the letters' edges are: their coverage times this (ImGui's RasterizerMultiply). 1 is the font as it is
+  static f32_t font_weight = 1.f;
+  f32_t get_font_weight() { return font_weight; }
+  void set_font_weight(f32_t weight) {
+    weight = std::clamp(weight, 0.5f, 2.f);
+    if (weight != font_weight) {
+      font_weight = weight;
+      reload_fonts();
+    }
+  }
 
   f32_t get_font_scale() { return font_scale; }
   void set_font_scale(f32_t scale) {
@@ -2224,6 +2234,7 @@ namespace fan::graphics::gui {
       cfg.OversampleH = 3;
       cfg.OversampleV = 1;
       cfg.PixelSnapH = true;
+      cfg.RasterizerMultiply = font_weight;
 
       for (int t = 0; t < font::count; ++t) {
         std::error_code font_ec;

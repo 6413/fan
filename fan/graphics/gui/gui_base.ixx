@@ -75,6 +75,10 @@ export namespace fan::graphics::gui {
   void set_font_path(font::type_t type, const std::string& path);
   // loads the fonts again from the paths now set, before the next frame: a picked font shows at once
   void reload_fonts();
+  // heavier or lighter letters without another font: the coverage of their edges times weight (1 as the font is,
+  // 1.3 about as solid as Windows' own text). Reloads the fonts when it changes
+  void set_font_weight(f32_t weight);
+  f32_t get_font_weight();
   f32_t get_font_scale();
   void set_font_scale(f32_t scale);
 
