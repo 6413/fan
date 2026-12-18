@@ -79,6 +79,11 @@ export namespace fan::graphics::gui {
   // 1.3 about as solid as Windows' own text). Reloads the fonts when it changes
   void set_font_weight(f32_t weight);
   f32_t get_font_weight();
+  // subpixel (ClearType-like) text, the coloured letter edges of Windows' own text. Only where the gpu can draw it
+  // (Vulkan with dual-source blending, subpixel_supported); reloads the fonts when it changes
+  void set_font_subpixel(bool enabled);
+  bool get_font_subpixel();
+  bool subpixel_supported();
   f32_t get_font_scale();
   void set_font_scale(f32_t scale);
 

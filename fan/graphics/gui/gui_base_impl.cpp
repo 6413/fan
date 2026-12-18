@@ -12,7 +12,7 @@ module;
   #if defined(IMGUI_ENABLE_FREETYPE)
     #include <fan/imgui/misc/freetype/imgui_freetype.h>
   #else
-    enum { ImGuiFreeTypeBuilderFlags_LoadColor = 0, ImGuiFreeTypeBuilderFlags_LightHinting = 0 };
+    enum { ImGuiFreeTypeBuilderFlags_LoadColor = 0, ImGuiFreeTypeBuilderFlags_LightHinting = 0, ImGuiFreeTypeBuilderFlags_SubpixelLcd = 0 };
   #endif
   #if defined(FAN_WASM)
     #include <fan/imgui/imgui_impl_wgpu.h>
@@ -1901,6 +1901,22 @@ namespace fan::graphics::gui {
   // how dark the letters' edges are: their coverage times this (ImGui's RasterizerMultiply). 1 is the font as it is
   static f32_t font_weight = 1.f;
   f32_t get_font_weight() { return font_weight; }
+  // subpixel (ClearType-like) text: letters drawn per colour stripe, the coloured edges Windows' own text has
+  static bool font_subpixel = false;
+  bool get_font_subpixel() { return font_subpixel; }
+  bool subpixel_supported() {
+  #if defined(FAN_WASM) || !defined(IMGUI_ENABLE_FREETYPE)
+    return false;
+  #else
+    return ImGui_ImplVulkan_HasSubpixelText();
+  #endif
+  }
+  void set_font_subpixel(bool enabled) {
+    if (enabled != font_subpixel) {
+      font_subpixel = enabled;
+      reload_fonts();
+    }
+  }
   void set_font_weight(f32_t weight) {
     weight = std::clamp(weight, 0.5f, 2.f);
     if (weight != font_weight) {
@@ -2145,6 +2161,14 @@ namespace fan::graphics::gui {
     io.Fonts->FontBuilderIO = ImGuiFreeType::GetBuilderForFreeType();
 #endif
     io.Fonts->FontBuilderFlags |= ImGuiFreeTypeBuilderFlags_LoadColor | ImGuiFreeTypeBuilderFlags_LightHinting;
+    // subpixel text: no baked line texture, its see-through texels are white with alpha 0, which the subpixel shader
+    // reads as fully covered glyph texels. Anti-aliased lines are then made of triangles, the same look
+    if (font_subpixel && subpixel_supported()) {
+      io.Fonts->Flags |= ImFontAtlasFlags_NoBakedLines;
+    }
+    else {
+      io.Fonts->Flags &= ~ImFontAtlasFlags_NoBakedLines;
+    }
 
     auto& paths = get_font_paths();
     auto& fonts = get_font_array();
@@ -2235,6 +2259,9 @@ namespace fan::graphics::gui {
       cfg.OversampleV = 1;
       cfg.PixelSnapH = true;
       cfg.RasterizerMultiply = font_weight;
+      if (font_subpixel && subpixel_supported()) {
+        cfg.FontBuilderFlags |= ImGuiFreeTypeBuilderFlags_SubpixelLcd;
+      }
 
       for (int t = 0; t < font::count; ++t) {
         std::error_code font_ec;

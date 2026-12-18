@@ -111,6 +111,10 @@ IMGUI_IMPL_API bool             ImGui_ImplVulkan_Init(ImGui_ImplVulkan_InitInfo*
 IMGUI_IMPL_API void             ImGui_ImplVulkan_Shutdown();
 IMGUI_IMPL_API void             ImGui_ImplVulkan_NewFrame();
 IMGUI_IMPL_API void             ImGui_ImplVulkan_RenderDrawData(ImDrawData* draw_data, VkCommandBuffer command_buffer, VkPipeline pipeline = VK_NULL_HANDLE);
+// fan: subpixel text. Call SetDualSourceBlend(true) before Init when the device was made with dualSrcBlend; the font
+// atlas is then drawn with each colour blended on its own. HasSubpixelText: that pipeline is there (or will be)
+IMGUI_IMPL_API void             ImGui_ImplVulkan_SetDualSourceBlend(bool enabled);
+IMGUI_IMPL_API bool             ImGui_ImplVulkan_HasSubpixelText();
 IMGUI_IMPL_API bool             ImGui_ImplVulkan_CreateFontsTexture();
 IMGUI_IMPL_API void             ImGui_ImplVulkan_DestroyFontsTexture();
 IMGUI_IMPL_API void             ImGui_ImplVulkan_SetMinImageCount(uint32_t min_image_count); // To override MinImageCount after initialization (e.g. if swap chain is recreated)

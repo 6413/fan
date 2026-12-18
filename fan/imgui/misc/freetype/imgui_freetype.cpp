@@ -53,6 +53,7 @@
 #ifdef  IMGUI_ENABLE_FREETYPE_LUNASVG
 #include FT_OTSVG_H             // <freetype/otsvg.h>
 #include FT_BBOX_H              // <freetype/ftbbox.h>
+#include FT_LCD_FILTER_H        // <freetype/ftlcdfil.h>, fan: subpixel glyphs
 #include <lunasvg.h>
 #endif
 #ifdef  IMGUI_ENABLE_FREETYPE_PLUTOSVG
@@ -171,7 +172,7 @@ namespace
         void                    SetPixelHeight(int pixel_height); // Change font pixel size. All following calls to RasterizeGlyph() will use this size
         const FT_Glyph_Metrics* LoadGlyph(uint32_t in_codepoint);
         const FT_Bitmap*        RenderGlyphAndGetInfo(GlyphInfo* out_glyph_info);
-        void                    BlitGlyph(const FT_Bitmap* ft_bitmap, uint32_t* dst, uint32_t dst_pitch, unsigned char* multiply_table = nullptr);
+        void                    BlitGlyph(const FT_Bitmap* ft_bitmap, uint32_t* dst, uint32_t dst_pitch, unsigned char* multiply_table = nullptr, bool clear_empty = false);
         FreeTypeFont()          { memset((void*)this, 0, sizeof(*this)); }
         ~FreeTypeFont()         { CloseFont(); }
 
@@ -216,6 +217,8 @@ namespace
 
         if (UserFlags & ImGuiFreeTypeBuilderFlags_Monochrome)
             RenderMode = FT_RENDER_MODE_MONO;
+        else if (UserFlags & ImGuiFreeTypeBuilderFlags_SubpixelLcd)
+            RenderMode = FT_RENDER_MODE_LCD;
         else
             RenderMode = FT_RENDER_MODE_NORMAL;
 
@@ -312,7 +315,8 @@ namespace
             return nullptr;
 
         FT_Bitmap* ft_bitmap = &Face->glyph->bitmap;
-        out_glyph_info->Width = (int)ft_bitmap->width;
+        // fan: a subpixel bitmap has three values (red, green, blue) for each pixel
+        out_glyph_info->Width = (int)(ft_bitmap->pixel_mode == FT_PIXEL_MODE_LCD ? ft_bitmap->width / 3 : ft_bitmap->width);
         out_glyph_info->Height = (int)ft_bitmap->rows;
         out_glyph_info->OffsetX = Face->glyph->bitmap_left;
         out_glyph_info->OffsetY = -Face->glyph->bitmap_top;
@@ -322,7 +326,7 @@ namespace
         return ft_bitmap;
     }
 
-    void FreeTypeFont::BlitGlyph(const FT_Bitmap* ft_bitmap, uint32_t* dst, uint32_t dst_pitch, unsigned char* multiply_table)
+    void FreeTypeFont::BlitGlyph(const FT_Bitmap* ft_bitmap, uint32_t* dst, uint32_t dst_pitch, unsigned char* multiply_table, bool clear_empty)
     {
         IM_ASSERT(ft_bitmap != nullptr);
         const uint32_t w = ft_bitmap->width;
@@ -346,6 +350,23 @@ namespace
                         for (uint32_t x = 0; x < w; x++)
                             dst[x] = IM_COL32(255, 255, 255, multiply_table[src[x]]);
                 }
+                break;
+            }
+        case FT_PIXEL_MODE_LCD: // fan: subpixel glyph, three coverage bytes (red, green, blue) for each pixel
+            {
+                // kept as red, green, blue coverage with alpha 0: the backend's subpixel shader tells them from
+                // ordinary texels by that alpha (see imgui_impl_vulkan.cpp, __glsl_shader_frag_lcd_spv)
+                const uint32_t pw = w / 3;
+                for (uint32_t y = 0; y < h; y++, src += src_pitch, dst += dst_pitch)
+                    for (uint32_t x = 0; x < pw; x++)
+                    {
+                        uint8_t r = src[x * 3], g = src[x * 3 + 1], b = src[x * 3 + 2];
+                        if (multiply_table)
+                        {
+                            r = multiply_table[r]; g = multiply_table[g]; b = multiply_table[b];
+                        }
+                        dst[x] = IM_COL32(r, g, b, 0);
+                    }
                 break;
             }
         case FT_PIXEL_MODE_MONO: // Monochrome image, 1 bit per pixel. The bits in each byte are ordered from MSB to LSB.
@@ -394,6 +415,17 @@ namespace
             }
         default:
             IM_ASSERT(0 && "FreeTypeFont::BlitGlyph(): Unknown bitmap pixel mode!");
+        }
+        // fan: in an atlas with subpixel glyphs an empty texel has to be all zero: white with alpha 0 reads as a fully
+        // covered subpixel texel there (see BlitGlyph's FT_PIXEL_MODE_LCD)
+        if (clear_empty && ft_bitmap->pixel_mode != FT_PIXEL_MODE_LCD)
+        {
+            const uint32_t pw = w;
+            dst -= (size_t)dst_pitch * h;
+            for (uint32_t y = 0; y < h; y++, dst += dst_pitch)
+                for (uint32_t x = 0; x < pw; x++)
+                    if ((dst[x] & IM_COL32_A_MASK) == 0)
+                        dst[x] = 0;
         }
     }
 } // namespace
@@ -456,6 +488,7 @@ bool ImFontAtlasBuildWithFreeTypeEx(FT_Library ft_library, ImFontAtlas* atlas, u
 
     // Temporary storage for building
     bool src_load_color = false;
+    bool atlas_subpixel = false; // fan: some font has subpixel glyphs
     ImVector<ImFontBuildSrcDataFT> src_tmp_array;
     ImVector<ImFontBuildDstDataFT> dst_tmp_array;
     src_tmp_array.resize(atlas->ConfigData.Size);
@@ -486,6 +519,8 @@ bool ImFontAtlasBuildWithFreeTypeEx(FT_Library ft_library, ImFontAtlas* atlas, u
 
         // Measure highest codepoints
         src_load_color |= (cfg.FontBuilderFlags & ImGuiFreeTypeBuilderFlags_LoadColor) != 0;
+        src_load_color |= (cfg.FontBuilderFlags & ImGuiFreeTypeBuilderFlags_SubpixelLcd) != 0; // fan: needs the RGBA atlas
+        atlas_subpixel |= (cfg.FontBuilderFlags & ImGuiFreeTypeBuilderFlags_SubpixelLcd) != 0;
         ImFontBuildDstDataFT& dst_tmp = dst_tmp_array[src_tmp.DstIndex];
         src_tmp.SrcRanges = cfg.GlyphRanges ? cfg.GlyphRanges : atlas->GetGlyphRangesDefault();
         for (const ImWchar* src_range = src_tmp.SrcRanges; src_range[0] && src_range[1]; src_range += 2)
@@ -616,7 +651,7 @@ bool ImFontAtlasBuildWithFreeTypeEx(FT_Library ft_library, ImFontAtlas* atlas, u
             // Blit rasterized pixels to our temporary buffer and keep a pointer to it.
             src_glyph.BitmapData = (unsigned int*)(buf_bitmap_buffers.back() + buf_bitmap_current_used_bytes);
             buf_bitmap_current_used_bytes += bitmap_size_in_bytes;
-            src_tmp.Font.BlitGlyph(ft_bitmap, src_glyph.BitmapData, src_glyph.Info.Width, multiply_enabled ? multiply_table : nullptr);
+            src_tmp.Font.BlitGlyph(ft_bitmap, src_glyph.BitmapData, src_glyph.Info.Width, multiply_enabled ? multiply_table : nullptr, atlas_subpixel);
 
             src_tmp.Rects[glyph_i].w = (stbrp_coord)(src_glyph.Info.Width + pack_padding);
             src_tmp.Rects[glyph_i].h = (stbrp_coord)(src_glyph.Info.Height + pack_padding);
@@ -816,6 +851,8 @@ static bool ImFontAtlasBuildWithFreeType(ImFontAtlas* atlas)
 
     // If you don't call FT_Add_Default_Modules() the rest of code may work, but FreeType won't use our custom allocator.
     FT_Add_Default_Modules(ft_library);
+    // fan: the light filter for subpixel glyphs, less colour at the letters' edges (no effect on grey glyphs)
+    FT_Library_SetLcdFilter(ft_library, FT_LCD_FILTER_DEFAULT);
 
 #ifdef IMGUI_ENABLE_FREETYPE_LUNASVG
     // Install svg hooks for FreeType

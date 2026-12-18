@@ -241,6 +241,10 @@ struct ImGui_ImplVulkan_Data
     VkPipeline                  Pipeline;
     VkShaderModule              ShaderModuleVert;
     VkShaderModule              ShaderModuleFrag;
+    // fan: subpixel (ClearType-like) text. The font atlas drawn with each colour blended on its own (dual-source
+    // blending); made only when the device has it and ImGui_ImplVulkan_SetDualSourceBlend(true) was called first
+    VkPipeline                  PipelineLcd;
+    VkShaderModule              ShaderModuleFragLcd;
     VkDescriptorPool            DescriptorPool;
 
     // Texture management
@@ -570,6 +574,10 @@ void ImGui_ImplVulkan_RenderDrawData(ImDrawData* draw_data, VkCommandBuffer comm
     // (Because we merged all buffers into a single one, we maintain our own offset into them)
     int global_vtx_offset = 0;
     int global_idx_offset = 0;
+    // fan: the font atlas with the subpixel pipeline, everything else with the given one. bound: what is bound now
+    // (null after a user callback: whatever it bound stays until the atlas needs the other)
+    VkPipeline bound = pipeline;
+    const bool lcd_text = bd->PipelineLcd != VK_NULL_HANDLE && pipeline == bd->Pipeline;
     for (int n = 0; n < draw_data->CmdListsCount; n++)
     {
         const ImDrawList* draw_list = draw_data->CmdLists[n];
@@ -581,9 +589,15 @@ void ImGui_ImplVulkan_RenderDrawData(ImDrawData* draw_data, VkCommandBuffer comm
                 // User callback, registered via ImDrawList::AddCallback()
                 // (ImDrawCallback_ResetRenderState is a special callback value used by the user to request the renderer to reset render state.)
                 if (pcmd->UserCallback == ImDrawCallback_ResetRenderState)
+                {
                     ImGui_ImplVulkan_SetupRenderState(draw_data, pipeline, command_buffer, rb, fb_width, fb_height);
+                    bound = pipeline;
+                }
                 else
+                {
                     pcmd->UserCallback(draw_list, pcmd);
+                    bound = VK_NULL_HANDLE;
+                }
             }
             else
             {
@@ -609,6 +623,20 @@ void ImGui_ImplVulkan_RenderDrawData(ImDrawData* draw_data, VkCommandBuffer comm
 
                 // Bind DescriptorSet with font or user texture
                 VkDescriptorSet desc_set = (VkDescriptorSet)pcmd->GetTexID();
+                if (lcd_text)
+                {
+                    bool atlas = desc_set == bd->FontTexture.DescriptorSet;
+                    if (atlas && bound != bd->PipelineLcd)
+                    {
+                        vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, bd->PipelineLcd);
+                        bound = bd->PipelineLcd;
+                    }
+                    else if (!atlas && bound == bd->PipelineLcd)
+                    {
+                        vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+                        bound = pipeline;
+                    }
+                }
                 vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, bd->PipelineLayout, 0, 1, &desc_set, 0, nullptr);
 
                 // Draw
@@ -847,6 +875,126 @@ void ImGui_ImplVulkan_DestroyFontsTexture()
     if (backend_tex->Memory)    { vkFreeMemory(v->Device, backend_tex->Memory, v->Allocator); backend_tex->Memory = VK_NULL_HANDLE; }
 }
 
+// fan: the font atlas' fragment shader for subpixel text, compiled with glslc -O -mfmt=num:
+/*
+#version 450 core
+layout(location = 0, index = 0) out vec4 fColor;
+layout(location = 0, index = 1) out vec4 fBlend;
+layout(set=0, binding=0) uniform sampler2D sTexture;
+layout(location = 0) in struct { vec4 Color; vec2 UV; } In;
+void main()
+{
+    vec4 t = texture(sTexture, In.UV.st);
+    if (t.a > 0.5 / 255.0) {          // an ordinary texel: shapes, grey glyphs, colour emoji
+        vec4 c = In.Color * t;
+        fColor = c;
+        fBlend = vec4(c.a);
+    }
+    else {                            // a subpixel glyph's texel: red, green, blue coverage, alpha 0
+        vec3 cov = t.rgb * In.Color.a;
+        float m = max(cov.r, max(cov.g, cov.b));
+        fColor = vec4(In.Color.rgb, m);
+        fBlend = vec4(cov, m);
+    }
+}
+*/
+static uint32_t __glsl_shader_frag_lcd_spv[] =
+{
+0x07230203,0x00010000,0x000d000b,0x00000055,
+0x00000000,0x00020011,0x00000001,0x0006000b,
+0x00000001,0x4c534c47,0x6474732e,0x3035342e,
+0x00000000,0x0003000e,0x00000000,0x00000001,
+0x0008000f,0x00000004,0x00000004,0x6e69616d,
+0x00000000,0x00000012,0x0000002b,0x0000002d,
+0x00030010,0x00000004,0x00000007,0x00040047,
+0x0000000d,0x00000021,0x00000000,0x00040047,
+0x0000000d,0x00000022,0x00000000,0x00040047,
+0x00000012,0x0000001e,0x00000000,0x00040047,
+0x0000002b,0x0000001e,0x00000000,0x00040047,
+0x0000002b,0x00000020,0x00000000,0x00040047,
+0x0000002d,0x0000001e,0x00000000,0x00040047,
+0x0000002d,0x00000020,0x00000001,0x00020013,
+0x00000002,0x00030021,0x00000003,0x00000002,
+0x00030016,0x00000006,0x00000020,0x00040017,
+0x00000007,0x00000006,0x00000004,0x00090019,
+0x0000000a,0x00000006,0x00000001,0x00000000,
+0x00000000,0x00000000,0x00000001,0x00000000,
+0x0003001b,0x0000000b,0x0000000a,0x00040020,
+0x0000000c,0x00000000,0x0000000b,0x0004003b,
+0x0000000c,0x0000000d,0x00000000,0x00040017,
+0x0000000f,0x00000006,0x00000002,0x0004001e,
+0x00000010,0x00000007,0x0000000f,0x00040020,
+0x00000011,0x00000001,0x00000010,0x0004003b,
+0x00000011,0x00000012,0x00000001,0x00040015,
+0x00000013,0x00000020,0x00000001,0x0004002b,
+0x00000013,0x00000014,0x00000001,0x00040020,
+0x00000015,0x00000001,0x0000000f,0x00040015,
+0x00000019,0x00000020,0x00000000,0x0004002b,
+0x00000019,0x0000001a,0x00000003,0x0004002b,
+0x00000006,0x0000001e,0x3b008081,0x00020014,
+0x0000001f,0x0004002b,0x00000013,0x00000024,
+0x00000000,0x00040020,0x00000025,0x00000001,
+0x00000007,0x00040020,0x0000002a,0x00000003,
+0x00000007,0x0004003b,0x0000002a,0x0000002b,
+0x00000003,0x0004003b,0x0000002a,0x0000002d,
+0x00000003,0x00040017,0x00000032,0x00000006,
+0x00000003,0x00040020,0x00000037,0x00000001,
+0x00000006,0x00050036,0x00000002,0x00000004,
+0x00000000,0x00000003,0x000200f8,0x00000005,
+0x0004003d,0x0000000b,0x0000000e,0x0000000d,
+0x00050041,0x00000015,0x00000016,0x00000012,
+0x00000014,0x0004003d,0x0000000f,0x00000017,
+0x00000016,0x00050057,0x00000007,0x00000018,
+0x0000000e,0x00000017,0x00050051,0x00000006,
+0x0000001d,0x00000018,0x00000003,0x000500ba,
+0x0000001f,0x00000020,0x0000001d,0x0000001e,
+0x000300f7,0x00000022,0x00000000,0x000400fa,
+0x00000020,0x00000021,0x00000031,0x000200f8,
+0x00000021,0x00050041,0x00000025,0x00000026,
+0x00000012,0x00000024,0x0004003d,0x00000007,
+0x00000027,0x00000026,0x00050085,0x00000007,
+0x00000029,0x00000027,0x00000018,0x0003003e,
+0x0000002b,0x00000029,0x00050051,0x00000006,
+0x0000002f,0x00000029,0x00000003,0x00070050,
+0x00000007,0x00000030,0x0000002f,0x0000002f,
+0x0000002f,0x0000002f,0x0003003e,0x0000002d,
+0x00000030,0x000200f9,0x00000022,0x000200f8,
+0x00000031,0x0008004f,0x00000032,0x00000036,
+0x00000018,0x00000018,0x00000000,0x00000001,
+0x00000002,0x00060041,0x00000037,0x00000038,
+0x00000012,0x00000024,0x0000001a,0x0004003d,
+0x00000006,0x00000039,0x00000038,0x0005008e,
+0x00000032,0x0000003a,0x00000036,0x00000039,
+0x00050051,0x00000006,0x0000003e,0x0000003a,
+0x00000000,0x00050051,0x00000006,0x00000041,
+0x0000003a,0x00000001,0x00050051,0x00000006,
+0x00000044,0x0000003a,0x00000002,0x0007000c,
+0x00000006,0x00000045,0x00000001,0x00000028,
+0x00000041,0x00000044,0x0007000c,0x00000006,
+0x00000046,0x00000001,0x00000028,0x0000003e,
+0x00000045,0x00050041,0x00000025,0x00000047,
+0x00000012,0x00000024,0x0004003d,0x00000007,
+0x00000048,0x00000047,0x00050051,0x00000006,
+0x0000004b,0x00000048,0x00000000,0x00050051,
+0x00000006,0x0000004c,0x00000048,0x00000001,
+0x00050051,0x00000006,0x0000004d,0x00000048,
+0x00000002,0x00070050,0x00000007,0x0000004e,
+0x0000004b,0x0000004c,0x0000004d,0x00000046,
+0x0003003e,0x0000002b,0x0000004e,0x00070050,
+0x00000007,0x00000054,0x0000003e,0x00000041,
+0x00000044,0x00000046,0x0003003e,0x0000002d,
+0x00000054,0x000200f9,0x00000022,0x000200f8,
+0x00000022,0x000100fd,0x00010038
+};
+
+static bool g_ImGuiVulkanDualSrcBlend = false;
+void ImGui_ImplVulkan_SetDualSourceBlend(bool enabled) { g_ImGuiVulkanDualSrcBlend = enabled; }
+bool ImGui_ImplVulkan_HasSubpixelText()
+{
+    ImGui_ImplVulkan_Data* bd = ImGui_ImplVulkan_GetBackendData();
+    return bd ? bd->PipelineLcd != VK_NULL_HANDLE : g_ImGuiVulkanDualSrcBlend;
+}
+
 static void ImGui_ImplVulkan_CreateShaderModules(VkDevice device, const VkAllocationCallbacks* allocator)
 {
     // Create the shader modules
@@ -869,9 +1017,18 @@ static void ImGui_ImplVulkan_CreateShaderModules(VkDevice device, const VkAlloca
         VkResult err = vkCreateShaderModule(device, &frag_info, allocator, &bd->ShaderModuleFrag);
         check_vk_result(err);
     }
+    if (g_ImGuiVulkanDualSrcBlend && bd->ShaderModuleFragLcd == VK_NULL_HANDLE)
+    {
+        VkShaderModuleCreateInfo frag_info = {};
+        frag_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        frag_info.codeSize = sizeof(__glsl_shader_frag_lcd_spv);
+        frag_info.pCode = (uint32_t*)__glsl_shader_frag_lcd_spv;
+        VkResult err = vkCreateShaderModule(device, &frag_info, allocator, &bd->ShaderModuleFragLcd);
+        check_vk_result(err);
+    }
 }
 
-static void ImGui_ImplVulkan_CreatePipeline(VkDevice device, const VkAllocationCallbacks* allocator, VkPipelineCache pipelineCache, VkRenderPass renderPass, VkSampleCountFlagBits MSAASamples, VkPipeline* pipeline, uint32_t subpass)
+static void ImGui_ImplVulkan_CreatePipeline(VkDevice device, const VkAllocationCallbacks* allocator, VkPipelineCache pipelineCache, VkRenderPass renderPass, VkSampleCountFlagBits MSAASamples, VkPipeline* pipeline, uint32_t subpass, bool lcd = false)
 {
     ImGui_ImplVulkan_Data* bd = ImGui_ImplVulkan_GetBackendData();
     ImGui_ImplVulkan_CreateShaderModules(device, allocator);
@@ -883,7 +1040,7 @@ static void ImGui_ImplVulkan_CreatePipeline(VkDevice device, const VkAllocationC
     stage[0].pName = "main";
     stage[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stage[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-    stage[1].module = bd->ShaderModuleFrag;
+    stage[1].module = lcd ? bd->ShaderModuleFragLcd : bd->ShaderModuleFrag;
     stage[1].pName = "main";
 
     VkVertexInputBindingDescription binding_desc[1] = {};
@@ -939,6 +1096,12 @@ static void ImGui_ImplVulkan_CreatePipeline(VkDevice device, const VkAllocationC
     color_attachment[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
     color_attachment[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
     color_attachment[0].alphaBlendOp = VK_BLEND_OP_ADD;
+    if (lcd)
+    {
+        // each colour by its own coverage: the second output of the shader
+        color_attachment[0].srcColorBlendFactor = VK_BLEND_FACTOR_SRC1_COLOR;
+        color_attachment[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR;
+    }
     color_attachment[0].colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
 
     VkPipelineDepthStencilStateCreateInfo depth_info = {};
@@ -1058,6 +1221,8 @@ bool ImGui_ImplVulkan_CreateDeviceObjects()
     }
 
     ImGui_ImplVulkan_CreatePipeline(v->Device, v->Allocator, v->PipelineCache, v->RenderPass, v->MSAASamples, &bd->Pipeline, v->Subpass);
+    if (g_ImGuiVulkanDualSrcBlend)
+        ImGui_ImplVulkan_CreatePipeline(v->Device, v->Allocator, v->PipelineCache, v->RenderPass, v->MSAASamples, &bd->PipelineLcd, v->Subpass, true);
 
     return true;
 }
@@ -1074,6 +1239,8 @@ void    ImGui_ImplVulkan_DestroyDeviceObjects()
     if (bd->TexSampler)           { vkDestroySampler(v->Device, bd->TexSampler, v->Allocator); bd->TexSampler = VK_NULL_HANDLE; }
     if (bd->ShaderModuleVert)     { vkDestroyShaderModule(v->Device, bd->ShaderModuleVert, v->Allocator); bd->ShaderModuleVert = VK_NULL_HANDLE; }
     if (bd->ShaderModuleFrag)     { vkDestroyShaderModule(v->Device, bd->ShaderModuleFrag, v->Allocator); bd->ShaderModuleFrag = VK_NULL_HANDLE; }
+    if (bd->ShaderModuleFragLcd)  { vkDestroyShaderModule(v->Device, bd->ShaderModuleFragLcd, v->Allocator); bd->ShaderModuleFragLcd = VK_NULL_HANDLE; }
+    if (bd->PipelineLcd)          { vkDestroyPipeline(v->Device, bd->PipelineLcd, v->Allocator); bd->PipelineLcd = VK_NULL_HANDLE; }
     if (bd->DescriptorSetLayout)  { vkDestroyDescriptorSetLayout(v->Device, bd->DescriptorSetLayout, v->Allocator); bd->DescriptorSetLayout = VK_NULL_HANDLE; }
     if (bd->PipelineLayout)       { vkDestroyPipelineLayout(v->Device, bd->PipelineLayout, v->Allocator); bd->PipelineLayout = VK_NULL_HANDLE; }
     if (bd->Pipeline)             { vkDestroyPipeline(v->Device, bd->Pipeline, v->Allocator); bd->Pipeline = VK_NULL_HANDLE; }

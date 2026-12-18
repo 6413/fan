@@ -702,6 +702,15 @@ void fan::vulkan::context_t::create_logical_device() {
   // -----------------------------
   VkPhysicalDeviceFeatures deviceFeatures {};
   deviceFeatures.samplerAnisotropy = VK_TRUE;
+  {
+    // dual-source blending, when the GPU has it: the gui's subpixel (ClearType-like) text blends each colour by itself
+    VkPhysicalDeviceFeatures supported {};
+    vkGetPhysicalDeviceFeatures(physical_device, &supported);
+    deviceFeatures.dualSrcBlend = supported.dualSrcBlend;
+  #if defined(FAN_GUI)
+    ImGui_ImplVulkan_SetDualSourceBlend(supported.dualSrcBlend == VK_TRUE);
+  #endif
+  }
 
   // -----------------------------
   // Query device properties
