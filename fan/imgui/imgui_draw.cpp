@@ -1669,6 +1669,10 @@ void ImDrawList::AddBezierQuadratic(const ImVec2& p1, const ImVec2& p2, const Im
 
 static float GTextOutlineThickness = 0.0f;
 static ImU32 GTextOutlineColor = IM_COL32(0, 0, 0, 255);
+// fan: the atlas has subpixel glyphs (the backend draws them per colour): an outline's vertices get u + 2, which the
+// backend's subpixel shader takes as "grey coverage", so the outline has no colour fringes
+static bool GTextSubpixel = false;
+void ImGui::SetTextSubpixel(bool enabled) { GTextSubpixel = enabled; }
 
 void ImGui::SetTextOutline(float thickness, ImU32 color)
 {
@@ -1712,11 +1716,19 @@ void ImDrawList::AddText(ImFont* font, float font_size, const ImVec2& pos, ImU32
             unsigned int text_alpha = (col >> IM_COL32_A_SHIFT) & 0xFF;
             unsigned int outline_alpha = ((GTextOutlineColor >> IM_COL32_A_SHIFT) & 0xFF) * text_alpha / 255;
             ImU32 outline = (GTextOutlineColor & ~IM_COL32_A_MASK) | (outline_alpha << IM_COL32_A_SHIFT);
-            const float t = GTextOutlineThickness, d = GTextOutlineThickness * 0.7071f;
-            const ImVec2 offsets[8] = { ImVec2(-t, 0), ImVec2(t, 0), ImVec2(0, -t), ImVec2(0, t), ImVec2(-d, -d), ImVec2(d, -d), ImVec2(-d, d), ImVec2(d, d) };
+            // whole pixels: RenderText truncates the position, 0.7 to one side and -0.7 to the other made a lopsided
+            // outline. The four diagonals at half strength round its corners
+            const float t = ImMax(1.0f, IM_ROUND(GTextOutlineThickness));
+            unsigned int diagonal_alpha = outline_alpha / 2;
+            ImU32 outline_diagonal = (GTextOutlineColor & ~IM_COL32_A_MASK) | (diagonal_alpha << IM_COL32_A_SHIFT);
+            const ImVec2 offsets[8] = { ImVec2(-t, 0), ImVec2(t, 0), ImVec2(0, -t), ImVec2(0, t), ImVec2(-t, -t), ImVec2(t, -t), ImVec2(-t, t), ImVec2(t, t) };
+            const int vtx_first = VtxBuffer.Size;
             if (outline_alpha > 0)
-                for (const ImVec2& o : offsets)
-                    font->RenderText(this, font_size, ImVec2(pos.x + o.x, pos.y + o.y), outline, clip_rect, text_begin, text_end, wrap_width, cpu_fine_clip_rect != NULL);
+                for (int i = 0; i < 8; i++)
+                    font->RenderText(this, font_size, ImVec2(pos.x + offsets[i].x, pos.y + offsets[i].y), i < 4 ? outline : outline_diagonal, clip_rect, text_begin, text_end, wrap_width, cpu_fine_clip_rect != NULL);
+            if (GTextSubpixel)
+                for (int i = vtx_first; i < VtxBuffer.Size; i++)
+                    VtxBuffer.Data[i].uv.x += 2.0f;
         }
     }
     font->RenderText(this, font_size, pos, col, clip_rect, text_begin, text_end, wrap_width, cpu_fine_clip_rect != NULL);

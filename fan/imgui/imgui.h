@@ -1084,6 +1084,7 @@ namespace ImGui
     // fan: every text drawn gets an outline of this thickness (pixels, 0 = none) and colour, its alpha scaled by the
     // text's own. Readable text over a bright background picture or video
     IMGUI_API void          SetTextOutline(float thickness, ImU32 color);
+    IMGUI_API void          SetTextSubpixel(bool enabled); // fan: the font atlas has subpixel glyphs (set by the backend)
     IMGUI_API void*         MemAlloc(size_t size);
     IMGUI_API void          MemFree(void* ptr);
 

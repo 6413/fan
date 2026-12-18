@@ -960,7 +960,7 @@ namespace fan::graphics::gui {
     gui::text(fan::tr("Text weight"));
     gui::table_next_column();
     // applied when the mouse lets go: every change builds the fonts again, too slow for each frame of a drag
-    gui::slider("##font_weight", &config.interface_.font_weight, 0.5f, 2.f, gui::slider_flags_always_clamp);
+    gui::slider("##font_weight", &config.interface_.font_weight, 0.5f, 4.f, gui::slider_flags_always_clamp);
     if (gui::is_item_deactivated_after_edit()) {
       gui::set_font_weight(config.interface_.font_weight);
       mark_dirty();

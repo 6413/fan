@@ -1918,7 +1918,7 @@ namespace fan::graphics::gui {
     }
   }
   void set_font_weight(f32_t weight) {
-    weight = std::clamp(weight, 0.5f, 2.f);
+    weight = std::clamp(weight, 0.5f, 4.f);
     if (weight != font_weight) {
       font_weight = weight;
       reload_fonts();
