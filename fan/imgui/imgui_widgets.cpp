@@ -7163,7 +7163,14 @@ bool ImGui::Selectable(const char* label, bool selected, ImGuiSelectableFlags fl
         {
             // Between 1.91.0 and 1.91.4 we made selected Selectable use an arbitrary lerp between _Header and _HeaderHovered. Removed that now. (#8106)
             ImU32 col = GetColorU32((held && highlighted) ? ImGuiCol_HeaderActive : highlighted ? ImGuiCol_HeaderHovered : ImGuiCol_Header);
-            RenderFrame(bb.Min, bb.Max, col, false, 0.0f);
+            if (GSoftWidgets)
+            {
+                // fan: a rounded highlight a little inside the row (dropdown lists, lists), not a square bar
+                ImVec2 a(bb.Min.x + 1.0f, bb.Min.y + 1.0f), b(bb.Max.x - 1.0f, bb.Max.y - 1.0f);
+                window->DrawList->AddRectFilled(a, b, col, ImMin(ImMax(g.Style.FrameRounding, 6.0f), (b.y - a.y) * 0.5f));
+            }
+            else
+                RenderFrame(bb.Min, bb.Max, col, false, 0.0f);
         }
         if (g.NavId == id)
         {
