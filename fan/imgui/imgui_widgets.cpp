@@ -7167,6 +7167,13 @@ bool ImGui::Selectable(const char* label, bool selected, ImGuiSelectableFlags fl
             {
                 // fan: a rounded highlight a little inside the row (dropdown lists, lists), not a square bar
                 ImVec2 a(bb.Min.x + 1.0f, bb.Min.y + 1.0f), b(bb.Max.x - 1.0f, bb.Max.y - 1.0f);
+                // in a dropdown: the same small gap to the list's edge on both sides, the text well inside it
+                if (window->Flags & ImGuiWindowFlags_Popup)
+                {
+                    const float edge = ImMax(4.0f, IM_TRUNC(window->WindowPadding.x * 0.5f)); // not under the window's own clip
+                    a.x = window->InnerRect.Min.x + edge;
+                    b.x = window->InnerRect.Max.x - edge;
+                }
                 window->DrawList->AddRectFilled(a, b, col, ImMin(ImMax(g.Style.FrameRounding, 6.0f), (b.y - a.y) * 0.5f));
             }
             else
