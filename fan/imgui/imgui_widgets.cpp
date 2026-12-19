@@ -5216,7 +5216,7 @@ bool ImGui::InputTextEx(const char* label, const char* hint, char* buf, int buf_
             if (focus > 0.0f)
             {
                 float mid = (frame_bb.Min.x + frame_bb.Max.x) * 0.5f, half = frame_bb.GetWidth() * 0.5f * focus;
-                draw_window->DrawList->AddRectFilled(ImVec2(mid - half, frame_bb.Max.y - line * 2.0f), ImVec2(mid + half, frame_bb.Max.y), GetColorU32(ImGuiCol_CheckMark));
+                draw_window->DrawList->AddRectFilled(ImVec2(mid - half, frame_bb.Max.y - line * 2.0f), ImVec2(mid + half, frame_bb.Max.y), GetColorU32(ImGuiCol_SliderGrabActive));
             }
         }
         else
