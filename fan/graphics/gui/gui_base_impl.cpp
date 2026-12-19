@@ -1476,13 +1476,49 @@ namespace fan::graphics::gui {
     return ImGui::Combo(label, current_item, getter, user_data, items_count, popup_max_height_in_items);
   }
 
+  // checkboxes drawn as on/off switches (set_switch_checkboxes)
+  static bool switch_checkboxes = false;
+  void set_switch_checkboxes(bool switches) { switch_checkboxes = switches; }
+  void set_soft_widgets(bool soft) { ImGui::SetSoftWidgets(soft); }
+
   bool checkbox(str_view_t label, bool* v) {
-    return ImGui::Checkbox(label, v);
+    if (!switch_checkboxes) {
+      return ImGui::Checkbox(label, v);
+    }
+    // a pill with a round knob, the label after it: the Lantern launcher's switches. Same id and the same answers
+    // as ImGui's checkbox (clicked, edited)
+    const char* label_c = label;
+    const char* label_end = ImGui::FindRenderedTextEnd(label_c);
+    const ImGuiStyle& style = ImGui::GetStyle();
+    f32_t h = ImGui::GetFrameHeight();
+    f32_t track_h = h * 0.72f, track_w = track_h * 1.8f;
+    f32_t label_w = label_end != label_c ? style.ItemInnerSpacing.x + ImGui::CalcTextSize(label_c, label_end).x : 0.f;
+    ImVec2 at = ImGui::GetCursorScreenPos();
+    bool pressed = ImGui::InvisibleButton(label_c, ImVec2(track_w + label_w, h));
+    if (pressed) {
+      *v = !*v;
+      ImGui::MarkItemEdited(ImGui::GetItemID());
+    }
+    bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    auto* list = ImGui::GetWindowDrawList();
+    ImVec2 t0(at.x, at.y + (h - track_h) * 0.5f), t1(at.x + track_w, t0.y + track_h);
+    // the knob slides and the colour fades over a moment instead of jumping
+    f32_t k = ImGui::SoftAnimate(ImGui::GetItemID(), *v ? 1.f : 0.f, 16.f);
+    ImVec4 off_c = ImGui::GetStyleColorVec4(hot ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg);
+    ImVec4 on_c = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
+    list->AddRectFilled(t0, t1, ImGui::GetColorU32(ImLerp(off_c, on_c, k)), track_h * 0.5f);
+    f32_t r = track_h * 0.5f - 2.f;
+    ImVec2 knob(t0.x + track_h * 0.5f + (track_w - track_h) * k, (t0.y + t1.y) * 0.5f);
+    list->AddCircleFilled(knob, r, IM_COL32(240, 240, 240, 255), 20);
+    if (label_end != label_c) {
+      list->AddText(ImVec2(t1.x + style.ItemInnerSpacing.x, at.y + (h - ImGui::GetFontSize()) * 0.5f), ImGui::GetColorU32(ImGuiCol_Text), label_c, label_end);
+    }
+    return pressed;
   }
 
   bool checkbox(bool* v) {
     push_id(v);
-    bool ret = ImGui::Checkbox("##", v);
+    bool ret = checkbox("##", v);
     pop_id();
     return ret;
   }
@@ -1539,15 +1575,29 @@ namespace fan::graphics::gui {
   static bool slider_value_beside = false;
   void set_slider_value_beside(bool beside) { slider_value_beside = beside; }
 
+  // the default format shows two decimals; the value itself keeps its precision (not rounded to what is shown)
+  static slider_flags_t default_format_flags(const char* format, slider_flags_t flags) {
+    if (format && std::strcmp(format, "%.2f") == 0) {
+      flags |= ImGuiSliderFlags_NoRoundToFormat;
+    }
+    return flags;
+  }
+
   bool slider_scalar(str_view_t label, data_type_t data_type, void* p_data, const void* p_min, const void* p_max, const char* format, slider_flags_t flags) {
+    flags = default_format_flags(format, flags);
     const char* label_c = label;
-    // only a slider without a visible label: a shown label already sits right of it
-    if (!slider_value_beside || ImGui::FindRenderedTextEnd(label_c) != label_c || !p_min || !p_max) {
+    if (!slider_value_beside || !p_min || !p_max) {
+      return ImGui::SliderScalar(label, data_type, p_data, p_min, p_max, format, flags);
+    }
+    // typing a value (Ctrl+click): the ordinary field, so what is typed shows
+    if (ImGui::TempInputIsActive(ImGui::GetCurrentWindow()->GetID(label_c))) {
       return ImGui::SliderScalar(label, data_type, p_data, p_min, p_max, format, flags);
     }
     if (!format) {
       format = ImGui::DataTypeGetInfo(data_type)->PrintFmt;
     }
+    const char* label_end = ImGui::FindRenderedTextEnd(label_c);
+    bool has_label = label_end != label_c;
     // the value's column as wide as the widest value it can show, so the slider does not jump while dragging
     char buf[64];
     auto width_of = [&](const void* value) {
@@ -1555,26 +1605,27 @@ namespace fan::graphics::gui {
       return ImGui::CalcTextSize(buf).x;
     };
     f32_t value_width = std::max(width_of(p_min), width_of(p_max));
-    f32_t spacing = ImGui::GetStyle().ItemInnerSpacing.x * 2.f;
+    const ImGuiStyle& style = ImGui::GetStyle();
+    f32_t spacing = style.ItemInnerSpacing.x * 2.f;
     f32_t width = ImGui::CalcItemWidth();
-    ImGui::SetNextItemWidth(std::max(width - value_width - spacing, width * 0.4f));
-    // typing a value (Ctrl+click): the ordinary field, so what is typed shows
-    if (ImGui::TempInputIsActive(ImGui::GetCurrentWindow()->GetID(label_c))) {
-      return ImGui::SliderScalar(label, data_type, p_data, p_min, p_max, format, flags);
-    }
-    // Lantern's look: no box, a thin rounded track filled up to a round handle. ImGui's slider still does the work
-    // (dragging, keys, Ctrl+click), drawn see-through under ours
+    f32_t frame_width = std::max(width - value_width - spacing, width * 0.4f);
+    ImGui::SetNextItemWidth(frame_width);
+    // Lantern's look: no box, a thin rounded track filled up to a round handle, the value beside it and then the
+    // label. ImGui's slider still does the work (dragging, keys, Ctrl+click), drawn see-through under ours
     ImU32 fill = ImGui::GetColorU32(ImGuiCol_SliderGrabActive);
     ImU32 track = ImGui::GetColorU32(ImGuiCol_FrameBg);
-    ImU32 knob = ImGui::GetColorU32(ImGuiCol_Text);
+    ImU32 ink = ImGui::GetColorU32(ImGuiCol_Text);
     const ImGuiCol hidden[] = { ImGuiCol_Text, ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive, ImGuiCol_SliderGrab, ImGuiCol_SliderGrabActive, ImGuiCol_Border };
     for (ImGuiCol c : hidden) {
       ImGui::PushStyleColor(c, IM_COL32(0, 0, 0, 0));
     }
     bool changed = ImGui::SliderScalar(label, data_type, p_data, p_min, p_max, format, flags);
     ImGui::PopStyleColor(IM_ARRAYSIZE(hidden));
-    // drawn, not an item: the caller's is_item_* still ask about the slider
-    ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+    // drawn, not items: the caller's is_item_* still ask about the slider
+    bool hot = ImGui::IsItemActive() || ImGui::IsItemHovered();
+    ImVec2 min = ImGui::GetItemRectMin();
+    ImVec2 max(min.x + frame_width, min.y + ImGui::GetFrameHeight());
+    auto* list = ImGui::GetWindowDrawList();
     {
       auto as_double = [&](const void* v) -> double {
         switch (data_type) {
@@ -1593,7 +1644,14 @@ namespace fan::graphics::gui {
       };
       double lo = as_double(p_min), hi = as_double(p_max);
       f32_t t = hi != lo ? (f32_t)std::clamp((as_double(p_data) - lo) / (hi - lo), 0.0, 1.0) : 0.f;
-      auto* list = ImGui::GetWindowDrawList();
+      // a jump (a click on the track, a key, a value set elsewhere) glides there; while dragging it follows the mouse
+      {
+        ImGuiID anim_id = ImGui::GetItemID();
+        if (ImGui::IsItemActive() && ImGui::GetIO().MouseDown[0] && ImGui::IsMouseDragging(0, 2.f)) {
+          ImGui::GetStateStorage()->SetFloat(ImHashStr("##soft_anim", 0, anim_id), t);
+        }
+        t = ImGui::SoftAnimate(anim_id, t, 18.f);
+      }
       f32_t h = max.y - min.y;
       f32_t radius = std::max(4.f, h * 0.3f);
       f32_t thickness = std::max(3.f, h * 0.14f);
@@ -1602,13 +1660,20 @@ namespace fan::graphics::gui {
       f32_t x = x0 + (x1 - x0) * t;
       list->AddRectFilled(ImVec2(x0, cy - thickness * 0.5f), ImVec2(x1, cy + thickness * 0.5f), track, thickness * 0.5f);
       list->AddRectFilled(ImVec2(x0, cy - thickness * 0.5f), ImVec2(x, cy + thickness * 0.5f), fill, thickness * 0.5f);
-      bool hot = ImGui::IsItemActive() || ImGui::IsItemHovered();
-      list->AddCircleFilled(ImVec2(x, cy), hot ? radius * 1.12f : radius, knob, 24);
+      list->AddCircleFilled(ImVec2(x, cy), radius * (1.f + 0.12f * ImGui::SoftAnimate(ImGui::GetItemID() + 1, hot ? 1.f : 0.f)), ink, 24);
     }
     ImGui::DataTypeFormatString(buf, IM_ARRAYSIZE(buf), data_type, p_data, format);
     ImVec2 text_size = ImGui::CalcTextSize(buf);
-    ImVec2 at(max.x + spacing + value_width - text_size.x, min.y + (max.y - min.y - text_size.y) * 0.5f);
-    ImGui::GetWindowDrawList()->AddText(at, ImGui::GetColorU32(ImGuiCol_Text), buf);
+    f32_t text_y = min.y + (max.y - min.y - text_size.y) * 0.5f;
+    list->AddText(ImVec2(max.x + spacing + value_width - text_size.x, text_y), ink, buf);
+    if (has_label) {
+      // ImGui laid the label out right of the bar (drawn see-through): here it goes after the value, and the line
+      // is made that much longer so what comes after it on the same line does not overlap
+      f32_t label_x = max.x + spacing + value_width + style.ItemInnerSpacing.x;
+      list->AddText(ImVec2(label_x, text_y), ink, label_c, label_end);
+      ImGui::SameLine(0.f, 0.f);
+      ImGui::ItemSize(ImVec2(value_width + spacing, ImGui::GetFrameHeight()));
+    }
     return changed;
   }
 
@@ -1617,7 +1682,7 @@ namespace fan::graphics::gui {
   }
 
   bool drag_scalar(str_view_t label, data_type_t data_type, void* p_data, f32_t v_speed, const void* p_min, const void* p_max, const char* format, slider_flags_t flags) {
-    return ImGui::DragScalar(label, data_type, p_data, v_speed, p_min, p_max, format, flags);
+    return ImGui::DragScalar(label, data_type, p_data, v_speed, p_min, p_max, format, default_format_flags(format, flags));
   }
 
   bool drag_scalar_n(str_view_t label, data_type_t data_type, void* p_data, int components, f32_t v_speed, const void* p_min, const void* p_max, const char* format, slider_flags_t flags) {

@@ -719,6 +719,23 @@ bool ImGui::ButtonBehavior(const ImRect& bb, ImGuiID id, bool* out_hovered, bool
     return pressed;
 }
 
+// fan: the softer look (SetSoftWidgets)
+static bool GSoftWidgets = false;
+void ImGui::SetSoftWidgets(bool soft) { GSoftWidgets = soft; }
+bool ImGui::GetSoftWidgets() { return GSoftWidgets; }
+float ImGui::SoftAnimate(ImGuiID id, float target, float speed)
+{
+    // kept in the window's storage under its own key, beside the id's other state
+    ImGuiStorage* storage = GetStateStorage();
+    ImGuiID key = ImHashStr("##soft_anim", 0, id);
+    float* value = storage->GetFloatRef(key, target);
+    float step = ImSaturate(GImGui->IO.DeltaTime * speed);
+    *value += (target - *value) * step;
+    if (ImFabs(target - *value) < 0.002f)
+        *value = target;
+    return *value;
+}
+
 bool ImGui::ButtonEx(const char* label, const ImVec2& size_arg, ImGuiButtonFlags flags)
 {
     ImGuiWindow* window = GetCurrentWindow();
@@ -744,9 +761,21 @@ bool ImGui::ButtonEx(const char* label, const ImVec2& size_arg, ImGuiButtonFlags
     bool pressed = ButtonBehavior(bb, id, &hovered, &held, flags);
 
     // Render
-    const ImU32 col = GetColorU32((held && hovered) ? ImGuiCol_ButtonActive : hovered ? ImGuiCol_ButtonHovered : ImGuiCol_Button);
     RenderNavCursor(bb, id);
-    RenderFrame(bb.Min, bb.Max, col, true, style.FrameRounding);
+    if (GSoftWidgets)
+    {
+        // a pill whose hover colour fades in and out
+        float hover = SoftAnimate(id, hovered ? 1.0f : 0.0f);
+        ImVec4 c = ImLerp(GetStyleColorVec4(ImGuiCol_Button), GetStyleColorVec4(ImGuiCol_ButtonHovered), hover);
+        if (held && hovered)
+            c = GetStyleColorVec4(ImGuiCol_ButtonActive);
+        RenderFrame(bb.Min, bb.Max, GetColorU32(c), true, ImMax(style.FrameRounding, bb.GetHeight() * 0.5f));
+    }
+    else
+    {
+        const ImU32 col = GetColorU32((held && hovered) ? ImGuiCol_ButtonActive : hovered ? ImGuiCol_ButtonHovered : ImGuiCol_Button);
+        RenderFrame(bb.Min, bb.Max, col, true, style.FrameRounding);
+    }
 
     if (g.LogEnabled)
         LogSetNextTextDecoration("[", "]");
@@ -1868,6 +1897,28 @@ bool ImGui::BeginCombo(const char* label, const char* preview_value, ImGuiComboF
     const ImU32 frame_col = GetColorU32(hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg);
     const float value_x2 = ImMax(bb.Min.x, bb.Max.x - arrow_size);
     RenderNavCursor(bb, id);
+    if (GSoftWidgets)
+    {
+        // one rounded piece with a thin chevron, no box around the arrow
+        float hover = SoftAnimate(id, (hovered || popup_open) ? 1.0f : 0.0f);
+        ImU32 col = GetColorU32(ImLerp(GetStyleColorVec4(ImGuiCol_FrameBg), GetStyleColorVec4(ImGuiCol_FrameBgHovered), hover));
+        float rounding = ImMax(style.FrameRounding, bb.GetHeight() * 0.35f);
+        window->DrawList->AddRectFilled(bb.Min, bb.Max, col, rounding);
+        if (!(flags & ImGuiComboFlags_NoArrowButton) && value_x2 + arrow_size - style.FramePadding.x <= bb.Max.x)
+        {
+            ImVec2 c(value_x2 + arrow_size * 0.5f, (bb.Min.y + bb.Max.y) * 0.5f);
+            float s = g.FontSize * 0.22f;
+            float dir = popup_open ? -1.0f : 1.0f;
+            ImU32 text_col = GetColorU32(ImGuiCol_Text);
+            float t = ImMax(1.5f, g.FontSize * 0.09f);
+            window->DrawList->AddLine(ImVec2(c.x - s, c.y - s * 0.5f * dir), ImVec2(c.x, c.y + s * 0.5f * dir), text_col, t);
+            window->DrawList->AddLine(ImVec2(c.x, c.y + s * 0.5f * dir), ImVec2(c.x + s, c.y - s * 0.5f * dir), text_col, t);
+        }
+        if (style.FrameBorderSize > 0.0f)
+            window->DrawList->AddRect(bb.Min, bb.Max, GetColorU32(ImGuiCol_Border), rounding, 0, style.FrameBorderSize);
+    }
+    else
+    {
     if (!(flags & ImGuiComboFlags_NoPreview))
         window->DrawList->AddRectFilled(bb.Min, ImVec2(value_x2, bb.Max.y), frame_col, style.FrameRounding, (flags & ImGuiComboFlags_NoArrowButton) ? ImDrawFlags_RoundCornersAll : ImDrawFlags_RoundCornersLeft);
     if (!(flags & ImGuiComboFlags_NoArrowButton))
@@ -1879,6 +1930,7 @@ bool ImGui::BeginCombo(const char* label, const char* preview_value, ImGuiComboF
             RenderArrow(window->DrawList, ImVec2(value_x2 + style.FramePadding.y, bb.Min.y + style.FramePadding.y), text_col, ImGuiDir_Down, 1.0f);
     }
     RenderFrameBorder(bb.Min, bb.Max, style.FrameRounding);
+    }
 
     // Custom preview
     if (flags & ImGuiComboFlags_CustomPreview)
@@ -5149,7 +5201,26 @@ bool ImGui::InputTextEx(const char* label, const char* hint, char* buf, int buf_
     if (!is_multiline)
     {
         RenderNavCursor(frame_bb, id);
-        RenderFrame(frame_bb.Min, frame_bb.Max, GetColorU32(ImGuiCol_FrameBg), true, style.FrameRounding);
+        // a field the caller made see-through stays as it is
+        if (GSoftWidgets && GetStyleColorVec4(ImGuiCol_FrameBg).w > 0.0f)
+        {
+            // a faint fill with a line under it; while typing the line lights up, growing out from the middle
+            ImVec4 fill = GetStyleColorVec4(ImGuiCol_FrameBg);
+            fill.w *= 0.55f;
+            float rounding = ImMax(style.FrameRounding, 4.0f);
+            draw_window->DrawList->AddRectFilled(frame_bb.Min, frame_bb.Max, GetColorU32(fill), rounding, ImDrawFlags_RoundCornersTop);
+            float line = ImMax(1.0f, IM_TRUNC(g.FontSize * 0.08f));
+            ImVec2 a(frame_bb.Min.x, frame_bb.Max.y - line);
+            draw_window->DrawList->AddRectFilled(a, frame_bb.Max, GetColorU32(ImGuiCol_TextDisabled, 0.6f));
+            float focus = SoftAnimate(id, g.ActiveId == id ? 1.0f : 0.0f, 16.0f);
+            if (focus > 0.0f)
+            {
+                float mid = (frame_bb.Min.x + frame_bb.Max.x) * 0.5f, half = frame_bb.GetWidth() * 0.5f * focus;
+                draw_window->DrawList->AddRectFilled(ImVec2(mid - half, frame_bb.Max.y - line * 2.0f), ImVec2(mid + half, frame_bb.Max.y), GetColorU32(ImGuiCol_CheckMark));
+            }
+        }
+        else
+            RenderFrame(frame_bb.Min, frame_bb.Max, GetColorU32(ImGuiCol_FrameBg), true, style.FrameRounding);
     }
 
     const ImVec4 clip_rect(frame_bb.Min.x, frame_bb.Min.y, frame_bb.Min.x + inner_size.x, frame_bb.Min.y + inner_size.y); // Not using frame_bb.Max because we have adjusted size

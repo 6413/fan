@@ -1086,6 +1086,9 @@ namespace ImGui
     IMGUI_API void          SetTextOutline(float thickness, ImU32 color);
     IMGUI_API void          SetTextSubpixel(bool enabled); // fan: the font atlas has subpixel glyphs (set by the backend)
     IMGUI_API void          SetTextOutlineShadow(bool shadow); // fan: a shadow down right instead of a ring
+    IMGUI_API void          SetSoftWidgets(bool soft);         // fan: pill buttons, one-piece dropdowns with a chevron, underlined text fields, eased hover
+    IMGUI_API bool          GetSoftWidgets();
+    IMGUI_API float         SoftAnimate(ImGuiID id, float target, float speed = 14.0f); // fan: eases a value kept per id toward target
     IMGUI_API void          PushTextOutlineOff(); // fan: no text outline until the matching pop (text on solid fields)
     IMGUI_API void          PopTextOutlineOff();
     IMGUI_API void*         MemAlloc(size_t size);

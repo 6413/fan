@@ -345,6 +345,10 @@ export namespace fan::graphics::gui {
   bool slider_scalar(str_view_t label, data_type_t data_type, void* p_data, const void* p_min, const void* p_max, const char* format = NULL, slider_flags_t flags = 0);
   // sliders without a visible label show their value right of them, not on the bar (a look, as in the Lantern launcher)
   void set_slider_value_beside(bool beside);
+  // checkboxes drawn as on/off switches with a round knob (a look, as in the Lantern launcher)
+  void set_switch_checkboxes(bool switches);
+  // pill buttons, one-piece dropdowns with a chevron, underlined text fields, hover that fades (the Lantern look)
+  void set_soft_widgets(bool soft);
   bool slider_scalar_n(str_view_t label, data_type_t data_type, void* p_data, int components, const void* p_min, const void* p_max, const char* format = NULL, slider_flags_t flags = 0);
 
   bool drag_scalar(str_view_t label, data_type_t data_type, void* p_data, f32_t v_speed = 1.0f, const void* p_min = NULL, const void* p_max = NULL, const char* format = NULL, slider_flags_t flags = 0);
@@ -961,7 +965,8 @@ export namespace fan::graphics::gui {
       }
     }
     else {
-      return "%.3f";
+      // two decimals are plenty to read; the value keeps its own precision (not rounded to what is shown)
+      return "%.2f";
     }
   }
 
