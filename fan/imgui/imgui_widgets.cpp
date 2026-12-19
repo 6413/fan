@@ -1081,12 +1081,25 @@ bool ImGui::ScrollbarEx(const ImRect& bb_frame, ImGuiID id, ImGuiAxis axis, ImS6
     // Render
     const ImU32 bg_col = GetColorU32(ImGuiCol_ScrollbarBg);
     const ImU32 grab_col = GetColorU32(held ? ImGuiCol_ScrollbarGrabActive : hovered ? ImGuiCol_ScrollbarGrabHovered : ImGuiCol_ScrollbarGrab, alpha);
-    window->DrawList->AddRectFilled(bb_frame.Min, bb_frame.Max, bg_col, window->WindowRounding, draw_rounding_flags);
+    if (!GSoftWidgets)
+        window->DrawList->AddRectFilled(bb_frame.Min, bb_frame.Max, bg_col, window->WindowRounding, draw_rounding_flags);
     ImRect grab_rect;
     if (axis == ImGuiAxis_X)
         grab_rect = ImRect(ImLerp(bb.Min.x, bb.Max.x, grab_v_norm), bb.Min.y, ImLerp(bb.Min.x, bb.Max.x, grab_v_norm) + grab_h_pixels, bb.Max.y);
     else
         grab_rect = ImRect(bb.Min.x, ImLerp(bb.Min.y, bb.Max.y, grab_v_norm), bb.Max.x, ImLerp(bb.Min.y, bb.Max.y, grab_v_norm) + grab_h_pixels);
+    if (GSoftWidgets)
+    {
+        // a thin rounded bar with no track, that grows to full width while the mouse is on it or drags it
+        float wide = SoftAnimate(id, (held || hovered) ? 1.0f : 0.0f, 16.0f);
+        float full = axis == ImGuiAxis_X ? grab_rect.GetHeight() : grab_rect.GetWidth();
+        float shown = full * ImLerp(0.4f, 0.8f, wide);
+        float inset = (full - shown) * 0.5f;
+        if (axis == ImGuiAxis_X) { grab_rect.Min.y += inset; grab_rect.Max.y -= inset; }
+        else { grab_rect.Min.x += inset; grab_rect.Max.x -= inset; }
+        window->DrawList->AddRectFilled(grab_rect.Min, grab_rect.Max, grab_col, shown * 0.5f);
+        return held;
+    }
     window->DrawList->AddRectFilled(grab_rect.Min, grab_rect.Max, grab_col, style.ScrollbarRounding);
 
     return held;
@@ -5216,7 +5229,7 @@ bool ImGui::InputTextEx(const char* label, const char* hint, char* buf, int buf_
             if (focus > 0.0f)
             {
                 float mid = (frame_bb.Min.x + frame_bb.Max.x) * 0.5f, half = frame_bb.GetWidth() * 0.5f * focus;
-                draw_window->DrawList->AddRectFilled(ImVec2(mid - half, frame_bb.Max.y - line * 2.0f), ImVec2(mid + half, frame_bb.Max.y), GetColorU32(ImGuiCol_SliderGrabActive));
+                draw_window->DrawList->AddRectFilled(ImVec2(mid - half, frame_bb.Max.y - line * 2.0f), ImVec2(mid + half, frame_bb.Max.y), GetColorU32(ImGuiCol_Text, 0.7f));
             }
         }
         else
@@ -10448,6 +10461,14 @@ void ImGui::TabItemBackground(ImDrawList* draw_list, const ImRect& bb, ImGuiTabI
     const float rounding = ImMax(0.0f, ImMin((flags & ImGuiTabItemFlags_Button) ? g.Style.FrameRounding : g.Style.TabRounding, width * 0.5f - 1.0f));
     const float y1 = bb.Min.y + 1.0f;
     const float y2 = bb.Max.y - g.Style.TabBarBorderSize;
+    if (GSoftWidgets)
+    {
+        // a pill a little inside the tab, like a segmented switch, with no border
+        ImVec2 a(bb.Min.x + 1.0f, y1 + 1.0f), b(bb.Max.x - 1.0f, y2 - 1.0f);
+        if (b.x > a.x && b.y > a.y)
+            draw_list->AddRectFilled(a, b, col, (b.y - a.y) * 0.5f);
+        return;
+    }
     draw_list->PathLineTo(ImVec2(bb.Min.x, y2));
     draw_list->PathArcToFast(ImVec2(bb.Min.x + rounding, y1 + rounding), rounding, 6, 9);
     draw_list->PathArcToFast(ImVec2(bb.Max.x - rounding, y1 + rounding), rounding, 9, 12);

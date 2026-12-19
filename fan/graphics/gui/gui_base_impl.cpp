@@ -1505,12 +1505,15 @@ namespace fan::graphics::gui {
     // the knob slides and the colour fades over a moment instead of jumping
     f32_t k = ImGui::SoftAnimate(ImGui::GetItemID(), *v ? 1.f : 0.f, 16.f);
     ImVec4 off_c = ImGui::GetStyleColorVec4(hot ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg);
-    // the accent, as the sliders' fill: the check mark colour is white in some themes, white under the white knob
-    ImVec4 on_c = ImGui::GetStyleColorVec4(ImGuiCol_SliderGrabActive);
+    // on: a light grey made from the text colour, quiet in a grey theme but clearly lit next to the dark track of an
+    // off switch, whose knob is dimmer too
+    ImVec4 on_c = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+    on_c.w *= 0.62f;
     list->AddRectFilled(t0, t1, ImGui::GetColorU32(ImLerp(off_c, on_c, k)), track_h * 0.5f);
     f32_t r = track_h * 0.5f - 2.f;
     ImVec2 knob(t0.x + track_h * 0.5f + (track_w - track_h) * k, (t0.y + t1.y) * 0.5f);
-    list->AddCircleFilled(knob, r, IM_COL32(240, 240, 240, 255), 20);
+    ImU32 knob_col = ImGui::GetColorU32(ImLerp(ImVec4(0.45f, 0.45f, 0.47f, 1.f), ImVec4(1.f, 1.f, 1.f, 1.f), k));
+    list->AddCircleFilled(knob, r, knob_col, 20);
     if (label_end != label_c) {
       list->AddText(ImVec2(t1.x + style.ItemInnerSpacing.x, at.y + (h - ImGui::GetFontSize()) * 0.5f), ImGui::GetColorU32(ImGuiCol_Text), label_c, label_end);
     }
