@@ -1652,7 +1652,7 @@ namespace fan::graphics::gui {
       {
         ImGuiID anim_id = ImGui::GetItemID();
         if (ImGui::IsItemActive() && ImGui::GetIO().MouseDown[0] && ImGui::IsMouseDragging(0, 2.f)) {
-          ImGui::GetStateStorage()->SetFloat(ImHashStr("##soft_anim", 0, anim_id), t);
+          ImGui::GetCurrentWindow()->StateStorage.SetFloat(ImHashStr("##soft_anim", 0, anim_id), t);
         }
         t = ImGui::SoftAnimate(anim_id, t, 18.f);
       }

@@ -725,8 +725,9 @@ void ImGui::SetSoftWidgets(bool soft) { GSoftWidgets = soft; }
 bool ImGui::GetSoftWidgets() { return GSoftWidgets; }
 float ImGui::SoftAnimate(ImGuiID id, float target, float speed)
 {
-    // kept in the window's storage under its own key, beside the id's other state
-    ImGuiStorage* storage = GetStateStorage();
+    // kept in the window's own storage under its own key, beside the id's other state. Not GetStateStorage(): that
+    // is set up later in a window's first frame, and a scrollbar drawn before it (a window just opened) crashed on it
+    ImGuiStorage* storage = &GImGui->CurrentWindow->StateStorage;
     ImGuiID key = ImHashStr("##soft_anim", 0, id);
     float* value = storage->GetFloatRef(key, target);
     float step = ImSaturate(GImGui->IO.DeltaTime * speed);
