@@ -407,6 +407,13 @@ export namespace fan {
         return codec_name_;
 
       }
+      // the bitrate the encoder runs at now, and a change of it for a while (the network can't take more), from the
+      // encoding thread. The configured one (config_) stays: the next update_config goes back to it
+      int active_bitrate() const {
+        encoder_state_t* encoder = active_encoder_.load();
+        return encoder ? encoder->config.bitrate : 0;
+      }
+      bool set_active_bitrate(int bitrate);
       // the encoder renews the picture with intra refresh, it makes keyframes only when asked for one
       bool uses_intra_refresh() const {
         encoder_state_t* encoder = active_encoder_.load();

@@ -922,6 +922,25 @@ namespace fan {
 
     }
 
+    bool libav_encoder_t::set_active_bitrate(int bitrate) {
+      encoder_state_t* encoder = active_encoder_.load();
+      if (!encoder || !encoder->codec_ctx || bitrate <= 0 || encoder->config.rate_control == codec_config_t::CRF) {
+        return false;
+      }
+      encoder->config.bitrate = bitrate;
+      encoder->codec_ctx->bit_rate = bitrate;
+      if (encoder->codec_name.find("nvenc") != std::string::npos) {
+        encoder->codec_ctx->rc_buffer_size = bitrate / 4;
+        encoder->codec_ctx->rc_max_rate = bitrate;
+        encoder->codec_ctx->rc_min_rate = bitrate;
+      }
+      else if (encoder->codec_name == "libx264" || encoder->codec_name == "libx265") {
+        encoder->codec_ctx->rc_max_rate = bitrate;
+        encoder->codec_ctx->rc_buffer_size = bitrate / 2;
+      }
+      return true;
+    }
+
     bool libav_encoder_t::update_config(const codec_config_t& new_config, std::uint8_t update_flags) {
       if (update_flags & codec_update_e::codec) {
         pending_config_ = new_config;
