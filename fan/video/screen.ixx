@@ -9,6 +9,10 @@ module;
 #include <WITCH/WITCH.h>
 #include <WITCH/PR/PR.h>
 #include <WITCH/MD/SCR/SCR.h>
+#if !defined(_WIN32)
+// GNOME's GPU frames read with Vulkan, for WITCH's capture (MD_SCR_dmabuf_reader)
+#include "dmabuf_reader.h"
+#endif
 #endif
 
 #endif
@@ -258,6 +262,10 @@ export namespace fan {
       }
 
       void run(MD_SCR_t* scr) {
+        // GPU frames from the desktop, read on this thread (the reader's Vulkan device is this thread's)
+        MD_SCR_dmabuf_reader.modifiers = fan_dmabuf::modifiers;
+        MD_SCR_dmabuf_reader.read = fan_dmabuf::read;
+        MD_SCR_dmabuf_reader.reset = fan_dmabuf::reset;
         int result = MD_SCR_open(scr);
         {
           std::lock_guard<std::mutex> lock(mutex);
@@ -266,6 +274,7 @@ export namespace fan {
         }
         ready.notify_all();
         if (result != 0) {
+          fan_dmabuf::destroy();
           running = false;
           return;
         }
@@ -320,6 +329,7 @@ export namespace fan {
         }
         // WITCH frees the buffer it holds, ours are freed here
         MD_SCR_close(scr);
+        fan_dmabuf::destroy();
         std::lock_guard<std::mutex> lock(mutex);
         for (int i = 0; i < 3; ++i) {
           std::free(slots[i]);
