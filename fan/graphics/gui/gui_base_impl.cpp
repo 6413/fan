@@ -1671,13 +1671,14 @@ namespace fan::graphics::gui {
     f32_t text_y = min.y + (max.y - min.y - text_size.y) * 0.5f;
     list->AddText(ImVec2(max.x + spacing + value_width - text_size.x, text_y), ink, buf);
     if (has_label) {
-      // ImGui laid the label out right of the bar (drawn see-through): here it goes after the value, and the line
-      // is made that much longer so what comes after it on the same line does not overlap
+      // ImGui laid the label out right of the bar (drawn see-through): here it goes after the value
       f32_t label_x = max.x + spacing + value_width + style.ItemInnerSpacing.x;
       list->AddText(ImVec2(label_x, text_y), ink, label_c, label_end);
-      ImGui::SameLine(0.f, 0.f);
-      ImGui::ItemSize(ImVec2(value_width + spacing, ImGui::GetFrameHeight()));
     }
+    // the value's column counted as the line's content: a window that sizes itself to what is in it (a popup) left
+    // it outside, cut off, and what comes after it on the same line would overlap it
+    ImGui::SameLine(0.f, 0.f);
+    ImGui::ItemSize(ImVec2(value_width + spacing, ImGui::GetFrameHeight()));
     return changed;
   }
 
