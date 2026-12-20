@@ -258,7 +258,46 @@ export namespace fan {
         }
         fresh = false;
         reading = latest;
+        reading_ns = latest_ns;
         return slots[reading];
+      }
+
+      // the screen's refresh interval as its frames show it, 0 until known: a moving picture comes once a refresh
+      std::uint64_t refresh_interval_ns() const { return refresh_ns.load(std::memory_order_relaxed); }
+
+      // a frame came at now_ns: the gaps between frames give the refresh interval. A gap is a whole number of
+      // refreshes (none when the picture stood) plus the read's jitter, the shortest ones are single refreshes.
+      // Snapped to a usual refresh rate when it is close, the jitter would otherwise move it about
+      void learn_refresh(std::uint64_t now_ns) {
+        std::uint64_t gap = previous_ns ? now_ns - previous_ns : 0;
+        previous_ns = now_ns;
+        if (gap > 2'000'000ull && gap < 50'000'000ull) {
+          gaps[gap_count++ % gaps.size()] = gap;
+        }
+        if (gap_count < gaps.size() || now_ns - learned_at < 2'000'000'000ull) {
+          return;
+        }
+        learned_at = now_ns;
+        std::uint64_t shortest = *std::min_element(gaps.begin(), gaps.end());
+        std::uint64_t sum = 0, n = 0;
+        for (std::uint64_t g : gaps) {
+          if (g < shortest * 3 / 2) {
+            sum += g;
+            ++n;
+          }
+        }
+        // too few single refreshes (a mostly still picture): what is known stays
+        if (n < gaps.size() / 4) {
+          return;
+        }
+        double hz = 1e9 / ((double)sum / n);
+        for (double usual : {60.0, 75.0, 90.0, 100.0, 120.0, 144.0, 165.0, 170.0, 180.0, 200.0, 240.0, 280.0, 360.0}) {
+          if (std::abs(hz - usual) < usual * 0.04) {
+            hz = usual;
+            break;
+          }
+        }
+        refresh_ns.store((std::uint64_t)(1e9 / hz), std::memory_order_relaxed);
       }
 
       void run(MD_SCR_t* scr) {
@@ -309,10 +348,14 @@ export namespace fan {
           std::uint8_t* spare = slots[target];
           slots[target] = frame;
           scr->pw_ctx->frame_data = spare;
-          std::uint64_t took = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count();
+          auto arrived = std::chrono::steady_clock::now();
+          std::uint64_t took = std::chrono::duration_cast<std::chrono::nanoseconds>(arrived - start).count();
+          std::uint64_t arrived_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(arrived.time_since_epoch()).count();
+          learn_refresh(arrived_ns);
           {
             std::lock_guard<std::mutex> lock(mutex);
             latest = target;
+            latest_ns = arrived_ns;
             fresh = true;
             // the next one goes where neither the newest nor the one being encoded is
             for (int i = 0; i < 3; ++i) {
@@ -355,6 +398,13 @@ export namespace fan {
       std::atomic<std::uint64_t> frames = 0;
       std::atomic<std::uint64_t> read_ns = 0;
       std::atomic<std::uint64_t> last_read_ns = 0;
+      // when the newest frame and the one being encoded came (steady clock ns)
+      std::uint64_t latest_ns = 0, reading_ns = 0;
+      std::atomic<std::uint64_t> refresh_ns = 0;
+      // the capture thread's own
+      std::array<std::uint64_t, 60> gaps {};
+      std::size_t gap_count = 0;
+      std::uint64_t previous_ns = 0, learned_at = 0;
     };
   #endif
 
@@ -610,8 +660,43 @@ export namespace fan {
         new_frames = capture_thread_.frames.load(std::memory_order_relaxed);
         screen_wait_ns = capture_thread_.read_ns.load(std::memory_order_relaxed);
         capture_time_ns = capture_thread_.last_read_ns.load(std::memory_order_relaxed);
-        std::uint32_t wait_ms = (std::max)(1000 / (std::max)(config_.frame_rate, 1), 1);
-        if (std::uint8_t* frame = capture_thread_.take(wait_ms)) {
+        // Paced by the screen's own frames, not a clock of its own: frames taken on a 60 fps clock from a 165 Hz
+        // screen were 12 or 18 ms apart in turn, the motion jumped (also in the sharer's own preview). A frame is
+        // taken once a whole number of refreshes passed, as close to the frame rate as that gets: 55 fps from 165 Hz,
+        // every frame from 60 Hz, every other from 120 Hz
+        std::uint64_t interval = 1'000'000'000ull / (std::uint64_t)(std::max)(config_.frame_rate, 1);
+        std::uint64_t refresh = capture_thread_.refresh_interval_ns();
+        std::uint64_t step = interval, tolerance = interval / 4;
+        if (refresh) {
+          std::uint64_t refreshes = (std::max<std::uint64_t>)(1, (interval + refresh / 2) / refresh);
+          step = refreshes * refresh;
+          tolerance = refresh / 2;
+        }
+        auto deadline = now + std::chrono::nanoseconds(step + tolerance);
+        // a frame passed over: the capture thread keeps it (it is the one being read now), the older one may be
+        // written over already, so when no better one comes this one is taken
+        std::uint8_t* passed = nullptr;
+        std::uint64_t passed_at = 0;
+        while (true) {
+          auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+          std::uint8_t* frame = capture_thread_.take((std::uint32_t)(std::max<long long>)(left, 1));
+          if (!frame) {
+            frame = passed;
+            if (!frame) {
+              break;
+            }
+          }
+          else {
+            std::uint64_t at = capture_thread_.reading_ns;
+            // too soon after the last one taken: the next refresh is closer to the rate
+            if (taken_ns_ && at > taken_ns_ && at - taken_ns_ + tolerance < step && std::chrono::steady_clock::now() < deadline) {
+              passed = frame;
+              passed_at = at;
+              continue;
+            }
+            passed_at = at;
+          }
+          taken_ns_ = passed_at;
           screen_buffer = frame;
           last_read = now;
           return true;
@@ -711,6 +796,8 @@ export namespace fan {
       std::uint64_t encoded_device_generation_ = 0;
       std::uint64_t encoder_start_time_ = fan::time::now();
       std::uint64_t frame_process_start_time_ = encoder_start_time_;
+      // Linux: when the last screen frame that was encoded came (steady clock ns)
+      std::uint64_t taken_ns_ = 0;
     };
 
     struct screen_decode_t {

@@ -1624,6 +1624,12 @@ static void precise_sleep(std::uint64_t ns) {
 }
 
 void fan::graphics::screen_encode_t::sleep_thread() {
+#if !defined(_WIN32)
+  // the screen's frames pace the capture (screen_read waits for the right one), a clock here would fight them
+  if (!camera_active_ && capture_thread_.running.load()) {
+    return;
+  }
+#endif
   std::uint64_t interval = 1000000000ULL / (std::max)(config_.frame_rate, 1);
   std::uint64_t now = fan::time::now();
 
