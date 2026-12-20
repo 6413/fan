@@ -2049,6 +2049,65 @@ namespace fan::graphics::gui {
     return fonts;
   }
 
+  // Which sizes of each font are built: only the ones asked for (get_font), not all 21 sizes of all three. imgui 1.91
+  // draws every glyph of every size up front, all of them took a second and a 50 MB atlas. A size not built yet is
+  // asked for: the nearest built one this frame, the atlas is made again with it before the next. The set is kept
+  // in the font cache's folder, so the next start builds (and caches) the same sizes at once
+  inline constexpr const char* fonts_wanted_path = ".font_cache/used.txt";
+  auto& fonts_wanted() {
+    static std::array<std::array<bool, std::size(font_sizes)>, font::count> wanted{};
+    return wanted;
+  }
+  static bool& fonts_reload_pending();
+  static void load_fonts_wanted() {
+    static bool loaded = false;
+    if (loaded) {
+      return;
+    }
+    loaded = true;
+    std::ifstream file(fonts_wanted_path);
+    int t = 0, i = 0;
+    while (file >> t >> i) {
+      if (t >= 0 && t < font::count && i >= 0 && i < (int)std::size(font_sizes)) {
+        fonts_wanted()[t][i] = true;
+      }
+    }
+  }
+  static void save_fonts_wanted() {
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(fonts_wanted_path).parent_path(), ec);
+    std::ofstream file(fonts_wanted_path, std::ios::trunc);
+    for (int t = 0; t < font::count; ++t) {
+      for (std::size_t i = 0; i < std::size(font_sizes); ++i) {
+        if (fonts_wanted()[t][i]) {
+          file << t << ' ' << i << '\n';
+        }
+      }
+    }
+  }
+  // a size of the font: built, else asked for (built before the next frame) and the nearest built one meanwhile
+  static font_t* wanted_font(font::type_t type, std::size_t index) {
+    auto& fonts = get_font_array();
+    if (fonts[type][index]) {
+      return fonts[type][index];
+    }
+    if (!fonts_wanted()[type][index]) {
+      fonts_wanted()[type][index] = true;
+      fonts_reload_pending() = true;
+    }
+    for (int t : {(int)type, (int)font::regular}) {
+      for (std::size_t step = 1; step < std::size(font_sizes); ++step) {
+        if (index + step < std::size(font_sizes) && fonts[t][index + step]) {
+          return fonts[t][index + step];
+        }
+        if (index >= step && fonts[t][index - step]) {
+          return fonts[t][index - step];
+        }
+      }
+    }
+    return get_io().FontDefault;
+  }
+
   static f32_t font_scale = 1.f;
   // how dark the letters' edges are: their coverage times this (ImGui's RasterizerMultiply). 1 is the font as it is
   static f32_t font_weight = 1.f;
@@ -2102,7 +2161,7 @@ namespace fan::graphics::gui {
         if (font_sizes[i] < wanted) index = i;
       }
       get_io().FontGlobalScale = 1.f;
-      get_io().FontDefault = get_font_array()[font::regular][index];
+      get_io().FontDefault = wanted_font(font::regular, index);
     }
     else {
       // no font files were found: keep text scaling usable with ImGui's built-in font instead of silently doing
@@ -2129,7 +2188,7 @@ namespace fan::graphics::gui {
         best_index = i;
       }
     }
-    return get_font_array()[type][best_index];
+    return wanted_font(type, best_index);
   }
 
   floating_toolbar::floating_toolbar(str_view_t name, const fan::vec2& size, f32_t bottom_offset)
@@ -2629,6 +2688,11 @@ namespace fan::graphics::gui {
         full ? cjk_ranges_full.Data : cjk_ranges_small.Data);
     };
 
+    // only the sizes asked for (fonts_wanted), and always the text's own
+    load_fonts_wanted();
+    auto& wanted_sizes = fonts_wanted();
+    wanted_sizes[font::regular][text_index] = true;
+    save_fonts_wanted();
     for (std::size_t i = 0; i < std::size(font_sizes); ++i) {
       f32_t font_size = font_sizes[i] * 2.f;
 
@@ -2645,6 +2709,9 @@ namespace fan::graphics::gui {
       }
 
       for (int t = 0; t < font::count; ++t) {
+        if (!wanted_sizes[t][i]) {
+          continue;
+        }
         std::error_code font_ec;
         if (!resolved_paths[t].empty() && std::filesystem::is_regular_file(resolved_paths[t], font_ec)) {
           fonts[t][i] = io.Fonts->AddFontFromFileTTF(resolved_paths[t].string().c_str(), font_size, &cfg);
@@ -2668,7 +2735,7 @@ namespace fan::graphics::gui {
     // fonts added by the program's own callback: what it adds is not in the key
     std::string cache_key;
     if (!custom_font_cb) {
-      cache_key = "v1|" IMGUI_VERSION "|" + std::to_string(sizeof(ImFontGlyph)) + "|" + std::to_string(sizeof(ImFontAtlasCustomRect)) + "|";
+      cache_key = "v2|" IMGUI_VERSION "|" + std::to_string(sizeof(ImFontGlyph)) + "|" + std::to_string(sizeof(ImFontAtlasCustomRect)) + "|";
       for (int t = 0; t < font::count; ++t) {
         font_atlas_cache::stamp(cache_key, resolved_paths[t]);
       }
@@ -2677,7 +2744,12 @@ namespace fan::graphics::gui {
       cache_key += std::to_string(cjk.index) + "|" + std::to_string(font_weight) + "|" + std::to_string(font_subpixel && subpixel_supported()) +
         std::to_string(font_subpixel_bgr) + std::to_string(emojis_enabled) + "|" + std::to_string(text_index) + "|" +
         std::to_string(io.Fonts->Flags) + "|" + std::to_string(io.Fonts->FontBuilderFlags) + "|" + std::to_string(io.Fonts->TexGlyphPadding) + "|" +
-        std::to_string(std::size(font_sizes)) + "|" + glyph_text + "|" + std::to_string(io.Fonts->ConfigData.Size);
+        std::to_string(std::size(font_sizes)) + "|" + glyph_text + "|" + std::to_string(io.Fonts->ConfigData.Size) + "|";
+      for (const auto& type : wanted_sizes) {
+        for (bool on : type) {
+          cache_key += on ? '1' : '0';
+        }
+      }
     }
     if (cache_key.empty() || !font_atlas_cache::load(cache_key)) {
       build_fonts();
