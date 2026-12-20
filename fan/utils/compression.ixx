@@ -361,9 +361,11 @@ export namespace fan::fcs {
 
   chunk_payload_t parse_chunk_optimal(const fan::bytes_t& src, std::size_t c_start, std::size_t c_end, const compress_params_t& params, std::function<void(std::uint64_t)> set_prog);
 
-  fan::bytes_t encode_stream_seq(const fan::bytes_t& src, const std::vector<chunk_payload_t>& blocks, std::size_t chunk_size, std::function<void(std::uint64_t)> add_prog);
+  // start: where the coded part begins, src before it is history matches may refer to (a patch's old file)
+  fan::bytes_t encode_stream_seq(const fan::bytes_t& src, const std::vector<chunk_payload_t>& blocks, std::size_t chunk_size, std::function<void(std::uint64_t)> add_prog, std::size_t start = 0);
 
-  fan::bytes_t decode_stream_seq(const fan::bytes_t& comp, std::size_t idx, std::uint64_t total_uncomp, std::size_t chunk_size, fan::progress_t* prog);
+  // prefix: the history the stream was coded after (a patch's old file); the output starts with it
+  fan::bytes_t decode_stream_seq(const fan::bytes_t& comp, std::size_t idx, std::uint64_t total_uncomp, std::size_t chunk_size, fan::progress_t* prog, const fan::bytes_t* prefix = nullptr);
 
   std::size_t run_compress_core(const fan::bytes_t& raw, compress_params_t params, fan::progress_t* user_prog, std::size_t thread_count, fan::bytes_t& out_comp);
 
@@ -389,6 +391,16 @@ export namespace fan::fcs {
   fan::bytes_t compress(const std::vector<fan::io::file_buffer_t>& files, compress_params_t params = params_max(), fan::progress_t* prog = nullptr);
 
   std::vector<fan::io::file_buffer_t> decompress(const fan::bytes_t& comp, fan::progress_t* prog = nullptr);
+
+  // Patches: the new file coded with the old one as history, so only what changed costs anything (an update of a
+  // program that changed a little is a few hundred KB instead of the whole program). The patch knows the old and new
+  // files' sizes and hashes: apply_patch checks the old file before and the result after, and returns nothing on
+  // any mismatch, so a wrong patch never gives a broken file
+  std::uint64_t content_hash(const fan::bytes_t& data);
+  fan::bytes_t make_patch(const fan::bytes_t& old_data, const fan::bytes_t& new_data, compress_params_t params = params_high());
+  std::optional<fan::bytes_t> apply_patch(const fan::bytes_t& old_data, const fan::bytes_t& patch);
+  // the old file's hash a patch is made for (0 if it is no patch): to pick the right one without applying it
+  std::uint64_t patch_old_hash(const fan::bytes_t& patch);
 
   fan::event::waitv_t<fan::bytes_result_t> compress_on_thread(
     std::string path,

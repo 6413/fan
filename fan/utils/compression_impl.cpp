@@ -154,10 +154,10 @@ namespace fan::fcs {
     return out;
   }
 
-  fan::bytes_t encode_stream_seq(const fan::bytes_t& src, const std::vector<chunk_payload_t>& blocks, std::size_t chunk_size, std::function<void(std::uint64_t)> add_prog) {
-    fan::bytes_t out; out.reserve(src.size() / 5); fan::io::bytes_writer_t bw{out}; range_enc_t<fan::io::bytes_writer_t> rc{bw};
+  fan::bytes_t encode_stream_seq(const fan::bytes_t& src, const std::vector<chunk_payload_t>& blocks, std::size_t chunk_size, std::function<void(std::uint64_t)> add_prog, std::size_t start) {
+    fan::bytes_t out; out.reserve((src.size() - start) / 5); fan::io::bytes_writer_t bw{out}; range_enc_t<fan::io::bytes_writer_t> rc{bw};
     auto m_ptr = std::make_unique<lzma_model_t>(); lzma_model_t& model = *m_ptr;
-    std::size_t src_ptr = 0, last_report = 0, next_boundary = chunk_size; std::array<std::uint32_t,4> rep{1,1,1,1}; std::uint8_t state = 0;
+    std::size_t src_ptr = start, last_report = start, next_boundary = start + chunk_size; std::array<std::uint32_t,4> rep{1,1,1,1}; std::uint8_t state = 0;
     auto report = [&] { if (src_ptr - last_report >= progress_step) { add_prog((src_ptr - last_report) * encode_progress_weight); last_report = src_ptr; } };
 
     for (const auto& block : blocks) {
@@ -670,9 +670,11 @@ namespace fan::fcs {
     return cost;
   }
 
-  fan::bytes_t decode_stream_seq(const fan::bytes_t& comp, std::size_t idx, std::uint64_t total_uncomp, std::size_t chunk_size, fan::progress_t* prog) {
+  fan::bytes_t decode_stream_seq(const fan::bytes_t& comp, std::size_t idx, std::uint64_t total_uncomp, std::size_t chunk_size, fan::progress_t* prog, const fan::bytes_t* prefix) {
     fan::bytes_t out; out.resize(total_uncomp);
-    std::uint8_t* out_data = out.data(); std::size_t out_pos = 0, next_boundary = chunk_size, last_report = 0;
+    std::size_t start = prefix ? std::min<std::size_t>(prefix->size(), total_uncomp) : 0;
+    if (start) { std::memcpy(out.data(), prefix->data(), start); }
+    std::uint8_t* out_data = out.data(); std::size_t out_pos = start, next_boundary = start + chunk_size, last_report = start;
     fan::io::bytes_reader_t br{comp, idx}; range_dec_t<fan::io::bytes_reader_t> rd{br};
     auto m_ptr = std::make_unique<lzma_model_t>(); lzma_model_t& model = *m_ptr;
     std::array<std::uint32_t,4> rep{1,1,1,1}; std::uint8_t state = 0;
@@ -936,6 +938,74 @@ namespace fan::fcs {
     fan::memory::write_le32(header, magic_v6); fan::memory::write_le64(header + 4, raw.size()); fan::memory::write_le32(header + 12, std::uint32_t(best.chunk_size)); header[16] = flags;
     result.insert(result.end(), header, header + sizeof(header)); result.insert(result.end(), comp.begin(), comp.end());
     return result;
+  }
+
+  // FNV-1a over the bytes, 64 bit: tells files apart, not a guard against someone making a match on purpose (the
+  // patches come over https from the release)
+  std::uint64_t content_hash(const fan::bytes_t& data) {
+    std::uint64_t h = 1469598103934665603ull;
+    for (std::uint8_t b : data) { h = (h ^ b) * 1099511628211ull; }
+    return h;
+  }
+
+  // patch: "FPT1", flags (1 byte), old size and hash, new size and hash (8 bytes each), then the stream
+  static constexpr std::uint32_t patch_magic = 0x31545046u; // "FPT1"
+  static constexpr std::size_t patch_header_size = 4 + 1 + 8 * 4;
+
+  // a file as it is coded in a patch: x86 code with its calls and jumps made absolute (the same function moved by
+  // an edit elsewhere then still reads the same, and matches the old file's copy)
+  static fan::bytes_t patch_transform(const fan::bytes_t& data, bool bcj, bool encode) {
+    fan::bytes_t out = data;
+    if (bcj) { bcj_transform(out, encode); }
+    return out;
+  }
+
+  fan::bytes_t make_patch(const fan::bytes_t& old_data, const fan::bytes_t& new_data, compress_params_t params) {
+    bool bcj = params.bcj && looks_like_x86_binary(new_data);
+    fan::bytes_t src = patch_transform(old_data, bcj, true);
+    std::size_t start = src.size();
+    fan::bytes_t new_t = patch_transform(new_data, bcj, true);
+    src.insert(src.end(), new_t.begin(), new_t.end());
+    // one block for the whole new file, with all of the old file in reach
+    params.chunk_size = std::max<std::size_t>(src.size(), 1);
+    std::vector<chunk_payload_t> blocks;
+    if (src.size() > start) {
+      blocks.push_back(parse_chunk_optimal(src, start, src.size(), params, [](std::uint64_t) {}));
+    }
+    fan::bytes_t stream = encode_stream_seq(src, blocks, params.chunk_size, [](std::uint64_t) {}, start);
+    fan::bytes_t out(patch_header_size);
+    fan::memory::write_le32(out.data(), patch_magic);
+    out[4] = bcj ? flag_bcj : 0;
+    fan::memory::write_le64(out.data() + 5, old_data.size());
+    fan::memory::write_le64(out.data() + 13, content_hash(old_data));
+    fan::memory::write_le64(out.data() + 21, new_data.size());
+    fan::memory::write_le64(out.data() + 29, content_hash(new_data));
+    out.insert(out.end(), stream.begin(), stream.end());
+    return out;
+  }
+
+  std::uint64_t patch_old_hash(const fan::bytes_t& patch) {
+    if (patch.size() < patch_header_size || fan::memory::read_le32(patch.data()) != patch_magic) { return 0; }
+    return fan::memory::read_le64(patch.data() + 13);
+  }
+
+  std::optional<fan::bytes_t> apply_patch(const fan::bytes_t& old_data, const fan::bytes_t& patch) {
+    if (patch.size() < patch_header_size || fan::memory::read_le32(patch.data()) != patch_magic) { return std::nullopt; }
+    bool bcj = patch[4] & flag_bcj;
+    std::uint64_t old_size = fan::memory::read_le64(patch.data() + 5), old_hash = fan::memory::read_le64(patch.data() + 13);
+    std::uint64_t new_size = fan::memory::read_le64(patch.data() + 21), new_hash = fan::memory::read_le64(patch.data() + 29);
+    if (old_data.size() != old_size || content_hash(old_data) != old_hash) { return std::nullopt; }
+    try {
+      fan::bytes_t prefix = patch_transform(old_data, bcj, true);
+      fan::bytes_t all = decode_stream_seq(patch, patch_header_size, old_size + new_size, old_size + new_size, nullptr, &prefix);
+      fan::bytes_t result(all.begin() + old_size, all.end());
+      result = patch_transform(result, bcj, false);
+      if (result.size() != new_size || content_hash(result) != new_hash) { return std::nullopt; }
+      return result;
+    }
+    catch (...) {
+      return std::nullopt;
+    }
   }
 
   std::vector<fan::io::file_buffer_t> decompress(const fan::bytes_t& comp, fan::progress_t* prog) {
