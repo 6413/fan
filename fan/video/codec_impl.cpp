@@ -590,7 +590,7 @@ namespace fan {
       encoder->codec_ctx->time_base = {1, config.frame_rate};
       encoder->codec_ctx->framerate = {config.frame_rate, 1};
       encoder->codec_ctx->gop_size = gop_size_for(config);
-      encoder->codec_ctx->max_b_frames = config.frame_rate >= 60 ? 0 : 1;
+      encoder->codec_ctx->max_b_frames = 0; // live: a B-frame holds a frame back and, in AV1, sends a tiny repeat packet every other frame
       encoder->codec_ctx->bit_rate = config.bitrate;
       encoder->codec_ctx->pix_fmt = choose_encoder_pixel_format(name);
 
@@ -982,7 +982,7 @@ namespace fan {
         encoder->codec_ctx->framerate = {encoder->config.frame_rate, 1};
         encoder->codec_ctx->gop_size = gop_size_for(encoder->config);
 
-        encoder->codec_ctx->max_b_frames = encoder->config.frame_rate >= 60 ? 0 : 1;
+        encoder->codec_ctx->max_b_frames = 0;
       }
 
       return true;
