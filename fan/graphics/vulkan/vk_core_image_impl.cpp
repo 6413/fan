@@ -915,14 +915,16 @@ void fan::vulkan::context_t::image_reload(fan::graphics::image_nr_t nr, const fa
   end_async_transfer_commands(cmd, image.upload_fence);
   image.upload_pending = true;
 }
-void fan::vulkan::context_t::image_reload_from_buffer(fan::graphics::image_nr_t nr, VkBuffer buffer, VkDeviceSize offset, const fan::vec2ui& size, const fan::vulkan::context_t::image_load_properties_t& p) {
+void fan::vulkan::context_t::image_reload_from_buffer(fan::graphics::image_nr_t nr, VkBuffer buffer, VkDeviceSize offset, const fan::vec2ui& size, const fan::vulkan::context_t::image_load_properties_t& p, bool wait, VkFence done) {
   fan::vulkan::context_t::image_t& image = image_get(nr);
   // a copy from the staging path may still be writing the image
   wait_for_image_upload(*this, image);
   bool contents_undefined = image_prepare_reload(nr, size, p);
 
-  // waited for: the caller writes the buffer again as soon as this returns. A copy of a few MB inside the GPU
-  VkCommandBuffer cmd = begin_single_time_commands();
+  // Waited for unless asked not to: the caller writes the buffer again as soon as this returns. The wait is behind
+  // whatever the queue holds, a frame waiting for the screen's refresh among it: up to a whole refresh for a copy of
+  // a few MB. A caller that doesn't wait waits on the fence only before it writes the buffer again
+  VkCommandBuffer cmd = wait ? begin_single_time_commands() : begin_async_transfer_commands();
   transition_image_layout_cmd(
     cmd,
     image.image_index,
@@ -932,7 +934,12 @@ void fan::vulkan::context_t::image_reload_from_buffer(fan::graphics::image_nr_t 
   );
   copy_buffer_to_image_cmd(cmd, buffer, image.image_index, p.format, size, offset);
   transition_image_layout_cmd(cmd, image.image_index, p.format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-  end_single_time_commands(cmd);
+  if (!wait) {
+    end_async_transfer_commands(cmd, done);
+  }
+  else {
+    end_single_time_commands(cmd);
+  }
 }
 void fan::vulkan::context_t::image_reload(fan::graphics::image_nr_t nr, const fan::image::info_t& image_info) {
   image_reload(nr, image_info, fan::vulkan::context_t::image_load_properties_t());

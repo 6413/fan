@@ -1746,6 +1746,19 @@ namespace {
       cu_external_memory_t cuda_memory = nullptr;
       cu_deviceptr_t pointer = 0;
       std::uint64_t frame_id = 0;
+      // signaled when the copy of this slot into the picture finished; pending until waited for. The copy isn't
+      // waited for when it is made (that took up to a screen refresh, and the decoder waited on the lock meanwhile),
+      // only before the decoder writes the slot again, six frames later
+      VkFence copied = VK_NULL_HANDLE;
+      bool copy_pending = false;
+      void wait_copy() {
+        if (copy_pending) {
+          auto& vk = fan::graphics::get_vk_context();
+          vkWaitForFences(vk.device, 1, &copied, VK_TRUE, UINT64_MAX);
+          vkResetFences(vk.device, 1, &copied);
+          copy_pending = false;
+        }
+      }
     };
 
     cuda_api_t cuda;
@@ -1764,6 +1777,10 @@ namespace {
     void release_slots(bool context_alive) {
       auto& vk = fan::graphics::get_vk_context();
       for (auto& slot : slots) {
+        slot.wait_copy();
+        if (slot.copied != VK_NULL_HANDLE) {
+          vkDestroyFence(vk.device, slot.copied, nullptr);
+        }
         if (context_alive && cuda_context && slot.cuda_memory) {
           cuda.ctx_push_current(cuda_context);
           if (slot.pointer) {
@@ -1880,6 +1897,8 @@ namespace {
       next = (next + 1) % slot_count;
       auto& slot = slots[index];
       std::uint64_t y_bytes = (std::uint64_t)frame_size.x * frame_size.y;
+      // the picture may still be copying from it
+      slot.wait_copy();
 
       cuda.ctx_push_current(context);
       auto copy = [&](const std::uint8_t* source, int pitch, cu_deviceptr_t destination, std::size_t rows) {
@@ -1978,10 +1997,24 @@ bool fan::graphics::screen_decode_t::show_gpu_frame(const decode_data_t& frame, 
   }
   VkBuffer buffer = slot.vk.buffer;
   VkDeviceSize y_bytes = (VkDeviceSize)frame.image_size.x * frame.image_size.y;
+  auto& vk = fan::graphics::get_vk_context();
+  // shown again before its last copy finished: that one is waited for, the fence is used once at a time
+  slot.wait_copy();
+  if (slot.copied == VK_NULL_HANDLE) {
+    VkFenceCreateInfo fence_info {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    if (vkCreateFence(vk.device, &fence_info, nullptr, &slot.copied) != VK_SUCCESS) {
+      slot.copied = VK_NULL_HANDLE;
+    }
+  }
   universal_image_renderer.reload_planes(fan::graphics::image_format_e::nv12, fan::vec2(frame.image_size),
     [&](fan::graphics::image_t image, std::uint32_t plane, const fan::vec2ui& plane_size, const fan::graphics::image_load_properties_t& lp) {
-      fan::graphics::get_vk_context().image_reload_from_buffer(image, buffer, plane == 0 ? 0 : y_bytes, plane_size,
-        fan::graphics::format_converter::image_global_to_vulkan(lp));
+      // the fence on the last plane: it is signaled once that and everything before it on the queue finished
+      VkFence done = plane == 1 ? slot.copied : VK_NULL_HANDLE;
+      vk.image_reload_from_buffer(image, buffer, plane == 0 ? 0 : y_bytes, plane_size,
+        fan::graphics::format_converter::image_global_to_vulkan(lp), slot.copied == VK_NULL_HANDLE, done);
+      if (done != VK_NULL_HANDLE) {
+        slot.copy_pending = true;
+      }
     });
   return true;
 }

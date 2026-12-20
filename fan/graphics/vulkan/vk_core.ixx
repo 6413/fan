@@ -313,7 +313,9 @@ export namespace fan {
       void image_reload(fan::graphics::image_nr_t nr, const fan::image::info_t& image_info, const fan::vulkan::context_t::image_load_properties_t& p);
       // the image filled from a buffer already on the GPU (no staging, no copy on the CPU), size.x * size.y texels
       // tightly packed at offset. Waits until the copy is done: the buffer can be written again when it returns
-      void image_reload_from_buffer(fan::graphics::image_nr_t nr, VkBuffer buffer, VkDeviceSize offset, const fan::vec2ui& size, const fan::vulkan::context_t::image_load_properties_t& p);
+      // wait false: the copy isn't waited for, done (if given) is signaled once it and everything submitted before
+      // it finished. The caller must not write the buffer before that
+      void image_reload_from_buffer(fan::graphics::image_nr_t nr, VkBuffer buffer, VkDeviceSize offset, const fan::vec2ui& size, const fan::vulkan::context_t::image_load_properties_t& p, bool wait = true, VkFence done = VK_NULL_HANDLE);
       // makes the image's VkImage, view and sampler for this size and these settings, keeping them when nothing
       // changed. True when the image's contents are undefined (made new) and its layout starts from undefined
       bool image_prepare_reload(fan::graphics::image_nr_t nr, const fan::vec2ui& size, const fan::vulkan::context_t::image_load_properties_t& p);
