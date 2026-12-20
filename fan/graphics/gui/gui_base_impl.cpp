@@ -2235,6 +2235,216 @@ namespace fan::graphics::gui {
     get_io().Fonts->AddFontFromFileTTF(resolved_emoji_path.string().c_str(), font_size, &cfg, emoji_ranges);
   }
 
+  // The built font atlas saved to disk, loaded on the next start instead of building it again: imgui 1.91 draws every
+  // glyph of every size up front, about a second at the start (the first frame waited for it). Keyed by the font
+  // files (path, size, time) and every setting that changes what is drawn; anything different builds it again.
+  // The texture is mostly empty: runs of zero bytes are stored as a count
+  namespace font_atlas_cache {
+    inline constexpr const char* path = ".font_cache/atlas.bin";
+    inline constexpr std::uint32_t magic = 0x31434146; // "FAC1"
+
+    inline void stamp(std::string& key, const std::filesystem::path& file) {
+      std::error_code ec;
+      key += file.string();
+      key += '|';
+      if (!file.empty()) {
+        key += std::to_string(std::filesystem::file_size(file, ec));
+        key += '|';
+        key += std::to_string(std::filesystem::last_write_time(file, ec).time_since_epoch().count());
+      }
+      key += ';';
+    }
+
+    template <typename T> void put(std::string& out, const T& value) {
+      out.append((const char*)&value, sizeof(T));
+    }
+    inline void put_bytes(std::string& out, const void* data, std::size_t size) {
+      put(out, (std::uint64_t)size);
+      out.append((const char*)data, size);
+    }
+    struct reader_t {
+      const std::string& in;
+      std::size_t at = 0;
+      bool ok = true;
+      template <typename T> T get() {
+        T value{};
+        if (at + sizeof(T) > in.size()) { ok = false; return value; }
+        std::memcpy(&value, in.data() + at, sizeof(T));
+        at += sizeof(T);
+        return value;
+      }
+      const char* bytes(std::size_t& size) {
+        size = (std::size_t)get<std::uint64_t>();
+        if (!ok || size > in.size() - at) { ok = false; return nullptr; }
+        const char* p = in.data() + at;
+        at += size;
+        return p;
+      }
+    };
+
+    // zero runs: [u32 zeros][u32 literal count][literal bytes] ...
+    inline void put_pixels(std::string& out, const unsigned char* data, std::size_t size) {
+      put(out, (std::uint64_t)size);
+      std::size_t i = 0;
+      while (i < size) {
+        std::size_t zeros = 0;
+        while (i + zeros < size && data[i + zeros] == 0 && zeros < 0xFFFFFFFFu) { ++zeros; }
+        i += zeros;
+        std::size_t lit = 0;
+        // a literal run ends at 16 zeros in a row (shorter zero runs cost more as their own run than inline)
+        while (i + lit < size && lit < 0xFFFFFFF0u) {
+          if (data[i + lit] == 0) {
+            std::size_t z = 0;
+            while (i + lit + z < size && data[i + lit + z] == 0 && z < 16) { ++z; }
+            if (z >= 16 || i + lit + z >= size) { break; }
+            lit += z;
+            continue;
+          }
+          ++lit;
+        }
+        put(out, (std::uint32_t)zeros);
+        put(out, (std::uint32_t)lit);
+        out.append((const char*)data + i, lit);
+        i += lit;
+      }
+    }
+    inline bool get_pixels(reader_t& r, unsigned char* data, std::size_t size) {
+      if (r.get<std::uint64_t>() != size || !r.ok) { return false; }
+      std::size_t i = 0;
+      while (i < size) {
+        std::uint32_t zeros = r.get<std::uint32_t>(), lit = r.get<std::uint32_t>();
+        if (!r.ok || zeros > size - i || lit > size - i - zeros || r.at + lit > r.in.size()) { return false; }
+        std::memset(data + i, 0, zeros);
+        i += zeros;
+        std::memcpy(data + i, r.in.data() + r.at, lit);
+        r.at += lit;
+        i += lit;
+      }
+      return true;
+    }
+
+    // after a build: the atlas and its fonts' glyphs, under the key
+    inline void save(const std::string& key) {
+      ImFontAtlas* atlas = get_io().Fonts;
+      if (!atlas->TexReady || (!atlas->TexPixelsAlpha8 && !atlas->TexPixelsRGBA32)) { return; }
+      for (const auto& rect : atlas->CustomRects) {
+        if (rect.Font) { return; } // glyphs drawn by the program itself: not kept
+      }
+      std::string out;
+      put(out, magic);
+      put_bytes(out, key.data(), key.size());
+      put(out, atlas->TexWidth);
+      put(out, atlas->TexHeight);
+      put(out, atlas->TexUvScale);
+      put(out, atlas->TexUvWhitePixel);
+      put_bytes(out, atlas->TexUvLines, sizeof(atlas->TexUvLines));
+      put(out, (std::uint8_t)atlas->TexPixelsUseColors);
+      put(out, atlas->PackIdMouseCursors);
+      put(out, atlas->PackIdLines);
+      put_bytes(out, atlas->CustomRects.Data, (std::size_t)atlas->CustomRects.Size * sizeof(ImFontAtlasCustomRect));
+      std::size_t texels = (std::size_t)atlas->TexWidth * atlas->TexHeight;
+      put(out, (std::uint8_t)(atlas->TexPixelsAlpha8 != nullptr));
+      if (atlas->TexPixelsAlpha8) { put_pixels(out, atlas->TexPixelsAlpha8, texels); }
+      put(out, (std::uint8_t)(atlas->TexPixelsRGBA32 != nullptr));
+      if (atlas->TexPixelsRGBA32) { put_pixels(out, (const unsigned char*)atlas->TexPixelsRGBA32, texels * 4); }
+      put(out, (std::uint32_t)atlas->Fonts.Size);
+      for (ImFont* font : atlas->Fonts) {
+        put(out, font->FontSize);
+        put(out, font->Ascent);
+        put(out, font->Descent);
+        put(out, font->MetricsTotalSurface);
+        put_bytes(out, font->Glyphs.Data, (std::size_t)font->Glyphs.Size * sizeof(ImFontGlyph));
+      }
+      std::error_code ec;
+      std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+      std::string temp = std::string(path) + ".tmp";
+      {
+        std::ofstream file(temp, std::ios::binary | std::ios::trunc);
+        file.write(out.data(), (std::streamsize)out.size());
+        if (!file) { file.close(); std::filesystem::remove(temp, ec); return; }
+      }
+      std::filesystem::rename(temp, path, ec);
+    }
+
+    // instead of a build, with the fonts added as for one: true when the saved atlas has the same key and fits them
+    inline bool load(const std::string& key) {
+      std::ifstream file(path, std::ios::binary);
+      if (!file) { return false; }
+      std::string in((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+      reader_t r{in};
+      if (r.get<std::uint32_t>() != magic) { return false; }
+      std::size_t key_size = 0;
+      const char* saved_key = r.bytes(key_size);
+      if (!r.ok || std::string_view(saved_key, key_size) != key) { return false; }
+      ImFontAtlas* atlas = get_io().Fonts;
+      int width = r.get<int>(), height = r.get<int>();
+      ImVec2 uv_scale = r.get<ImVec2>(), uv_white = r.get<ImVec2>();
+      std::size_t lines_size = 0;
+      const char* lines = r.bytes(lines_size);
+      bool use_colors = r.get<std::uint8_t>() != 0;
+      int pack_cursors = r.get<int>(), pack_lines = r.get<int>();
+      std::size_t rects_size = 0;
+      const char* rects = r.bytes(rects_size);
+      if (!r.ok || width <= 0 || height <= 0 || width > 32768 || height > 32768 || lines_size != sizeof(atlas->TexUvLines) ||
+        rects_size % sizeof(ImFontAtlasCustomRect) != 0) {
+        return false;
+      }
+      std::size_t texels = (std::size_t)width * height;
+      unsigned char* alpha = nullptr;
+      unsigned int* rgba = nullptr;
+      auto fail = [&] { IM_FREE(alpha); IM_FREE(rgba); return false; };
+      if (r.get<std::uint8_t>()) {
+        alpha = (unsigned char*)IM_ALLOC(texels);
+        if (!get_pixels(r, alpha, texels)) { return fail(); }
+      }
+      if (r.get<std::uint8_t>()) {
+        rgba = (unsigned int*)IM_ALLOC(texels * 4);
+        if (!get_pixels(r, (unsigned char*)rgba, texels * 4)) { return fail(); }
+      }
+      if (!r.ok || (!alpha && !rgba) || r.get<std::uint32_t>() != (std::uint32_t)atlas->Fonts.Size || !r.ok) { return fail(); }
+      struct font_data_t { float size, ascent, descent; int surface; const char* glyphs; std::size_t glyphs_size; };
+      std::vector<font_data_t> fonts_data(atlas->Fonts.Size);
+      for (auto& f : fonts_data) {
+        f.size = r.get<float>();
+        f.ascent = r.get<float>();
+        f.descent = r.get<float>();
+        f.surface = r.get<int>();
+        f.glyphs = r.bytes(f.glyphs_size);
+        if (!r.ok || f.glyphs_size == 0 || f.glyphs_size % sizeof(ImFontGlyph) != 0) { return fail(); }
+      }
+      if (r.at != in.size()) { return fail(); }
+      // what ImFontAtlas::Build() leaves, from the saved one
+      atlas->ClearTexData();
+      atlas->TexWidth = width;
+      atlas->TexHeight = height;
+      atlas->TexUvScale = uv_scale;
+      atlas->TexUvWhitePixel = uv_white;
+      std::memcpy(atlas->TexUvLines, lines, lines_size);
+      atlas->TexPixelsUseColors = use_colors;
+      atlas->TexPixelsAlpha8 = alpha;
+      atlas->TexPixelsRGBA32 = rgba;
+      atlas->PackIdMouseCursors = pack_cursors;
+      atlas->PackIdLines = pack_lines;
+      atlas->CustomRects.resize((int)(rects_size / sizeof(ImFontAtlasCustomRect)));
+      std::memcpy(atlas->CustomRects.Data, rects, rects_size);
+      for (int i = 0; i < atlas->Fonts.Size; ++i) {
+        ImFont* font = atlas->Fonts[i];
+        const auto& f = fonts_data[i];
+        font->ClearOutputData();
+        font->FontSize = f.size;
+        font->ContainerAtlas = atlas;
+        font->Ascent = f.ascent;
+        font->Descent = f.descent;
+        font->MetricsTotalSurface = f.surface;
+        font->Glyphs.resize((int)(f.glyphs_size / sizeof(ImFontGlyph)));
+        std::memcpy(font->Glyphs.Data, f.glyphs, f.glyphs_size);
+        font->BuildLookupTable();
+      }
+      atlas->TexReady = true;
+      return true;
+    }
+  }
+
   // Chinese text: a CJK font from the system merged into the regular and bold fonts while the language needs it.
   // imgui 1.91 rasterizes every glyph at every size up front, so not the whole CJK block: every size up to 36 gets
   // only the characters the language's strings use, and the size the text is drawn at also gets the common
@@ -2317,7 +2527,7 @@ namespace fan::graphics::gui {
     return text_needs_cjk(text) ? text : std::string();
   }
 
-  void load_font_family(void (*custom_font_cb)(f32_t) = [](f32_t) {}) {
+  void load_font_family(void (*custom_font_cb)(f32_t) = nullptr) {
     auto& io = get_io();
     io.Fonts->Clear();
 #if defined(IMGUI_ENABLE_FREETYPE)
@@ -2449,10 +2659,32 @@ namespace fan::graphics::gui {
           }
         }
       }
-      custom_font_cb(font_size);
+      if (custom_font_cb) {
+        custom_font_cb(font_size);
+      }
     }
 
-    build_fonts();
+    // the saved atlas when nothing that changes it changed (font_atlas_cache), else built and saved. Not with
+    // fonts added by the program's own callback: what it adds is not in the key
+    std::string cache_key;
+    if (!custom_font_cb) {
+      cache_key = "v1|" IMGUI_VERSION "|" + std::to_string(sizeof(ImFontGlyph)) + "|" + std::to_string(sizeof(ImFontAtlasCustomRect)) + "|";
+      for (int t = 0; t < font::count; ++t) {
+        font_atlas_cache::stamp(cache_key, resolved_paths[t]);
+      }
+      font_atlas_cache::stamp(cache_key, emojis_enabled ? fan::io::file::find_relative_path("fonts/twemoji/twemoji.ttf") : std::filesystem::path());
+      font_atlas_cache::stamp(cache_key, cjk.path);
+      cache_key += std::to_string(cjk.index) + "|" + std::to_string(font_weight) + "|" + std::to_string(font_subpixel && subpixel_supported()) +
+        std::to_string(font_subpixel_bgr) + std::to_string(emojis_enabled) + "|" + std::to_string(text_index) + "|" +
+        std::to_string(io.Fonts->Flags) + "|" + std::to_string(io.Fonts->FontBuilderFlags) + "|" + std::to_string(io.Fonts->TexGlyphPadding) + "|" +
+        std::to_string(std::size(font_sizes)) + "|" + glyph_text + "|" + std::to_string(io.Fonts->ConfigData.Size);
+    }
+    if (cache_key.empty() || !font_atlas_cache::load(cache_key)) {
+      build_fonts();
+      if (!cache_key.empty()) {
+        font_atlas_cache::save(cache_key);
+      }
+    }
     std::size_t default_index = default_font_size_index;
     f32_t wanted = font_sizes[default_font_size_index] * font_scale;
     for (std::size_t i = 0; i < std::size(font_sizes); ++i) {
