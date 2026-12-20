@@ -20,7 +20,13 @@ namespace fan::fcs {
     chunk_payload_t out; out.seqs.reserve((c_end - c_start) / 5);
     std::size_t dict_size = std::max<std::size_t>(1, params.chunk_size), d_start = c_start >= dict_size ? c_start - dict_size : 0;
     match_finder_t finder(d_start, c_end);
-    for (std::size_t p = d_start; p < c_start; ++p) { finder.find_and_insert(src.data(), p, c_end, 0, 0, 0, nullptr); }
+    // the data before the block into the match finder, so the block can refer back to it (a patch's old file, an
+    // earlier block). With a length limit of 0 the finder returned at once and nothing was put in: a patch was the
+    // new file compressed alone. A little search depth keeps the tree whole while inserting (depth 0 cut it off)
+    {
+      std::uint32_t depth = std::min<std::uint32_t>(params.chain_main, 32), len = std::min<std::uint32_t>(params.nice_len, 273);
+      for (std::size_t p = d_start; p < c_start; ++p) { finder.find_and_insert(src.data(), p, c_end, depth, len, len, nullptr); }
+    }
     std::size_t mf_pos = c_start; auto m_ptr = std::make_unique<lzma_model_t>(); lzma_model_t& model = *m_ptr;
     std::array<std::uint32_t, 4> g_rep{1, 1, 1, 1}; std::uint8_t g_state = 0; std::uint32_t lit_cnt = 0; std::size_t last_report = c_start;
     auto report_prog = [&](std::size_t pos) {
