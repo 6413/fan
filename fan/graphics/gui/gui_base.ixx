@@ -1382,20 +1382,24 @@ export namespace fan::graphics::gui {
   inline void badge(std::string_view text, std::uint32_t fill, std::uint32_t ink, f32_t min_width = 0.f) {
     std::string label(text);
     fan::vec2 size = gui::calc_text_size(label);
-    fan::vec2 at = gui::get_cursor_screen_pos() + fan::vec2(0, -1.f);
-    fan::vec2 box = size + fan::vec2(14.f, 2.f);
+    fan::vec2 pad(std::max(14.f, gui::get_font_size() * 0.7f), std::max(2.f, gui::get_font_size() * 0.12f));
+    // the pill reaches half its extra height above and below the text's line, the text in its middle
+    fan::vec2 at = gui::get_cursor_screen_pos() - fan::vec2(0, pad.y * 0.5f);
+    fan::vec2 box = size + pad;
     box.x = std::max(box.x, min_width);
     gui::get_window_draw_list()->AddRectFilled(at, at + box, fill, box.y * 0.5f);
-    gui::get_window_draw_list()->AddText(at + fan::vec2((box.x - size.x) * 0.5f, 1.f), ink, label.c_str());
-    gui::dummy(box - fan::vec2(0, 2.f));
+    gui::get_window_draw_list()->AddText(at + fan::vec2((box.x - size.x) * 0.5f, pad.y * 0.5f), ink, label.c_str());
+    gui::dummy(fan::vec2(box.x, size.y));
   }
 
   // a badge whose fill is a level meter: level (0..1) of its width is filled with the meter colour
   inline void level_badge(std::string_view text, f32_t level, std::uint32_t fill, std::uint32_t meter, std::uint32_t ink, f32_t min_width = 0.f) {
     std::string label(text);
     fan::vec2 size = gui::calc_text_size(label);
-    fan::vec2 at = gui::get_cursor_screen_pos() + fan::vec2(0, -1.f);
-    fan::vec2 box = size + fan::vec2(14.f, 2.f);
+    fan::vec2 pad(std::max(14.f, gui::get_font_size() * 0.7f), std::max(2.f, gui::get_font_size() * 0.12f));
+    // the pill reaches half its extra height above and below the text's line, the text in its middle
+    fan::vec2 at = gui::get_cursor_screen_pos() - fan::vec2(0, pad.y * 0.5f);
+    fan::vec2 box = size + pad;
     box.x = std::max(box.x, min_width);
     auto* list = gui::get_window_draw_list();
     list->AddRectFilled(at, at + box, fill, box.y * 0.5f);
@@ -1404,8 +1408,8 @@ export namespace fan::graphics::gui {
       list->AddRectFilled(at, at + box, meter, box.y * 0.5f);
       list->PopClipRect();
     }
-    list->AddText(at + fan::vec2((box.x - size.x) * 0.5f, 1.f), ink, label.c_str());
-    gui::dummy(box - fan::vec2(0, 2.f));
+    list->AddText(at + fan::vec2((box.x - size.x) * 0.5f, pad.y * 0.5f), ink, label.c_str());
+    gui::dummy(fan::vec2(box.x, size.y));
   }
 
   // The colours of the hand-drawn widgets below (sections, rows, switches, icon buttons), in the gui's colour space
@@ -1551,8 +1555,10 @@ export namespace fan::graphics::gui {
     accent_hover = accent_hover ? accent_hover : widget_palette.accent_hover;
     f32_t height = gui::get_frame_height();
     // a popup is 0 wide on the frame it opens: a 0 wide button is an ImGui assert, the crash on opening Phone upload.
-    // At least the label and the switch, the popup then grows to fit it
-    f32_t width = std::max(gui::get_content_region_avail().x, gui::calc_text_size(label).x + height * 2.f + 24.f);
+    // There at least the label and the switch, the popup then grows to fit it. Anywhere else the row's own width: a
+    // long label is shortened, the switch stays inside the panel instead of being cut off at its edge
+    f32_t avail = gui::get_content_region_avail().x;
+    f32_t width = avail > height * 3.f ? avail : std::max(avail, gui::calc_text_size(label).x + height * 2.f + 24.f);
     fan::vec2 at = gui::get_cursor_screen_pos();
     gui::push_id(label);
     bool clicked = gui::invisible_button("##switch", fan::vec2(width, height));

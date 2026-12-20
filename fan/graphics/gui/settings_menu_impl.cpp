@@ -97,6 +97,10 @@ namespace fan::graphics::gui {
       const auto& f = j["fonts"];
       f.get_if("scale", interface_.font_scale);
       f.get_if("weight", interface_.font_weight);
+      // a weight saved before the text was blended gamma-correctly made up for thin text: it would now be too bold
+      if (!f.contains("gamma_text")) {
+        interface_.font_weight = 1.f;
+      }
       f.get_if("subpixel", interface_.font_subpixel);
       f.get_if("subpixel_bgr", interface_.font_subpixel_bgr);
       static const char* names[] = {"regular", "bold", "mono"};
@@ -190,6 +194,7 @@ namespace fan::graphics::gui {
 
     j["fonts"]["scale"] = interface_.font_scale;
     j["fonts"]["weight"] = interface_.font_weight;
+    j["fonts"]["gamma_text"] = true;
     j["fonts"]["subpixel"] = interface_.font_subpixel;
     j["fonts"]["subpixel_bgr"] = interface_.font_subpixel_bgr;
     j["fonts"]["regular"] = interface_.font_paths[0];
