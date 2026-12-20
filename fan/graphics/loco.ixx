@@ -243,6 +243,7 @@ export namespace fan::graphics {
     std::uint64_t used = 0;     // by this program, in bytes
     std::uint64_t budget = 0;   // what it can use before spilling to system memory
     std::uint64_t total = 0;    // the card's memory
+    std::uint64_t card_used = 0; // by every program together, 0 when the driver can't tell (NVIDIA only)
   };
   bool get_vram_usage(vram_usage_t& out);
 }

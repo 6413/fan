@@ -744,6 +744,11 @@ namespace fan {
       // 4:2:0 (NV12) is made of 2x2 blocks: an odd size, which a shared window easily has (1919x1037), can't be a GPU
       // input texture at all, every frame init failed and the frames went through the CPU. The picture is scaled to one pixel less instead
       codec_config_t config = config_in;
+      // made smaller while the graphics card's memory is full (set_output_scale)
+      if (float scale = output_scale_.load(std::memory_order_relaxed); scale < 0.999f) {
+        config.width = (decltype(config.width))(config.width * scale);
+        config.height = (decltype(config.height))(config.height * scale);
+      }
       config.width = std::max<decltype(config.width)>(2, config.width & ~(decltype(config.width))1);
       config.height = std::max<decltype(config.height)>(2, config.height & ~(decltype(config.height))1);
 

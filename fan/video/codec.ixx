@@ -409,6 +409,23 @@ export namespace fan {
       }
       // the bitrate the encoder runs at now, and a change of it for a while (the network can't take more), from the
       // encoding thread. The configured one (config_) stays: the next update_config goes back to it
+      // the part of the chosen size the encoder makes, 1 for all of it. Lower while the graphics card's memory is
+      // full: a smaller picture takes less of it and less work. A change opens the encoder again (a keyframe)
+      bool set_output_scale(float scale) {
+        scale = std::clamp(scale, 0.25f, 1.f);
+        if (std::abs(scale - output_scale_.load(std::memory_order_relaxed)) < 0.01f) {
+          return false;
+        }
+        output_scale_.store(scale, std::memory_order_relaxed);
+        if (initialized_ && !needs_codec_reinit_.load()) {
+          pending_config_ = config_;
+          needs_codec_reinit_.store(true);
+        }
+        return true;
+      }
+      float output_scale() const { return output_scale_.load(std::memory_order_relaxed); }
+      std::atomic<float> output_scale_{1.f};
+
       int active_bitrate() const {
         encoder_state_t* encoder = active_encoder_.load();
         return encoder ? encoder->config.bitrate : 0;

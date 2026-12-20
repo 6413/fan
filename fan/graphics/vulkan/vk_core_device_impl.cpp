@@ -25,6 +25,9 @@ module;
 #include <vulkan/vulkan.h>
 #define VMA_ASSERT_LEAK(expr) ((void)0)
 #include <vk_mem_alloc.h>
+#if !defined(_WIN32)
+#include <dlfcn.h>
+#endif
 #if defined(fan_platform_windows)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -1234,6 +1237,65 @@ void fan::vulkan::context_t::end_async_transfer_commands(VkCommandBuffer command
 
 // Device memory with a handle another API can open (an NT handle on Windows, a file descriptor on Linux), bound
 // to a buffer that copies into images. Its own dedicated allocation, which is what CUDA's import expects
+// NVML: NVIDIA's driver library, it knows the whole card's use (Vulkan only this program's). Loaded at the first ask,
+// never unloaded. The card is found by the Vulkan device's UUID (NVML writes it as "GPU-xxxxxxxx-xxxx-...")
+bool fan::vulkan::context_t::card_memory_used(std::uint64_t& used) const {
+  struct nvml_memory_t { unsigned long long total, free, used; };
+  using init_t = int (*)();
+  using count_t = int (*)(unsigned int*);
+  using handle_t = int (*)(unsigned int, void**);
+  using memory_t = int (*)(void*, nvml_memory_t*);
+  using uuid_t = int (*)(void*, char*, unsigned int);
+  static bool tried = false;
+  static void* device = nullptr;
+  static memory_t get_memory = nullptr;
+  if (!tried) {
+    tried = true;
+  #if defined(_WIN32)
+    HMODULE library = LoadLibraryA("nvml.dll");
+    auto symbol = [&](const char* name) { return library ? (void*)GetProcAddress(library, name) : nullptr; };
+  #else
+    void* library = dlopen("libnvidia-ml.so.1", RTLD_NOW | RTLD_LOCAL);
+    auto symbol = [&](const char* name) { return library ? dlsym(library, name) : nullptr; };
+  #endif
+    auto init = (init_t)symbol("nvmlInit_v2");
+    auto count = (count_t)symbol("nvmlDeviceGetCount_v2");
+    auto handle = (handle_t)symbol("nvmlDeviceGetHandleByIndex_v2");
+    auto uuid = (uuid_t)symbol("nvmlDeviceGetUUID");
+    get_memory = (memory_t)symbol("nvmlDeviceGetMemoryInfo");
+    unsigned int devices = 0;
+    if (init && count && handle && uuid && get_memory && init() == 0 && count(&devices) == 0) {
+      for (unsigned int i = 0; i < devices && !device; ++i) {
+        void* candidate = nullptr;
+        char text[96] = {};
+        if (handle(i, &candidate) != 0 || uuid(candidate, text, sizeof(text)) != 0) {
+          continue;
+        }
+        // the hex digits after "GPU-", dashes skipped, against the 16 bytes of Vulkan's UUID
+        std::array<std::uint8_t, VK_UUID_SIZE> bytes {};
+        int nibbles = 0;
+        for (const char* c = text + (std::strncmp(text, "GPU-", 4) == 0 ? 4 : 0); *c && nibbles < VK_UUID_SIZE * 2; ++c) {
+          int v = (*c >= '0' && *c <= '9') ? *c - '0' : (*c >= 'a' && *c <= 'f') ? *c - 'a' + 10 : (*c >= 'A' && *c <= 'F') ? *c - 'A' + 10 : -1;
+          if (v < 0) {
+            continue;
+          }
+          bytes[nibbles / 2] = (std::uint8_t)(bytes[nibbles / 2] << 4 | v);
+          ++nibbles;
+        }
+        if ((nibbles == VK_UUID_SIZE * 2 && bytes == device_uuid) || devices == 1) {
+          device = candidate;
+        }
+      }
+    }
+  }
+  nvml_memory_t memory{};
+  if (!device || get_memory(device, &memory) != 0) {
+    return false;
+  }
+  used = memory.used;
+  return true;
+}
+
 bool fan::vulkan::context_t::external_buffer_create(VkDeviceSize size, external_buffer_t& out) {
   out = {};
   if (!external_memory_supported) {

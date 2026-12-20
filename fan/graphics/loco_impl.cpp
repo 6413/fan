@@ -3190,6 +3190,7 @@ bool fan::graphics::get_vram_usage(vram_usage_t& out) {
   out.used = usage.used;
   out.budget = usage.budget;
   out.total = usage.total;
+  out.card_used = usage.card_used;
   return true;
 #endif
 }

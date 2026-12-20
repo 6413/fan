@@ -327,7 +327,10 @@ export namespace fan {
         std::uint64_t used = 0;     // by this program, in bytes (the driver's figure)
         std::uint64_t budget = 0;   // what it can use before it spills to system memory
         std::uint64_t total = 0;    // the card's memory
+        std::uint64_t card_used = 0; // by every program together (NVIDIA's NVML), 0 when unknown
       };
+      // the whole card's used memory from NVIDIA's driver library (NVML, loaded when first asked). False elsewhere
+      bool card_memory_used(std::uint64_t& used) const;
       // false without the extension
       bool get_vram_usage(vram_usage_t& out) const {
         if (!memory_budget_supported || physical_device == VK_NULL_HANDLE) {
@@ -345,6 +348,7 @@ export namespace fan {
             out.total += properties.memoryProperties.memoryHeaps[i].size;
           }
         }
+        card_memory_used(out.card_used);
         return true;
       }
       // the GPU's id, to tell whether CUDA's device is the same one
