@@ -656,7 +656,10 @@ export namespace fan {
       std::atomic<std::uint8_t> encode_write_flags = 0;
       bool user_set_resolution = false;
       std::uint32_t user_width = 0, user_height = 0;
-      bool mdscr_initialized_ = false;
+      // set and cleared on the encoding thread; the gui reads it to say a share started only once the screen is open
+      // (on Wayland the share dialog may still be open)
+      std::atomic<bool> mdscr_initialized_ = false;
+      bool capture_ready() const { return mdscr_initialized_.load(std::memory_order_relaxed); }
       std::atomic<bool> capture_open_failed{false};
 
       // read and clear by the cli after a failed screen_read: the portal was cancelled or the capture could not open
