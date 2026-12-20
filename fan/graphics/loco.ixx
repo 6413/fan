@@ -238,6 +238,16 @@ struct global_loco_t {
 export global_loco_t& gloco();
 
 export namespace fan::graphics {
+  // the GPU memory this program uses and may use (Vulkan's memory budget). False when the driver can't tell
+  struct vram_usage_t {
+    std::uint64_t used = 0;     // by this program, in bytes
+    std::uint64_t budget = 0;   // what it can use before spilling to system memory
+    std::uint64_t total = 0;    // the card's memory
+  };
+  bool get_vram_usage(vram_usage_t& out);
+}
+
+export namespace fan::graphics {
 
   struct fps_camera_params_t {
     f32_t speed = 5.f;

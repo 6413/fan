@@ -321,6 +321,32 @@ export namespace fan {
       // ---- device memory another API on the same GPU can use (CUDA writes decoded video into it: zero copy) ------
       // available when the driver has VK_KHR_external_memory_win32 (Windows) or _fd (Linux)
       bool external_memory_supported = false;
+      // VK_EXT_memory_budget: how much of the GPU's memory this program uses, and how much it may (get_vram_usage)
+      bool memory_budget_supported = false;
+      struct vram_usage_t {
+        std::uint64_t used = 0;     // by this program, in bytes (the driver's figure)
+        std::uint64_t budget = 0;   // what it can use before it spills to system memory
+        std::uint64_t total = 0;    // the card's memory
+      };
+      // false without the extension
+      bool get_vram_usage(vram_usage_t& out) const {
+        if (!memory_budget_supported || physical_device == VK_NULL_HANDLE) {
+          return false;
+        }
+        VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+        VkPhysicalDeviceMemoryProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2};
+        properties.pNext = &budget;
+        vkGetPhysicalDeviceMemoryProperties2(physical_device, &properties);
+        out = {};
+        for (std::uint32_t i = 0; i < properties.memoryProperties.memoryHeapCount; ++i) {
+          if (properties.memoryProperties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
+            out.used += budget.heapUsage[i];
+            out.budget += budget.heapBudget[i];
+            out.total += properties.memoryProperties.memoryHeaps[i].size;
+          }
+        }
+        return true;
+      }
       // the GPU's id, to tell whether CUDA's device is the same one
       std::array<std::uint8_t, VK_UUID_SIZE> device_uuid {};
       struct external_buffer_t {

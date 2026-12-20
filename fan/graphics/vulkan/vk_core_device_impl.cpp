@@ -849,7 +849,10 @@ void fan::vulkan::context_t::create_logical_device() {
       if (std::strcmp(extension.extensionName, external_memory_extension) == 0) {
         enabled_extensions.push_back(external_memory_extension);
         external_memory_supported = true;
-        break;
+      }
+      if (std::strcmp(extension.extensionName, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME) == 0) {
+        enabled_extensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+        memory_budget_supported = true;
       }
     }
   }
