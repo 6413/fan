@@ -278,19 +278,32 @@ export namespace fan {
           return;
         }
         learned_at = now_ns;
-        std::uint64_t shortest = *std::min_element(gaps.begin(), gaps.end());
-        std::uint64_t sum = 0, n = 0;
-        for (std::uint64_t g : gaps) {
-          if (g < shortest * 3 / 2) {
-            sum += g;
-            ++n;
-          }
+        // The single refreshes are the gaps near the shortest quarter, their middle one is the refresh. It was the
+        // average of those under 1.5 times the very shortest: a frame the desktop gave late and the next on time made
+        // a gap of 4-5 ms on a 144 Hz screen, the average of the short ones came out as 165-200 Hz
+        auto sorted = gaps;
+        std::sort(sorted.begin(), sorted.end());
+        std::uint64_t quarter = sorted[sorted.size() / 4];
+        std::size_t n = 0;
+        while (n < sorted.size() && sorted[n] < quarter * 3 / 2) {
+          ++n;
         }
         // too few single refreshes (a mostly still picture): what is known stays
         if (n < gaps.size() / 4) {
           return;
         }
-        double hz = 1e9 / ((double)sum / n);
+        // once more around that middle, half to one and a half times it: the first cut at the shortest quarter left
+        // out the slow half of the single refreshes' jitter, the middle came out a few percent short
+        std::uint64_t middle = sorted[n / 2];
+        std::size_t from = 0, to = 0;
+        while (from < sorted.size() && sorted[from] < middle / 2) {
+          ++from;
+        }
+        to = from;
+        while (to < sorted.size() && sorted[to] < middle * 3 / 2) {
+          ++to;
+        }
+        double hz = 1e9 / (double)sorted[(from + to) / 2];
         for (double usual : {60.0, 75.0, 90.0, 100.0, 120.0, 144.0, 165.0, 170.0, 180.0, 200.0, 240.0, 280.0, 360.0}) {
           if (std::abs(hz - usual) < usual * 0.04) {
             hz = usual;
@@ -699,6 +712,13 @@ export namespace fan {
             if (passed) {
               // the frame passed over is replaced by this one: it is never sent
               picker_thrown.fetch_add(1, std::memory_order_relaxed);
+            }
+            // The schedule ahead of the frames by more than a step starts again from this one. A step that doesn't fit
+            // the frames (a refresh misjudged: 200 Hz on a 144 Hz screen, a step of 15 ms while frames came 13.9 ms
+            // apart) put the schedule ahead a little each frame, until every frame looked late and all were taken:
+            // 144 fps went out with 60 chosen
+            if (due_ns_ && due_ns_ > at + step) {
+              due_ns_ = at;
             }
             // too soon after the last one taken: the next refresh is closer to the rate
             if (due_ns_ && at + tolerance < due_ns_ && due_ns_ - at < step && std::chrono::steady_clock::now() < deadline) {
