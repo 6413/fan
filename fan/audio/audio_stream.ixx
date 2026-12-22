@@ -535,6 +535,8 @@ export namespace fan::audio {
     // the rough copy of the packet before in each one (on for voice). Off when the program sends copies of its own:
     // then all of the bitrate goes to the voice
     void set_fec(bool enabled);
+    // bits a second, can change while it runs
+    void set_bitrate(std::int32_t bitrate);
 
     void* state = nullptr;
   };

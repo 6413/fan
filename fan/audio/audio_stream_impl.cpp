@@ -1013,6 +1013,12 @@ namespace fan::audio {
     }
   }
 
+  void opus_encoder_t::set_bitrate(std::int32_t bitrate) {
+    if (state) {
+      opus_encoder_ctl((OpusEncoder*)state, OPUS_SET_BITRATE(bitrate));
+    }
+  }
+
   void opus_encoder_t::set_fec(bool enabled) {
     if (state) {
       opus_encoder_ctl((OpusEncoder*)state, OPUS_SET_INBAND_FEC(enabled ? 1 : 0));
