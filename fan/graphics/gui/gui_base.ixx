@@ -2135,7 +2135,7 @@ export namespace fan::graphics::gui {
     list->AddCircle(c, r, ink, 20, thick);
     list->AddLine(c + fan::vec2(r * 0.75f), c + fan::vec2(r * 1.75f), ink, thick);
     if (text->empty() && !active) {
-      list->AddText(at + padding, dim, hint);
+      list->AddText(at + padding, dim, gui::fit_title(hint, size.x - padding.x - font * 0.5f).c_str());
     }
     return active;
   }
