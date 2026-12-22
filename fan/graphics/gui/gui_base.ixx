@@ -1722,6 +1722,486 @@ export namespace fan::graphics::gui {
     return clicked && enabled;
   }
 
+  // ---- colours by name -----------------------------------------------------------------------------------------
+  // The gui draws in linear light: a white of alpha 0x0c shows as a clear grey, not as 5% of white. These are the
+  // steps that look right over dark, so a widget names what a colour is for instead of guessing a number
+  namespace tone {
+    inline constexpr std::uint32_t field = 0x04ffffffu;        // inside an input
+    inline constexpr std::uint32_t hover = 0x0cffffffu;        // a row or a tab under the mouse
+    inline constexpr std::uint32_t line = 0x12ffffffu;         // a line between two parts
+    inline constexpr std::uint32_t button_hover = 0x14ffffffu; // an icon button under the mouse
+    inline constexpr std::uint32_t border = 0x1cffffffu;       // the edge of a field
+    inline constexpr std::uint32_t button_held = 0x24ffffffu;
+    inline constexpr std::uint32_t white = 0xffffffffu;
+  }
+  // a colour for the draw list
+  inline std::uint32_t pack_color(const fan::color& c) {
+    auto part = [](f32_t v) { return (std::uint32_t)(std::clamp(v, 0.f, 1.f) * 255.f + 0.5f); };
+    return part(c.r) | (part(c.g) << 8) | (part(c.b) << 16) | (part(c.a) << 24);
+  }
+  // a colour as it looks on screen, the 0xrrggbb a colour picker shows, taken into the gui's linear light
+  inline fan::color screen_color(std::uint32_t rrggbb, f32_t alpha = 1.f) {
+    auto part = [](std::uint32_t v) { return std::pow((v & 0xff) / 255.f, 2.2f); };
+    return fan::color(part(rrggbb >> 16), part(rrggbb >> 8), part(rrggbb), alpha);
+  }
+
+  // ---- text sizes ----------------------------------------------------------------------------------------------
+  // text times as big as it is now, until the scope ends
+  struct text_scale_t : font_scope_t {
+    text_scale_t(f32_t times, font::type_t type = font::regular) :
+      font_scope_t(gui::get_font_size() * times / std::max(gui::get_font_scale(), 0.5f), type) {}
+  };
+  // a line of big bold text, over a dialog or a section
+  inline void title(std::string_view text, f32_t times = 1.2f) {
+    text_scale_t big(times, font::bold);
+    gui::text(std::string(text));
+  }
+
+  // ---- pictures with round corners -------------------------------------------------------------------------------
+  inline void draw_image_rounded(gui::draw_list_t* list, fan::graphics::image_t image, fan::vec2 min, fan::vec2 max, f32_t rounding) {
+    list->AddImageRounded((gui::texture_id_t)fan::graphics::image_get_handle(image), min, max,
+      fan::vec2(0, 0), fan::vec2(1, 1), 0xffffffffu, rounding);
+  }
+  // on the current line, like image(). A round picture: rounding half its size
+  inline void image_rounded(fan::graphics::image_t image, fan::vec2 size, f32_t rounding = 8.f) {
+    fan::vec2 at = gui::get_cursor_screen_pos();
+    draw_image_rounded(gui::get_window_draw_list(), image, at, at + size, rounding);
+    gui::dummy(size);
+  }
+
+  // ---- icons, drawn with lines and shapes so they stay sharp at any size ------------------------------------
+  // (colours are linear, the window shows them through sRGB: small numbers look lighter on screen)
+  enum class icon_e { gear, fullscreen, exit_fullscreen, plus, server, leave, join, refresh, send_file, eye, monitor, stop, chat, copy, download, users, close, reply, pin, edit, trash, speaker, speaker_muted, mic, mic_muted, chip, palette, lock, camera, phone, headset };
+
+  // an icon in a box of `size` around `c`. grow makes every line and dot thicker, for a dark outline drawn under it
+  inline void draw_icon(gui::draw_list_t* list, icon_e icon, fan::vec2 c, f32_t size, std::uint32_t color, f32_t grow = 0.f) {
+    f32_t h = size * 0.5f;
+    // whole pixels: a line of 2 has its middle between two pixels, one of 3 on the middle of one. Else upright lines
+    // spread over one pixel more, half lit, and look blurry
+    f32_t base = size * 0.09f < 1.75f ? 1.5f : std::round(size * 0.09f);
+    f32_t t = base + grow * 2.f;
+    f32_t middle = (int)base % 2 ? 0.5f : 0.f;
+    c = fan::vec2(std::floor(c.x) + middle, std::floor(c.y) + middle);
+    auto P = [&](f32_t x, f32_t y) { return c + fan::vec2(std::round(x * h), std::round(y * h)); };
+    // round ends, as one shape: lines that meet join without a notch
+    auto line = [&](fan::vec2 a, fan::vec2 b, f32_t thickness = -1.f) {
+      f32_t r = (thickness < 0 ? t : thickness + grow * 2.f) * 0.5f;
+      f32_t angle = std::atan2(b.y - a.y, b.x - a.x);
+      constexpr f32_t half_pi = 1.57079633f;
+      list->PathArcTo(b, r, angle - half_pi, angle + half_pi, 8);
+      list->PathArcTo(a, r, angle + half_pi, angle + half_pi * 3.f, 8);
+      list->PathFillConvex(color);
+    };
+    auto dot = [&](fan::vec2 at, f32_t radius) { list->AddCircleFilled(at, radius + grow, color, 0); };
+    // an open path with round ends
+    auto stroke = [&](f32_t thickness) {
+      auto first = list->_Path.front();
+      auto last = list->_Path.back();
+      list->PathStroke(color, 0, thickness);
+      list->AddCircleFilled(first, thickness * 0.5f, color, 0);
+      list->AddCircleFilled(last, thickness * 0.5f, color, 0);
+    };
+    // a rounded box on the same pixels as the lines (AddRect sits half a pixel off)
+    auto box = [&](fan::vec2 a, fan::vec2 b, f32_t rounding, f32_t thickness) {
+      list->PathRect(a, b, rounding);
+      list->PathStroke(color, 1, thickness);
+    };
+    auto arrow_head = [&](fan::vec2 tip, fan::vec2 dir) {
+      fan::vec2 side(-dir.y, dir.x);
+      line(tip, tip - dir * (h * 0.42f) + side * (h * 0.38f));
+      line(tip, tip - dir * (h * 0.42f) - side * (h * 0.38f));
+    };
+    switch (icon) {
+      case icon_e::gear: {
+        list->AddCircle(c, h * 0.5f, color, 0, h * 0.28f + grow * 2.f);
+        for (int i = 0; i < 8; ++i) {
+          f32_t a = i * 3.14159265f / 4.f;
+          fan::vec2 d(std::cos(a), std::sin(a));
+          line(c + d * (h * 0.55f), c + d * (h * 0.82f), h * 0.27f);
+        }
+        break;
+      }
+      case icon_e::fullscreen:
+      case icon_e::exit_fullscreen: {
+        bool out = icon == icon_e::fullscreen;
+        for (int sx = -1; sx <= 1; sx += 2) {
+          for (int sy = -1; sy <= 1; sy += 2) {
+            fan::vec2 corner = out ? P(sx * 0.82f, sy * 0.82f) : P(sx * 0.3f, sy * 0.3f);
+            f32_t len = h * 0.45f * (out ? -1.f : 1.f);
+            line(corner, corner + fan::vec2(sx * len, 0));
+            line(corner, corner + fan::vec2(0, sy * len));
+          }
+        }
+        break;
+      }
+      case icon_e::plus:
+        line(P(-0.75f, 0), P(0.75f, 0));
+        line(P(0, -0.75f), P(0, 0.75f));
+        break;
+      case icon_e::server:
+        box(P(-0.82f, -0.8f), P(0.82f, -0.1f), h * 0.15f, t);
+        box(P(-0.82f, 0.1f), P(0.82f, 0.8f), h * 0.15f, t);
+        dot(P(0.45f, -0.45f), h * 0.11f);
+        dot(P(0.45f, 0.45f), h * 0.11f);
+        break;
+      case icon_e::leave:
+        line(P(-0.05f, -0.82f), P(-0.8f, -0.82f));
+        line(P(-0.8f, -0.82f), P(-0.8f, 0.82f));
+        line(P(-0.8f, 0.82f), P(-0.05f, 0.82f));
+        line(P(-0.3f, 0), P(0.88f, 0));
+        arrow_head(P(0.88f, 0), fan::vec2(1, 0));
+        break;
+      case icon_e::join:
+        line(P(0.05f, -0.82f), P(0.8f, -0.82f));
+        line(P(0.8f, -0.82f), P(0.8f, 0.82f));
+        line(P(0.8f, 0.82f), P(0.05f, 0.82f));
+        line(P(-0.88f, 0), P(0.35f, 0));
+        arrow_head(P(0.35f, 0), fan::vec2(1, 0));
+        break;
+      case icon_e::refresh: {
+        f32_t r = h * 0.68f;
+        f32_t a0 = 3.14159265f * 0.15f, a1 = 3.14159265f * 1.72f;
+        list->PathArcTo(c, r, a0, a1, 24);
+        stroke(t);
+        fan::vec2 e = c + fan::vec2(std::cos(a1), std::sin(a1)) * r;
+        fan::vec2 tangent(-std::sin(a1), std::cos(a1));
+        fan::vec2 normal(std::cos(a1), std::sin(a1));
+        list->AddTriangleFilled(e + tangent * (h * 0.38f), e + normal * (h * 0.34f + grow), e - normal * (h * 0.34f + grow), color);
+        break;
+      }
+      case icon_e::send_file:
+        list->PathLineTo(P(-0.62f, -0.88f));
+        list->PathLineTo(P(0.22f, -0.88f));
+        list->PathLineTo(P(0.62f, -0.48f));
+        list->PathLineTo(P(0.62f, 0.88f));
+        list->PathLineTo(P(-0.62f, 0.88f));
+        list->PathStroke(color, 1, t);
+        line(P(0, 0.52f), P(0, -0.28f));
+        arrow_head(P(0, -0.28f), fan::vec2(0, -1));
+        break;
+      case icon_e::eye:
+        list->PathLineTo(P(-0.95f, 0));
+        list->PathBezierQuadraticCurveTo(P(0, -1.2f), P(0.95f, 0), 20);
+        list->PathBezierQuadraticCurveTo(P(0, 1.2f), P(-0.95f, 0), 20);
+        list->_Path.pop_back(); // the same point as the first
+        list->PathStroke(color, 1, t);
+        dot(c, h * 0.27f);
+        break;
+      case icon_e::monitor:
+        box(P(-0.9f, -0.78f), P(0.9f, 0.42f), h * 0.12f, t);
+        line(P(0, 0.42f), P(0, 0.72f));
+        line(P(-0.42f, 0.78f), P(0.42f, 0.78f));
+        line(P(0, 0.18f), P(0, -0.48f));
+        arrow_head(P(0, -0.48f), fan::vec2(0, -1));
+        break;
+      case icon_e::stop:
+        list->AddRectFilled(P(-0.5f, -0.5f), P(0.5f, 0.5f), color, h * 0.12f);
+        break;
+      case icon_e::copy:
+        // two sheets: the front one whole, the back one's top and right edges
+        box(P(-0.8f, -0.4f) - fan::vec2(grow, grow), P(0.3f, 0.9f) + fan::vec2(grow, grow), h * 0.18f, t);
+        line(P(-0.35f, -0.85f), P(0.75f, -0.85f));
+        line(P(0.75f, -0.85f), P(0.75f, 0.45f));
+        break;
+      case icon_e::chat:
+        // a speech bubble with its tail down-left and three dots
+        box(P(-0.85f, -0.72f) - fan::vec2(grow, grow), P(0.85f, 0.42f) + fan::vec2(grow, grow), h * 0.32f, t);
+        line(P(-0.42f, 0.42f), P(-0.62f, 0.86f));
+        line(P(-0.62f, 0.86f), P(-0.02f, 0.42f));
+        dot(P(-0.4f, -0.15f), h * 0.1f);
+        dot(P(0.f, -0.15f), h * 0.1f);
+        dot(P(0.4f, -0.15f), h * 0.1f);
+        break;
+      case icon_e::reply:
+        // an arrow turning back: left along the top, then down and round to the right
+        line(P(-0.62f, -0.2f), P(0.15f, -0.2f));
+        list->AddBezierQuadratic(P(0.15f, -0.2f), P(0.82f, -0.2f), P(0.82f, 0.45f), color, t + grow * 2.f, 12);
+        arrow_head(P(-0.7f, -0.2f), fan::vec2(-1, 0));
+        break;
+      case icon_e::pin:
+        // a push pin: round head, short body, needle
+        dot(P(0.22f, -0.38f), h * 0.36f);
+        line(P(0.05f, -0.1f), P(-0.45f, 0.4f), t * 1.5f);
+        line(P(-0.45f, 0.4f), P(-0.8f, 0.8f), t * 0.7f);
+        break;
+      case icon_e::edit:
+        // a pencil on the diagonal, with its tip at the lower left
+        line(P(-0.3f, 0.3f), P(0.62f, -0.62f), t * 2.2f);
+        list->AddTriangleFilled(P(-0.82f, 0.82f), P(-0.58f, 0.22f), P(-0.22f, 0.58f), color);
+        break;
+      case icon_e::trash:
+        // lid with a handle, and a bin under it
+        line(P(-0.72f, -0.48f), P(0.72f, -0.48f));
+        line(P(-0.24f, -0.48f), P(-0.24f, -0.74f));
+        line(P(-0.24f, -0.74f), P(0.24f, -0.74f));
+        line(P(0.24f, -0.74f), P(0.24f, -0.48f));
+        box(P(-0.5f, -0.3f) - fan::vec2(grow, grow), P(0.5f, 0.82f) + fan::vec2(grow, grow), h * 0.12f, t);
+        line(P(-0.16f, -0.02f), P(-0.16f, 0.6f));
+        line(P(0.16f, -0.02f), P(0.16f, 0.6f));
+        break;
+      case icon_e::close:
+        // a cross of two lines, centred in its box and drawn as shapes, so it stays sharp at any size
+        line(P(-0.5f, -0.5f), P(0.5f, 0.5f));
+        line(P(0.5f, -0.5f), P(-0.5f, 0.5f));
+        break;
+      case icon_e::users:
+        // a head over rounded shoulders
+        dot(P(0, -0.42f), h * 0.3f);
+        list->PathLineTo(P(-0.78f, 0.82f));
+        list->PathBezierQuadraticCurveTo(P(-0.78f, 0.1f), P(0, 0.1f));
+        list->PathBezierQuadraticCurveTo(P(0.78f, 0.1f), P(0.78f, 0.82f));
+        stroke(t);
+        break;
+      case icon_e::download: {
+        // an arrow down into an open tray: an update to get
+        line(P(0, -0.85f), P(0, 0.38f));
+        arrow_head(P(0, 0.38f), fan::vec2(0, 1));
+        list->PathLineTo(P(-0.86f, 0.12f));
+        list->PathLineTo(P(-0.86f, 0.86f));
+        list->PathLineTo(P(0.86f, 0.86f));
+        list->PathLineTo(P(0.86f, 0.12f));
+        stroke(t * 1.25f);
+        break;
+      }
+      case icon_e::speaker:
+      case icon_e::speaker_muted: {
+        // a speaker box with its cone opening to the right, and sound leaving it
+        list->PathLineTo(P(-0.85f, -0.22f));
+        list->PathLineTo(P(-0.45f, -0.22f));
+        list->PathLineTo(P(0.02f, -0.62f));
+        list->PathLineTo(P(0.02f, 0.62f));
+        list->PathLineTo(P(-0.45f, 0.22f));
+        list->PathLineTo(P(-0.85f, 0.22f));
+        list->PathStroke(color, 1, t);
+        if (icon == icon_e::speaker_muted) {
+          line(P(0.3f, -0.32f), P(0.82f, 0.32f));
+          line(P(0.3f, 0.32f), P(0.82f, -0.32f));
+        }
+        else {
+          list->PathArcTo(P(0.12f, 0), h * 0.36f, -0.9f, 0.9f, 12);
+          stroke(t);
+          list->PathArcTo(P(0.12f, 0), h * 0.66f, -0.75f, 0.75f, 16);
+          stroke(t);
+        }
+        break;
+      }
+      case icon_e::mic:
+      case icon_e::mic_muted: {
+        // a capsule head, a holder around its bottom and a small stand
+        box(P(-0.28f, -0.85f), P(0.28f, -0.05f), h * 0.28f, t);
+        list->PathArcTo(P(0, 0.05f), h * 0.5f, 0.f, 3.14159265f, 16);
+        stroke(t);
+        line(P(0, 0.55f), P(0, 0.82f));
+        line(P(-0.32f, 0.82f), P(0.32f, 0.82f));
+        if (icon == icon_e::mic_muted) {
+          line(P(-0.62f, -0.62f), P(0.62f, 0.62f));
+        }
+        break;
+      }
+      case icon_e::chip: {
+        box(P(-0.5f, -0.5f) - fan::vec2(grow, grow), P(0.5f, 0.5f) + fan::vec2(grow, grow), h * 0.12f, t);
+        box(P(-0.18f, -0.18f), P(0.18f, 0.18f), h * 0.05f, t * 0.8f);
+        for (int i = -1; i <= 1; ++i) {
+          f32_t p = i * 0.33f;
+          line(P(p, -0.82f), P(p, -0.5f));
+          line(P(p, 0.5f), P(p, 0.82f));
+          line(P(-0.82f, p), P(-0.5f, p));
+          line(P(0.5f, p), P(0.82f, p));
+        }
+        break;
+      }
+      case icon_e::palette:
+        list->AddCircle(c, h * 0.8f, color, 0, t);
+        dot(P(-0.3f, -0.26f), h * 0.13f);
+        dot(P(0.04f, -0.4f), h * 0.13f);
+        dot(P(0.34f, -0.08f), h * 0.13f);
+        dot(P(-0.06f, 0.34f), h * 0.13f);
+        break;
+      case icon_e::lock: {
+        box(P(-0.6f, -0.05f), P(0.6f, 0.85f), h * 0.12f, t);
+        list->PathArcTo(P(0, -0.05f), h * 0.42f, 3.14159265f, 2.f * 3.14159265f, 16);
+        stroke(t);
+        dot(P(0, 0.36f), h * 0.1f);
+        line(P(0, 0.36f), P(0, 0.52f), t * 0.8f);
+        break;
+      }
+      case icon_e::camera: {
+        // a camcorder body and the cone of its lens
+        box(P(-0.85f, -0.4f), P(0.25f, 0.4f), h * 0.16f, t);
+        list->AddTriangleFilled(P(0.25f, -0.35f), P(0.85f, 0), P(0.25f, 0.35f), color);
+        dot(P(-0.55f, 0), h * 0.1f);
+        break;
+      }
+      case icon_e::headset: {
+        // a headset: the band over the head and an ear cup on each side (the voice chat)
+        list->PathArcTo(P(0, 0.1f), h * 0.72f, 3.14159265f, 2.f * 3.14159265f, 20);
+        stroke(t);
+        list->AddRectFilled(P(-0.86f, 0.0f) - fan::vec2(grow, grow), P(-0.5f, 0.62f) + fan::vec2(grow, grow), color, h * 0.12f);
+        list->AddRectFilled(P(0.5f, 0.0f) - fan::vec2(grow, grow), P(0.86f, 0.62f) + fan::vec2(grow, grow), color, h * 0.12f);
+        break;
+      }
+      case icon_e::phone: {
+        // a phone: a rounded screen and its speaker line
+        box(P(-0.36f, -0.85f), P(0.36f, 0.85f), h * 0.18f, t);
+        line(P(-0.15f, 0.6f), P(0.15f, 0.6f), t * 0.8f);
+        dot(P(0, -0.62f), h * 0.06f);
+        break;
+      }
+    }
+  }
+
+  // with a dark edge, for icons over the picture, which can be anything from black to white
+  inline void draw_icon_outlined(gui::draw_list_t* list, icon_e icon, fan::vec2 c, f32_t size, std::uint32_t color) {
+    draw_icon(list, icon, c, size, gui::with_style_alpha(0xc8000000u), 1.6f);
+    draw_icon(list, icon, c, size, color);
+  }
+
+  // a square button with an icon and a tooltip
+  inline bool icon_button(const char* id, icon_e icon, std::string_view tooltip, f32_t size = 0.f, icon_button_style_t style = icon_button_style_t::plain) {
+    return gui::icon_button(id, tooltip, size, style, [=](gui::draw_list_t* list, fan::vec2 c, f32_t s,
+      std::uint32_t color, bool outlined) {
+      if (outlined) {
+        draw_icon_outlined(list, icon, c, s, color);
+      }
+      else {
+        draw_icon(list, icon, c, s, color);
+      }
+    });
+  }
+
+  inline bool pill_button(const char* id, icon_e icon, std::string_view text, std::uint32_t color, std::uint32_t hover_color,
+    bool enabled = true, f32_t width = 0.f, f32_t height = 0.f) {
+    return gui::pill_button(id, text, color, hover_color, enabled, width, height,
+      [=](gui::draw_list_t* list, fan::vec2 c, f32_t s, std::uint32_t ink, bool) {
+        draw_icon(list, icon, c, s, ink);
+      });
+  }
+
+  // ---- tabs, fields and buttons -----------------------------------------------------------------------------------
+  // tabs without a box: the open one white with a line in the accent under it, the others dim. push before
+  // begin_tab_bar and before each begin_tab_item, pop right after each
+  inline int push_flat_tab(bool open) {
+    fan::color clear(0.f, 0.f, 0.f, 0.f);
+    fan::color hover(1.f, 1.f, 1.f, 0.05f);
+    gui::push_style_color(gui::col_tab, clear);
+    gui::push_style_color(gui::col_tab_hovered, hover);
+    gui::push_style_color(gui::col_tab_selected, clear);
+    gui::push_style_color(gui::col_tab_selected_overline, clear);
+    gui::push_style_color(gui::col_tab_dimmed, clear);
+    gui::push_style_color(gui::col_tab_dimmed_selected, clear);
+    gui::push_style_color(gui::col_text, open ? fan::color(1.f, 1.f, 1.f, 1.f) : fan::color(0.36f, 0.36f, 0.38f, 1.f));
+    return 7;
+  }
+  // a search box: a magnifying glass, and what it searches while it is empty. True while it is typed in
+  inline bool search_field(const char* id, std::string* text, const char* hint) {
+    f32_t font = gui::get_font_size();
+    fan::vec2 at = gui::get_cursor_screen_pos();
+    fan::vec2 padding(font * 1.75f, gui::get_style().FramePadding.y);
+    gui::push_style_var(gui::style_var_frame_padding, padding);
+    gui::input_text(id, text);
+    gui::pop_style_var();
+    bool active = gui::is_item_active();
+    auto* list = gui::get_window_draw_list();
+    std::uint32_t dim = gui::get_color_u32(gui::col_text_disabled);
+    std::uint32_t ink = active ? gui::get_color_u32(gui::col_text) : dim;
+    fan::vec2 c = at + fan::vec2(font * 0.9f, padding.y + font * 0.46f);
+    f32_t r = font * 0.28f;
+    f32_t thick = std::max(1.5f, font * 0.08f);
+    list->AddCircle(c, r, ink, 20, thick);
+    list->AddLine(c + fan::vec2(r * 0.75f), c + fan::vec2(r * 1.75f), ink, thick);
+    if (text->empty() && !active) {
+      list->AddText(at + padding, dim, hint);
+    }
+    return active;
+  }
+  // a short accent line under an icon button: what it opens is open
+  inline void active_mark(fan::vec2 min, fan::vec2 max) {
+    f32_t half = (max.x - min.x) * 0.16f;
+    f32_t x = (min.x + max.x) * 0.5f;
+    gui::get_window_draw_list()->AddRectFilled(fan::vec2(x - half, max.y - 2.f), fan::vec2(x + half, max.y + 1.f),
+      gui::with_style_alpha(gui::widget_palette.accent_hover), 1.5f);
+  }
+  // the accent to fill something with: a light accent is made darker until white words on it read well
+  inline fan::color accent_fill() {
+    fan::color c = gui::palette_color(gui::widget_palette.accent);
+    f32_t light = c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
+    f32_t scale = light > 0.17f ? 0.17f / light : 1.f;
+    return fan::color(c.r * scale, c.g * scale, c.b * scale, 1.f);
+  }
+  inline bool filled_button(const char* label, fan::color c, fan::vec2 size) {
+    gui::push_style_color(gui::col_button, c);
+    gui::push_style_color(gui::col_button_hovered, fan::color(c.r * 0.8f, c.g * 0.8f, c.b * 0.8f, 1.f));
+    gui::push_style_color(gui::col_button_active, fan::color(c.r * 0.6f, c.g * 0.6f, c.b * 0.6f, 1.f));
+    gui::push_style_color(gui::col_text, fan::color(1.f, 1.f, 1.f, 1.f));
+    bool clicked = gui::button(label, size);
+    gui::pop_style_color(4);
+    return clicked;
+  }
+  // the one button of a dialog that goes on: filled in the accent
+  inline bool primary_button(const char* label, fan::vec2 size = 0) {
+    return filled_button(label, accent_fill(), size);
+  }
+  // one that can't be taken back, or hands something out: red
+  inline bool danger_button(const char* label, fan::vec2 size = 0) {
+    return filled_button(label, fan::color(0.45f, 0.035f, 0.035f, 1.f), size);
+  }
+  inline void tab_underline(fan::vec2 min, fan::vec2 max) {
+    f32_t inset = std::min(gui::get_font_size() * 0.35f, (max.x - min.x) * 0.25f);
+    f32_t thick = std::max(2.f, std::round(gui::get_font_size() * 0.1f));
+    gui::get_window_draw_list()->AddRectFilled(fan::vec2(min.x + inset, max.y - thick), fan::vec2(max.x - inset, max.y),
+      gui::widget_palette.accent_hover, thick * 0.5f);
+  }
+  // choices in one rounded track, the chosen one filled in the accent. The index clicked, -1 when none was.
+  // unusable: the one that is dim and says why on hover, -1 for none
+  inline int segmented(const char* id, const char* const* labels, int count, int chosen, const char* const* tips = nullptr,
+    int unusable = -1, const char* unusable_reason = "") {
+    f32_t width = std::max(gui::get_content_region_avail().x, 40.f * count); // never 0, a button of that width is an assert
+    f32_t height = gui::get_frame_height();
+    f32_t part = width / count;
+    fan::vec2 at = gui::get_cursor_screen_pos();
+    auto* list = gui::get_window_draw_list();
+    f32_t round = height * 0.5f;
+    int clicked = -1;
+    list->AddRectFilled(at, at + fan::vec2(width, height), gui::with_style_alpha(0x0affffffu), round);
+    list->AddRect(at, at + fan::vec2(width, height), gui::with_style_alpha(tone::border), round, 0, 1.f);
+    gui::push_id(id);
+    for (int i = 0; i < count; ++i) {
+      bool usable = i != unusable;
+      fan::vec2 a = at + fan::vec2(part * i, 0.f);
+      fan::vec2 b = a + fan::vec2(part, height);
+      gui::set_cursor_screen_pos(a);
+      gui::push_id(i);
+      if (gui::invisible_button("##part", fan::vec2(part, height)) && usable && i != chosen) {
+        clicked = i;
+      }
+      gui::pop_id();
+      bool hovered = gui::is_item_hovered();
+      if (hovered) {
+        if (!usable) {
+          gui::set_tooltip(unusable_reason);
+        }
+        else if (tips) {
+          gui::set_tooltip(tips[i]);
+        }
+      }
+      fan::vec2 inset(3.f, 3.f);
+      if (i == chosen) {
+        list->AddRectFilled(a + inset, b - inset, gui::with_style_alpha(pack_color(accent_fill())), round - 3.f);
+      }
+      else if (hovered && usable) {
+        list->AddRectFilled(a + inset, b - inset, gui::with_style_alpha(tone::hover), round - 3.f);
+      }
+      std::string text = gui::fit_title(labels[i], part - 8.f);
+      fan::vec2 size = gui::calc_text_size(text);
+      list->AddText(a + (b - a) * 0.5f - size * 0.5f,
+        gui::with_style_alpha(i == chosen ? 0xffffffffu : usable ? 0xffb0b0b0u : 0x60b0b0b0u), text.c_str());
+    }
+    gui::pop_id();
+    gui::set_cursor_screen_pos(at);
+    gui::dummy(fan::vec2(width, height));
+    return clicked;
+  }
+
 } // namespace fan::graphics::gui
 
 export namespace fan::graphics::gui::plot {
