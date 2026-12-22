@@ -1434,6 +1434,17 @@ export namespace fan::graphics::gui {
     return fan::color((c & 0xff) / 255.f, ((c >> 8) & 0xff) / 255.f, ((c >> 16) & 0xff) / 255.f, (c >> 24) / 255.f);
   }
 
+  // a value of a widget on its way to target, kept with the window by the widget's id: 0 to 1 in about a tenth of a
+  // second, the first time it is there at once
+  inline f32_t slide_to(ImGuiID id, f32_t target) {
+    f32_t* value = ImGui::GetStateStorage()->GetFloatRef(id ^ 0x51de51deu, target);
+    *value += (target - *value) * std::min(1.f, gui::get_io().DeltaTime * 18.f);
+    if (std::fabs(target - *value) < 0.004f) {
+      *value = target;
+    }
+    return *value;
+  }
+
   // Search text of a settings panel. While it is not empty, settings_row and settings_switch skip the ones whose name
   // (or hint) does not have it, and the panel's section titles hide, so only the matches are left
   inline std::string settings_filter;
@@ -1562,6 +1573,7 @@ export namespace fan::graphics::gui {
     fan::vec2 at = gui::get_cursor_screen_pos();
     gui::push_id(label);
     bool clicked = gui::invisible_button("##switch", fan::vec2(width, height));
+    ImGuiID switch_id = ImGui::GetItemID();
     gui::pop_id();
     bool hovered = gui::is_item_hovered();
     if (clicked) {
@@ -1579,9 +1591,14 @@ export namespace fan::graphics::gui {
     }
     list->AddText(at + fan::vec2(0, (height - gui::get_font_size()) * 0.5f), hovered ? widget_palette.text_hot : widget_palette.text, shown.c_str());
     fan::vec2 track = at + fan::vec2(width - track_width - 2.f, (height - track_height) * 0.5f);
-    std::uint32_t track_color = *value ? (hovered ? accent_hover : accent) : (hovered ? widget_palette.track_hover : widget_palette.track);
-    list->AddRectFilled(track, track + fan::vec2(track_width, track_height), track_color, track_height * 0.5f);
-    f32_t knob_x = *value ? track_width - track_height * 0.5f : track_height * 0.5f;
+    f32_t on = slide_to(switch_id, *value ? 1.f : 0.f);
+    list->AddRectFilled(track, track + fan::vec2(track_width, track_height), hovered ? widget_palette.track_hover : widget_palette.track, track_height * 0.5f);
+    if (on > 0.f) {
+      std::uint32_t lit = hovered ? accent_hover : accent;
+      list->AddRectFilled(track, track + fan::vec2(track_width, track_height),
+        (lit & 0x00ffffffu) | ((std::uint32_t)((lit >> 24) * on) << 24), track_height * 0.5f);
+    }
+    f32_t knob_x = track_height * 0.5f + (track_width - track_height) * on;
     list->AddCircleFilled(track + fan::vec2(knob_x, track_height * 0.5f), track_height * 0.5f - 2.5f, *value ? 0xffffffffu : 0xffb0b0b0u);
     return clicked;
   }
@@ -1726,7 +1743,7 @@ export namespace fan::graphics::gui {
   // The gui draws in linear light: a white of alpha 0x0c shows as a clear grey, not as 5% of white. These are the
   // steps that look right over dark, so a widget names what a colour is for instead of guessing a number
   namespace tone {
-    inline constexpr std::uint32_t field = 0x04ffffffu;        // inside an input
+    inline constexpr std::uint32_t field = 0x02ffffffu;        // inside an input
     inline constexpr std::uint32_t hover = 0x0cffffffu;        // a row or a tab under the mouse
     inline constexpr std::uint32_t line = 0x12ffffffu;         // a line between two parts
     inline constexpr std::uint32_t button_hover = 0x14ffffffu; // an icon button under the mouse
@@ -2097,11 +2114,19 @@ export namespace fan::graphics::gui {
     f32_t font = gui::get_font_size();
     fan::vec2 at = gui::get_cursor_screen_pos();
     fan::vec2 padding(font * 1.75f, gui::get_style().FramePadding.y);
-    gui::push_style_var(gui::style_var_frame_padding, padding);
-    gui::input_text(id, text);
-    gui::pop_style_var();
-    bool active = gui::is_item_active();
     auto* list = gui::get_window_draw_list();
+    // the field itself is drawn here, rounded: the input's own frame is off
+    fan::vec2 size(gui::calc_item_width(), gui::get_font_size() + padding.y * 2.f);
+    f32_t round = std::min(size.y * 0.5f, 14.f);
+    list->AddRectFilled(at, at + size, gui::with_style_alpha(tone::field), round);
+    gui::push_style_var(gui::style_var_frame_padding, padding);
+    gui::push_style_var(gui::style_var_frame_border_size, 0.f);
+    gui::push_style_color(gui::col_frame_bg, fan::color(0.f, 0.f, 0.f, 0.f));
+    gui::input_text(id, text);
+    gui::pop_style_color();
+    gui::pop_style_var(2);
+    bool active = gui::is_item_active();
+    list->AddRect(at, at + size, gui::with_style_alpha(active ? (widget_palette.accent_hover & 0x00ffffffu) | 0xc0000000u : tone::border), round, 0, 1.f);
     std::uint32_t dim = gui::get_color_u32(gui::col_text_disabled);
     std::uint32_t ink = active ? gui::get_color_u32(gui::col_text) : dim;
     fan::vec2 c = at + fan::vec2(font * 0.9f, padding.y + font * 0.46f);
@@ -2162,9 +2187,14 @@ export namespace fan::graphics::gui {
     auto* list = gui::get_window_draw_list();
     f32_t round = height * 0.5f;
     int clicked = -1;
-    list->AddRectFilled(at, at + fan::vec2(width, height), gui::with_style_alpha(0x0affffffu), round);
+    list->AddRectFilled(at, at + fan::vec2(width, height), gui::with_style_alpha(tone::field), round);
     list->AddRect(at, at + fan::vec2(width, height), gui::with_style_alpha(tone::border), round, 0, 1.f);
     gui::push_id(id);
+    if (chosen >= 0 && chosen < count) {
+      // the chosen part's fill, sliding over from the one before
+      fan::vec2 a = at + fan::vec2(part * slide_to(ImGui::GetID("##slide"), (f32_t)chosen), 0.f);
+      list->AddRectFilled(a + 3.f, a + fan::vec2(part, height) - 3.f, gui::with_style_alpha(pack_color(accent_fill())), round - 3.f);
+    }
     for (int i = 0; i < count; ++i) {
       bool usable = i != unusable;
       fan::vec2 a = at + fan::vec2(part * i, 0.f);
@@ -2185,10 +2215,7 @@ export namespace fan::graphics::gui {
         }
       }
       fan::vec2 inset(3.f, 3.f);
-      if (i == chosen) {
-        list->AddRectFilled(a + inset, b - inset, gui::with_style_alpha(pack_color(accent_fill())), round - 3.f);
-      }
-      else if (hovered && usable) {
+      if (i != chosen && hovered && usable) {
         list->AddRectFilled(a + inset, b - inset, gui::with_style_alpha(tone::hover), round - 3.f);
       }
       std::string text = gui::fit_title(labels[i], part - 8.f);
