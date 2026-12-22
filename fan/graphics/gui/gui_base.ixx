@@ -1655,7 +1655,9 @@ export namespace fan::graphics::gui {
     if (size <= 0.f) {
       size = gui::get_frame_height();
     }
+    size = std::round(size);
     fan::vec2 at = gui::get_cursor_screen_pos();
+    at = fan::vec2(std::round(at.x), std::round(at.y)); // whole pixels, a box in between has blurry edges
     bool clicked = gui::invisible_button(id, fan::vec2(size, size));
     bool hovered = gui::is_item_hovered();
     bool held = gui::is_item_active();
@@ -1666,14 +1668,17 @@ export namespace fan::graphics::gui {
     f32_t rounding = size * 0.28f;
     switch (style) {
       case icon_button_style_t::plain:
-        list->AddRectFilled(at, at + fan::vec2(size, size), with_style_alpha(held ? p.surface_held : hovered ? p.surface_hover : p.surface), rounding);
+        // only the icon until the mouse is on it
+        if (hovered || held) {
+          list->AddRectFilled(at, at + fan::vec2(size, size), with_style_alpha(held ? 0x24ffffffu : 0x14ffffffu), rounding);
+        }
         break;
       case icon_button_style_t::danger:
         list->AddRectFilled(at, at + fan::vec2(size, size), with_style_alpha(held ? 0xff0c0c70u : hovered ? 0xff0a0a52u : 0xff05051au), rounding);
         icon_color = hovered ? 0xffffffffu : 0xff6a6affu;
         break;
       case icon_button_style_t::accent:
-        list->AddRectFilled(at, at + fan::vec2(size, size), with_style_alpha(held ? p.surface_held : hovered ? p.accent_surface_hover : p.accent_surface), rounding);
+        list->AddRectFilled(at, at + fan::vec2(size, size), with_style_alpha((p.accent_hover & 0x00ffffffu) | (held ? 0x50000000u : hovered ? 0x40000000u : 0x28000000u)), rounding);
         icon_color = hovered ? p.text_hot : p.accent_hover;
         break;
       case icon_button_style_t::overlay:
