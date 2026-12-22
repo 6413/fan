@@ -1480,6 +1480,15 @@ namespace fan::graphics::gui {
   static bool switch_checkboxes = false;
   void set_switch_checkboxes(bool switches) { switch_checkboxes = switches; }
   void set_soft_widgets(bool soft) { ImGui::SetSoftWidgets(soft); }
+  int get_frame_count() { return ImGui::GetFrameCount(); }
+  bool get_soft_widgets() { return ImGui::GetSoftWidgets(); }
+  void fade_in_window(bool with_background) { ImGui::FadeInWindow(with_background); }
+  void set_animation_speed(f32_t times) { ImGui::SetAnimationSpeed(times); }
+  f32_t get_animation_speed() { return ImGui::GetAnimationSpeed(); }
+  ImGuiID tab_line_id() {
+    auto* bar = ImGui::GetCurrentContext()->CurrentTabBar;
+    return bar ? bar->ID ^ 0x7ab11e5u : ImGui::GetID("##tab_line");
+  }
 
   bool checkbox(str_view_t label, bool* v) {
     if (!switch_checkboxes) {
@@ -1578,6 +1587,7 @@ namespace fan::graphics::gui {
   // the value beside the slider instead of on it (set_slider_value_beside)
   static bool slider_value_beside = false;
   void set_slider_value_beside(bool beside) { slider_value_beside = beside; }
+  bool get_slider_value_beside() { return slider_value_beside; }
 
   // the default format shows two decimals; the value itself keeps its precision (not rounded to what is shown)
   static slider_flags_t default_format_flags(const char* format, slider_flags_t flags) {

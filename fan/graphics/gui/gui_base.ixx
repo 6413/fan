@@ -345,10 +345,20 @@ export namespace fan::graphics::gui {
   bool slider_scalar(str_view_t label, data_type_t data_type, void* p_data, const void* p_min, const void* p_max, const char* format = NULL, slider_flags_t flags = 0);
   // sliders without a visible label show their value right of them, not on the bar (a look, as in the Lantern launcher)
   void set_slider_value_beside(bool beside);
+  bool get_slider_value_beside();
   // checkboxes drawn as on/off switches with a round knob (a look, as in the Lantern launcher)
   void set_switch_checkboxes(bool switches);
   // pill buttons, one-piece dropdowns with a chevron, underlined text fields, hover that fades (the Lantern look)
   void set_soft_widgets(bool soft);
+  bool get_soft_widgets();
+  int get_frame_count(); // gui frames drawn so far
+  // right after begin, every frame: the window fades in when it appears. false: only what is in it does
+  void fade_in_window(bool with_background = true);
+  // how fast the gui's animations go: 1 as usual, 2 twice as fast, 0 none. Once set, popups fade in too
+  void set_animation_speed(f32_t times);
+  f32_t get_animation_speed();
+  // the tab bar being drawn, for what tab_underline remembers; tabs drawn by hand share the id scope they are in
+  ImGuiID tab_line_id();
   bool slider_scalar_n(str_view_t label, data_type_t data_type, void* p_data, int components, const void* p_min, const void* p_max, const char* format = NULL, slider_flags_t flags = 0);
 
   bool drag_scalar(str_view_t label, data_type_t data_type, void* p_data, f32_t v_speed = 1.0f, const void* p_min = NULL, const void* p_max = NULL, const char* format = NULL, slider_flags_t flags = 0);
@@ -1434,15 +1444,43 @@ export namespace fan::graphics::gui {
     return fan::color((c & 0xff) / 255.f, ((c >> 8) & 0xff) / 255.f, ((c >> 16) & 0xff) / 255.f, (c >> 24) / 255.f);
   }
 
+  // moves value toward target, fast first and then slower, at the gui's animation speed. Where it is now
+  inline f32_t approach(f32_t& value, f32_t target, f32_t speed = 14.f, f32_t close = 0.002f) {
+    f32_t times = gui::get_animation_speed();
+    value = times > 0.f ? value + (target - value) * std::min(1.f, gui::get_io().DeltaTime * speed * times) : target;
+    if (std::fabs(target - value) < close) {
+      value = target;
+    }
+    return value;
+  }
   // a value of a widget on its way to target, kept with the window by the widget's id: 0 to 1 in about a tenth of a
   // second, the first time it is there at once
   inline f32_t slide_to(ImGuiID id, f32_t target) {
-    f32_t* value = ImGui::GetStateStorage()->GetFloatRef(id ^ 0x51de51deu, target);
-    *value += (target - *value) * std::min(1.f, gui::get_io().DeltaTime * 18.f);
-    if (std::fabs(target - *value) < 0.004f) {
-      *value = target;
+    return approach(*ImGui::GetStateStorage()->GetFloatRef(id ^ 0x51de51deu, target), target, 18.f, 0.004f);
+  }
+  inline f32_t slide_to(const char* id, f32_t target) {
+    return slide_to(ImGui::GetID(id), target);
+  }
+  // a size or a place
+  inline fan::vec2 slide_to(const char* id, const fan::vec2& target) {
+    ImGuiID key = ImGui::GetID(id);
+    return fan::vec2(slide_to(key + 1, target.x), slide_to(key + 2, target.y));
+  }
+  inline fan::color slide_to(const char* id, const fan::color& target) {
+    ImGuiID key = ImGui::GetID(id);
+    return fan::color(slide_to(key + 3, target.r), slide_to(key + 4, target.g), slide_to(key + 5, target.b), slide_to(key + 6, target.a));
+  }
+  // a colour with less of its alpha, for what fades in
+  inline std::uint32_t faded(std::uint32_t color, f32_t k) {
+    return (color & 0x00ffffffu) | ((std::uint32_t)((f32_t)(color >> 24) * std::clamp(k, 0.f, 1.f)) << 24);
+  }
+  inline std::uint32_t mix_color(std::uint32_t a, std::uint32_t b, f32_t k) {
+    std::uint32_t out = 0;
+    for (int shift = 0; shift < 32; shift += 8) {
+      f32_t x = (f32_t)((a >> shift) & 0xffu), y = (f32_t)((b >> shift) & 0xffu);
+      out |= (std::uint32_t)std::lround(x + (y - x) * std::clamp(k, 0.f, 1.f)) << shift;
     }
-    return *value;
+    return out;
   }
 
   // Search text of a settings panel. While it is not empty, settings_row and settings_switch skip the ones whose name
@@ -1682,13 +1720,14 @@ export namespace fan::graphics::gui {
     auto* list = gui::get_window_draw_list();
     fan::vec2 c = at + fan::vec2(size, size) * 0.5f;
     const auto& p = widget_palette;
-    std::uint32_t icon_color = hovered ? p.text_hot : p.accent_text;
+    f32_t hot = slide_to(ImGui::GetItemID(), hovered || held ? 1.f : 0.f);
+    std::uint32_t icon_color = mix_color(p.accent_text, p.text_hot, hot);
     f32_t rounding = size * 0.28f;
     switch (style) {
       case icon_button_style_t::plain:
         // only the icon until the mouse is on it
-        if (hovered || held) {
-          list->AddRectFilled(at, at + fan::vec2(size, size), with_style_alpha(held ? 0x24ffffffu : 0x14ffffffu), rounding);
+        if (hot > 0.f) {
+          list->AddRectFilled(at, at + fan::vec2(size, size), with_style_alpha(faded(held ? 0x24ffffffu : 0x14ffffffu, hot)), rounding);
         }
         break;
       case icon_button_style_t::danger:
@@ -1785,6 +1824,13 @@ export namespace fan::graphics::gui {
     fan::vec2 at = gui::get_cursor_screen_pos();
     draw_image_rounded(gui::get_window_draw_list(), image, at, at + size, rounding);
     gui::dummy(size);
+  }
+  // a filled box in the row, a bar or a coloured patch. Given another size or colour it glides there by itself
+  inline void box(const char* id, const fan::vec2& size, const fan::color& color, f32_t rounding = 8.f) {
+    fan::vec2 at = gui::get_cursor_screen_pos();
+    fan::vec2 shown = slide_to(id, size);
+    gui::get_window_draw_list()->AddRectFilled(at, at + shown, with_style_alpha(pack_color(slide_to(id, color))), rounding);
+    gui::dummy(shown);
   }
 
   // ---- icons, drawn with lines and shapes so they stay sharp at any size ------------------------------------
@@ -2183,9 +2229,123 @@ export namespace fan::graphics::gui {
   inline void tab_underline(fan::vec2 min, fan::vec2 max) {
     f32_t inset = std::min(gui::get_font_size() * 0.35f, (max.x - min.x) * 0.25f);
     f32_t thick = std::max(2.f, std::round(gui::get_font_size() * 0.1f));
-    gui::get_window_draw_list()->AddRectFilled(fan::vec2(min.x + inset, max.y - thick), fan::vec2(max.x - inset, max.y),
+    // it slides over from the tab open before. From the window's edge: a window that moves takes it along
+    ImGuiID id = tab_line_id();
+    f32_t window_x = gui::get_window_pos().x;
+    f32_t left = window_x + slide_to(id, min.x + inset - window_x);
+    f32_t right = window_x + slide_to(id + 1, max.x - inset - window_x);
+    gui::get_window_draw_list()->AddRectFilled(fan::vec2(left, max.y - thick), fan::vec2(right, max.y),
       gui::widget_palette.accent_hover, thick * 0.5f);
   }
+  // ---- the settings menu's look -----------------------------------------------------------------------------------
+  // dark and flat, the accent only on what is chosen. For as long as it lives, whatever style the program has
+  struct settings_look_t {
+    settings_look_t() {
+      auto shade = [](f32_t v, f32_t a = 1.f) { f32_t l = std::pow(v, 2.2f); return fan::color(l, l, l, a); };
+      auto color = [this](col_t index, const fan::color& c) { gui::push_style_color(index, c); ++colors; };
+      auto var = [this](style_var_t index, const auto& v) { gui::push_style_var(index, v); ++vars; };
+      color(col_text, shade(0.93f));
+      color(col_text_disabled, shade(0.64f));
+      color(col_window_bg, shade(0.085f));
+      color(col_child_bg, fan::color(0.f, 0.f, 0.f, 0.f));
+      color(col_popup_bg, shade(0.1f, 0.98f));
+      color(col_border, fan::color(1.f, 1.f, 1.f, 0.11f));
+      color(col_frame_bg, shade(0.055f, 0.6f));
+      color(col_frame_bg_hovered, shade(0.14f, 0.72f));
+      color(col_frame_bg_active, shade(0.17f, 0.8f));
+      color(col_button, shade(0.2f, 0.55f));
+      color(col_button_hovered, shade(0.28f, 0.7f));
+      color(col_button_active, shade(0.36f, 0.85f));
+      color(col_header, shade(0.3f, 0.9f));
+      color(col_header_hovered, shade(0.24f, 0.85f));
+      color(col_header_active, shade(0.36f));
+      color(col_check_mark, shade(0.95f));
+      color(col_slider_grab, shade(0.85f));
+      color(col_slider_grab_active, shade(1.f));
+      color(col_separator, fan::color(1.f, 1.f, 1.f, 0.09f));
+      color(col_scrollbar_bg, fan::color(0.f, 0.f, 0.f, 0.f));
+      color(col_scrollbar_grab, shade(0.3f, 0.8f));
+      color(col_scrollbar_grab_hovered, shade(0.4f));
+      color(col_scrollbar_grab_active, shade(0.5f));
+      color(col_table_header_bg, fan::color(0.f, 0.f, 0.f, 0.f));
+      color(col_table_border_strong, fan::color(1.f, 1.f, 1.f, 0.08f));
+      color(col_table_border_light, fan::color(1.f, 1.f, 1.f, 0.05f));
+      var(style_var_window_border_size, 0.f);
+      var(style_var_popup_border_size, 1.f);
+      var(style_var_frame_border_size, 1.f);
+      var(style_var_popup_rounding, 12.f);
+      var(style_var_frame_rounding, 9.f);
+      var(style_var_grab_rounding, 9.f);
+      var(style_var_scrollbar_rounding, 9.f);
+      var(style_var_frame_padding, fan::vec2(14.f, 7.f));
+      var(style_var_item_spacing, fan::vec2(8.f, 10.f));
+      var(style_var_item_inner_spacing, fan::vec2(8.f, 8.f));
+      gui::set_soft_widgets(true);
+      gui::set_slider_value_beside(true);
+    }
+    ~settings_look_t() {
+      gui::set_soft_widgets(soft);
+      gui::set_slider_value_beside(beside);
+      gui::pop_style_var(vars);
+      gui::pop_style_color(colors);
+    }
+    settings_look_t(const settings_look_t&) = delete;
+    settings_look_t& operator=(const settings_look_t&) = delete;
+    int colors = 0, vars = 0;
+    bool soft = gui::get_soft_widgets();
+    bool beside = gui::get_slider_value_beside();
+  };
+  // the menu came up this frame: all of it fades in. Else a page was changed and only what is on it does
+  inline bool settings_opening = false;
+  // the space at both sides that keeps a column at most `widest` wide in the middle
+  inline f32_t settings_margin(f32_t width, f32_t widest) {
+    return std::max(24.f, std::round((width - widest * std::max(gui::get_font_scale(), 0.5f)) * 0.5f));
+  }
+  // a window for a page of settings, its rows in a column in the middle. End it with gui::end
+  inline void begin_settings_page(const char* name, const fan::vec2& pos, const fan::vec2& size, f32_t bg_alpha, f32_t widest = 860.f) {
+    gui::set_next_window_pos(pos);
+    gui::set_next_window_size(size);
+    gui::set_next_window_bg_alpha(bg_alpha);
+    gui::push_style_var(style_var_window_padding, fan::vec2(settings_margin(size.x, widest), 14.f));
+    gui::begin(name, nullptr, window_flags_no_move | window_flags_no_collapse | window_flags_no_resize | window_flags_no_title_bar);
+    gui::pop_style_var();
+    gui::fade_in_window(settings_opening);
+  }
+  // a small gray name over a group of rows, and a faint line to the group before it
+  inline void settings_heading(const char* name, bool first = false) {
+    f32_t space = gui::get_font_size() * 0.5f;
+    if (!first) {
+      gui::dummy(fan::vec2(0.f, space));
+      fan::vec2 at = gui::get_cursor_screen_pos();
+      gui::get_window_draw_list()->AddLine(at, at + fan::vec2(gui::get_content_region_avail().x, 0.f), tone::line, 1.f);
+      gui::dummy(fan::vec2(0.f, space));
+    }
+    text_scale_t small(0.8f);
+    gui::text_disabled(fan::tr(name));
+  }
+  // a setting: its name at the left, what sets it in the right part of the row
+  template <typename F>
+  void settings_line(const char* label, F&& control, f32_t indent = 0.f) {
+    label = fan::tr(label);
+    f32_t start = gui::get_cursor_pos_x();
+    f32_t width = gui::get_content_region_avail().x;
+    f32_t control_width = std::max(std::round(width * 0.55f), 60.f);
+    gui::set_cursor_pos_x(start + indent);
+    gui::align_text_to_frame_padding();
+    std::string shown = gui::fit_title(label, std::max(width - control_width - indent - 10.f, 20.f));
+    gui::text(palette_color(indent > 0.f ? widget_palette.label : widget_palette.text), shown);
+    if (shown != label && gui::is_item_hovered()) {
+      gui::set_tooltip(label);
+    }
+    gui::same_line();
+    gui::set_cursor_pos_x(start + width - control_width);
+    gui::push_id(label);
+    gui::push_item_width(control_width);
+    control();
+    gui::pop_item_width();
+    gui::pop_id();
+  }
+
   // choices in one rounded track, the chosen one filled in the accent. The index clicked, -1 when none was.
   // unusable: the one that is dim and says why on hover, -1 for none
   inline int segmented(const char* id, const char* const* labels, int count, int chosen, const char* const* tips = nullptr,

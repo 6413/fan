@@ -110,7 +110,7 @@ export namespace fan::graphics::gui {
     ~settings_menu_t();
     void init_runtime();
     static bool draw_toggle_row(const char* label, bool* enabled);
-    static void draw_sub_row(const char* sublabel, auto widget_fn, f32_t sublabel_indent = 50.f, f32_t subwidget_indent = 0.f);
+    static void draw_sub_row(const char* sublabel, auto widget_fn, f32_t sublabel_indent = 24.f, f32_t subwidget_indent = 0.f);
     static void begin_menu_left(const char* name, const fan::vec2& pos, const fan::vec2& size);
     static void end_menu_left();
     static void menu_graphics_left(settings_menu_t* menu, const fan::vec2& pos, const fan::vec2& size);
@@ -133,6 +133,7 @@ export namespace fan::graphics::gui {
     void render_settings_left(const fan::vec2& pos, const fan::vec2& size);
     void render_settings_right(const fan::vec2& pos, const fan::vec2& size, f32_t min_x);
     fan::vec2 render_settings_top(f32_t min_x);
+    static f32_t top_height(); // the title and the pages' names
     void render();
     void reset_page_selection();
     static void set_settings_theme();
@@ -157,6 +158,7 @@ export namespace fan::graphics::gui {
     // which font row the mouse is over this frame, -1 for none: a .ttf or .otf dropped on the window goes there
     int font_drop_type = -1;
     int current_page = 0;
+    int last_frame = -2; // the gui frame the menu was last drawn in
     int current_resolution = 0;
     f32_t min_x = 40.f;
     bool is_dirty = false;

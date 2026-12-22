@@ -239,6 +239,7 @@ namespace fan::graphics::gui {
     page.name = "Graphics";
     page.render_page_left = menu_graphics_left;
     page.render_page_right = menu_graphics_right;
+    page.split_ratio = 1.f; // the whole width, a right side is drawn only below 1
     pages.emplace_back(page);
 
     page.toggle = false;
@@ -250,7 +251,7 @@ namespace fan::graphics::gui {
     page.name = "Keybinds";
     page.render_page_left = keybind_settings_bridge_t::menu_left;
     page.render_page_right = keybind_settings_bridge_t::menu_right;
-    page.split_ratio = 0.5f;
+    page.split_ratio = 1.f;
     pages.emplace_back(page);
 
     keybind_menu.save_cb = [this]() { save(); };
@@ -336,31 +337,16 @@ namespace fan::graphics::gui {
   }
 
   bool settings_menu_t::draw_toggle_row(const char* label, bool* enabled) {
-    gui::table_next_row();
-    gui::table_next_column();
-    gui::align_text_to_frame_padding();
-    gui::text(fan::tr(label));
-    gui::table_next_column();
-    return gui::checkbox(enabled);
+    return gui::settings_switch(label, enabled);
   }
 
-  void settings_menu_t::draw_sub_row(const char* sublabel, auto widget_fn, f32_t sublabel_indent, f32_t subwidget_indent) {
-    gui::table_next_row();
-    gui::table_next_column();
-    gui::align_text_to_frame_padding();
-    gui::set_cursor_pos_x(gui::get_cursor_pos_x() + sublabel_indent);
-    gui::text(fan::tr(sublabel));
-    gui::table_next_column();
-    gui::set_cursor_pos_x(gui::get_cursor_pos_x() + subwidget_indent);
-    widget_fn();
+  void settings_menu_t::draw_sub_row(const char* sublabel, auto widget_fn, f32_t sublabel_indent, f32_t) {
+    gui::settings_line(sublabel, widget_fn, sublabel_indent);
   }
 
   void settings_menu_t::begin_menu_left(const char* name, const fan::vec2& next_window_position, const fan::vec2& next_window_size) {
     gui::push_font(gui::get_font(24));
-    gui::set_next_window_pos(next_window_position);
-    gui::set_next_window_size(next_window_size);
-    gui::set_next_window_bg_alpha(bg_alpha);
-    gui::begin(name, nullptr, wnd_flags);
+    gui::begin_settings_page(name, next_window_position, next_window_size, bg_alpha);
   }
   void settings_menu_t::end_menu_left() {
     gui::end();
@@ -370,34 +356,21 @@ namespace fan::graphics::gui {
   void settings_menu_t::menu_graphics_left(settings_menu_t* menu, const fan::vec2& next_window_position, const fan::vec2& next_window_size) {
     begin_menu_left("##Menu Graphics Left", next_window_position, next_window_size);
     {
-      gui::text(title_color, fan::tr("DISPLAY"));
-      gui::begin_table("settings_left_table_display", 2, gui::table_flags_borders_inner_h | gui::table_flags_borders_outer_h);
+      gui::settings_heading("DISPLAY", true);
       {
-        gui::table_next_row();
         menu->render_display_mode();
-        gui::table_next_row();
         menu->render_target_fps();
-        gui::table_next_row();
         menu->render_resolution_dropdown();
       }
-      gui::end_table();
     }
-    gui::new_line();
-    gui::new_line();
 
     menu->render_interface_settings();
-    gui::new_line();
-    gui::new_line();
 
     {
-      gui::text(title_color, fan::tr("POST PROCESSING"));
-      gui::begin_table("settings_left_table_post_processing", 2,
-        gui::table_flags_borders_inner_h | gui::table_flags_borders_outer_h | gui::table_flags_no_clip);
+      gui::settings_heading("POST PROCESSING");
 
-      gui::table_next_row();
-      gui::table_next_column();
 
-      draw_sub_row("Clear color", [&] {
+      gui::settings_line("Clear color", [&] {
         fan::color& c = menu->config.post_processing.clear_color;
         if (gui::color_edit3(&c)) {
           c.a = 1.f;
@@ -408,7 +381,7 @@ namespace fan::graphics::gui {
         }
       });
 
-      draw_sub_row("Lighting ambient", [&] {
+      gui::settings_line("Lighting ambient", [&] {
         fan::color& c = menu->config.post_processing.ambient_color;
         if (gui::color_edit4(&c)) {
           gloco()->get_lighting().set_target(c);
@@ -420,28 +393,22 @@ namespace fan::graphics::gui {
 
       static const char* post_process_modes[] = {"None", "Bloom", "Blur", "Bloom + Blur"};
 
-      gui::table_next_column();
-      gui::text(fan::tr("Post process"));
-      gui::table_next_column();
       int mode = menu->config.post_processing.mode;
       if (mode < 0 || mode >= (int)std::size(post_process_modes)) {
         mode = 0;
       }
-      if (gui::begin_combo("##PostProcessMode", fan::tr(post_process_modes[mode]))) {
-        for (int i = 0; i < std::size(post_process_modes); ++i) {
-          bool is_selected = mode == i;
-          if (gui::selectable(fan::tr(post_process_modes[i]), is_selected)) {
-            mode = i;
-            menu->config.post_processing.mode = mode;
-            gloco()->open_props.post_process_mode = (fan::graphics::post_process_mode_e)mode;
-            menu->mark_dirty();
-          }
-          if (is_selected) {
-            gui::set_item_default_focus();
-          }
+      gui::settings_line("Post process", [&] {
+        const char* names[std::size(post_process_modes)];
+        for (std::size_t i = 0; i < std::size(post_process_modes); ++i) {
+          names[i] = fan::tr(post_process_modes[i]);
         }
-        gui::end_combo();
-      }
+        if (int clicked = gui::segmented("##PostProcessMode", names, (int)std::size(names), mode); clicked >= 0) {
+          mode = clicked;
+          menu->config.post_processing.mode = mode;
+          gloco()->open_props.post_process_mode = (fan::graphics::post_process_mode_e)mode;
+          menu->mark_dirty();
+        }
+      });
 
       if (mode == (int)fan::graphics::post_process_mode_e::bloom || mode == (int)fan::graphics::post_process_mode_e::bloom_blur) {
         draw_sub_row("Strength", [&] {
@@ -515,12 +482,10 @@ namespace fan::graphics::gui {
             menu->mark_dirty();
           }
         });
-        draw_sub_row("Circle focus", [&] {
-          if (gui::checkbox(&menu->config.post_processing.blur_focus_enabled)) {
+        if (draw_toggle_row("Circle focus", &menu->config.post_processing.blur_focus_enabled)) {
             gloco()->open_props.blur_focus_enabled = menu->config.post_processing.blur_focus_enabled;
             menu->mark_dirty();
-          }
-        });
+        }
         if (menu->config.post_processing.blur_focus_enabled) {
           auto sync_focus_position = [&] {
             menu->config.post_processing.blur_focus_position.x = std::clamp(menu->config.post_processing.blur_focus_position.x, 0.f, 1.f);
@@ -529,12 +494,10 @@ namespace fan::graphics::gui {
             menu->mark_dirty();
           };
 
-          draw_sub_row("Follow mouse", [&] {
-            if (gui::checkbox(&menu->config.post_processing.blur_focus_follow_mouse)) {
+          if (draw_toggle_row("Follow mouse", &menu->config.post_processing.blur_focus_follow_mouse)) {
               gloco()->open_props.blur_focus_follow_mouse = menu->config.post_processing.blur_focus_follow_mouse;
               menu->mark_dirty();
-            }
-          });
+        }
 
           if (!menu->config.post_processing.blur_focus_follow_mouse) {
             draw_sub_row("Focus X", [&] {
@@ -579,34 +542,28 @@ namespace fan::graphics::gui {
           });
         }
       }
-      draw_sub_row("Gamma", [&] {
+      gui::settings_line("Gamma", [&] {
         if (gui::drag(&menu->config.post_processing.gamma, 0.01f, 0.1f, 5.0f)) {
           sync_vulkan_post_processing(menu->config.post_processing);
           menu->mark_dirty();
         }
       });
-      draw_sub_row("Exposure", [&] {
+      gui::settings_line("Exposure", [&] {
         if (gui::drag(&menu->config.post_processing.exposure, 0.01f, 0.0f, 10.0f)) {
           sync_vulkan_post_processing(menu->config.post_processing);
           menu->mark_dirty();
         }
       });
-      draw_sub_row("Contrast", [&] {
+      gui::settings_line("Contrast", [&] {
         if (gui::drag(&menu->config.post_processing.contrast, 0.01f, 0.0f, 5.0f)) {
           sync_vulkan_post_processing(menu->config.post_processing);
           menu->mark_dirty();
         }
       });
-      gui::end_table();
     }
     
-    gui::new_line();
-    gui::new_line();
     {
-      gui::text(title_color, fan::tr("PERFORMANCE STATS"));
-      gui::new_line();
-      gui::begin_table("settings_left_table_performance_stats", 2,
-        gui::table_flags_borders_inner_h | gui::table_flags_borders_outer_h | gui::table_flags_no_clip);
+      gui::settings_heading("PERFORMANCE STATS");
       {
         bool vsync = gloco()->get_vsync();
         if (draw_toggle_row("Enable VSync", &vsync)) {
@@ -633,22 +590,13 @@ namespace fan::graphics::gui {
         //  menu->mark_dirty();
         //}
       }
-      gui::end_table();
     }
-    gui::new_line();
-    gui::new_line();
     {
-      gui::text(title_color, fan::tr("DEBUG"));
-      gui::begin_table("settings_left_table_debug", 2, gui::table_flags_borders_inner_h | gui::table_flags_borders_outer_h);
+      gui::settings_heading("DEBUG");
 
     #if defined(FAN_2D)
       {
-        gui::table_next_row();
-        gui::table_next_column();
-        gui::text(fan::tr("Frustum culling"));
-        gui::table_next_column();
-        gui::text(fan::tr("Enable frustum culling"));
-        if (gui::checkbox(&((fan::graphics::culling::culling_t*)gloco()->shapes.visibility)->enabled)) {
+        if (draw_toggle_row("Frustum culling", &((fan::graphics::culling::culling_t*)gloco()->shapes.visibility)->enabled)) {
           gloco()->set_culling_enabled(((fan::graphics::culling::culling_t*)gloco()->shapes.visibility)->enabled);
           menu->config.debug.frustum_culling_enabled = ((fan::graphics::culling::culling_t*)gloco()->shapes.visibility)->enabled;
           menu->mark_dirty();
@@ -674,82 +622,47 @@ namespace fan::graphics::gui {
       }
     #endif
       {
-        gui::table_next_row();
-        gui::table_next_column();
-        gui::text(fan::tr("Background Alpha"));
-        gui::table_next_column();
-        if (gui::slider(&menu->config.debug.settings_bg_alpha, 0.0f, 1.0f, gui::slider_flags_always_clamp)) {
-          menu->mark_dirty();
-        }
+        gui::settings_line("Background Alpha", [&] {
+          if (gui::slider(&menu->config.debug.settings_bg_alpha, 0.0f, 1.0f, gui::slider_flags_always_clamp)) {
+            menu->mark_dirty();
+          }
+        });
       }
     #if defined(FAN_2D)
       {
-        static const char* fill_modes[] = {"Fill", "Line"};
-        gui::table_next_row();
-        gui::table_next_column();
-        gui::text(fan::tr("Fill mode"));
-        gui::table_next_column();
-        static int fill_mode = 0;
-        if (gui::begin_combo("##Fill_mode", fan::tr(fill_modes[fill_mode]))) {
-          for (int i = 0; i < std::size(fill_modes); ++i) {
-            bool is_selected = (fill_mode == i);
-            if (gui::selectable(fan::tr(fill_modes[i]), is_selected)) {
-              fill_mode = i;
-              gloco()->renderer_state.force_line_draw = (i == 1);
-              menu->config.debug.fill_mode = i;
-              menu->mark_dirty();
-            }
-            if (is_selected) gui::set_item_default_focus();
+        gui::settings_line("Fill mode", [&] {
+          const char* fill_modes[] = {fan::tr("Fill"), fan::tr("Line")};
+          if (int clicked = gui::segmented("##Fill_mode", fill_modes, 2, gloco()->renderer_state.force_line_draw ? 1 : 0); clicked >= 0) {
+            gloco()->renderer_state.force_line_draw = clicked == 1;
+            menu->config.debug.fill_mode = clicked;
+            menu->mark_dirty();
           }
-          gui::end_combo();
-        }
+        });
       }
     #endif
-      gui::end_table();
     }
     end_menu_left();
   }
 
   void settings_menu_t::menu_graphics_right(settings_menu_t* menu, const fan::vec2& next_window_position, const fan::vec2& next_window_size) {
-    gui::set_next_window_pos(next_window_position);
-    gui::set_next_window_size(next_window_size);
-    gui::set_next_window_bg_alpha(bg_alpha);
-    gui::begin("##Menu Graphics Right", nullptr, wnd_flags);
-    gui::push_font(gui::get_font(32, gui::font::bold));
-    gui::text(title_color, fan::tr("Setting Info"));
-    gui::pop_font();
-    fan::vec2 cursor_pos = gui::get_cursor_pos();
-    gui::draw_list_t* draw_list = gui::get_window_draw_list();
-    fan::vec2 line_start = gui::get_cursor_screen_pos();
-    line_start.x -= cursor_pos.x;
-    line_start.y -= cursor_pos.y;
-    fan::vec2 line_end = line_start;
-    line_end.y += gui::get_content_region_max().y;
-    draw_list->AddLine(line_start, line_end, fan::color(255, 255, 255, 255).get_gui_color());
+    gui::begin_settings_page("##Menu Graphics Right", next_window_position, next_window_size, bg_alpha);
     gui::end();
   }
 
   void settings_menu_t::menu_audio_left(settings_menu_t* menu, const fan::vec2& next_window_position, const fan::vec2& next_window_size) {
-  #if defined(FAN_AUDIO)
     begin_menu_left("##Menu Audio Left", next_window_position, next_window_size);
-    {
-      gui::begin_table("settings_left_table_display", 2, gui::table_flags_borders_inner_h | gui::table_flags_borders_outer_h);
-      {
-        gui::table_next_row();
-        gui::table_next_column();
-        gui::text(fan::tr("Volume"));
-        gui::table_next_column();
-        f32_t volume = fan::audio::get_volume();
-        if (gui::slider(&volume, 0.f, 1.f, gui::slider_flags_always_clamp)) {
-          fan::audio::set_volume(volume);
-          menu->config.audio.volume = volume;
-          menu->mark_dirty();
-        }
+  #if defined(FAN_AUDIO)
+    gui::settings_heading("AUDIO", true);
+    gui::settings_line("Volume", [&] {
+      f32_t volume = fan::audio::get_volume();
+      if (gui::slider("##volume", &volume, 0.f, 1.f, gui::slider_flags_always_clamp)) {
+        fan::audio::set_volume(volume);
+        menu->config.audio.volume = volume;
+        menu->mark_dirty();
       }
-      gui::end_table();
-    }
-    end_menu_left();
+    });
   #endif
+    end_menu_left();
   }
   void settings_menu_t::menu_audio_right(settings_menu_t* menu, const fan::vec2& next_window_position, const fan::vec2& next_window_size) {
     settings_menu_t::menu_graphics_right(menu, next_window_position, next_window_size);
@@ -856,37 +769,33 @@ namespace fan::graphics::gui {
   }
 
   void settings_menu_t::render_display_mode() {
-    static constexpr const char* display_mode_names[] = {"Windowed", "Borderless", "Fullscreen"};
-    gui::table_next_column();
-    gui::align_text_to_frame_padding();
-    gui::text(fan::tr("Display Mode"));
-    gui::table_next_column();
-    if (gui::begin_combo("##Display Mode", fan::tr(display_mode_names[gloco()->open_props.window_open_mode - 1]))) {
-      for (int i = 0; i < std::size(display_mode_names); ++i) {
-        bool is_selected = (gloco()->open_props.window_open_mode - 1 == i);
-        if (gui::selectable(fan::tr(display_mode_names[i]), is_selected)) {
-          gloco()->open_props.window_open_mode = i + 1;
-          config.display.display_mode = i + 1;
-          mark_dirty();
-          gloco()->window.set_display_mode(config.display.display_mode);
-        }
-        if (is_selected) gui::set_item_default_focus();
+    gui::settings_line("Display Mode", [&] {
+      const char* names[] = {fan::tr("Windowed"), fan::tr("Borderless"), fan::tr("Fullscreen")};
+      if (int clicked = gui::segmented("##Display Mode", names, 3, gloco()->open_props.window_open_mode - 1); clicked >= 0) {
+        gloco()->open_props.window_open_mode = clicked + 1;
+        config.display.display_mode = clicked + 1;
+        mark_dirty();
+        gloco()->window.set_display_mode(config.display.display_mode);
       }
-      gui::end_combo();
-    }
+    });
   }
 
   void settings_menu_t::render_target_fps() {
-    gui::table_next_column();
-    gui::align_text_to_frame_padding();
-    gui::text(fan::tr("Target Framerate"));
-    gui::table_next_column();
-    gui::same_line();
-    if (gui::arrow_button("##left_arrow", gui::dir_left)) change_target_fps(-1);
-    gui::same_line();
-    gui::text(gloco()->target_fps);
-    gui::same_line();
-    if (gui::arrow_button("##right_arrow", gui::dir_right)) change_target_fps(1);
+    gui::settings_line("Target Framerate", [&] {
+      auto name = [](int fps) { return fps <= 0 ? std::string(fan::tr("Unlimited")) : std::to_string(fps) + " fps"; };
+      if (gui::begin_combo("##target_fps", name(gloco()->target_fps))) {
+        for (int fps : fps_values) {
+          bool is_selected = fps == gloco()->target_fps;
+          if (gui::selectable(name(fps), is_selected)) {
+            gloco()->set_target_fps(fps);
+            config.display.target_fps = fps;
+            mark_dirty();
+          }
+          if (is_selected) gui::set_item_default_focus();
+        }
+        gui::end_combo();
+      }
+    });
   }
 
   void settings_menu_t::render_resolution_dropdown() {
@@ -900,34 +809,32 @@ namespace fan::graphics::gui {
     }
     if (current_resolution == -1) current_resolution = std::size(fan::resolutions);
 
-    gui::table_next_column();
-    gui::align_text_to_frame_padding();
-    gui::text(fan::tr("Resolution"));
-    gui::table_next_column();
     fan::vec2i window_size = gloco()->window.get_size();
     std::string custom_res = std::to_string(window_size.x) + "x" + std::to_string(window_size.y);
     const char* current_label = (current_resolution == std::size(fan::resolutions))
       ? custom_res.c_str()
       : fan::resolutions[current_resolution];
 
-    if (gui::begin_combo("##ResolutionCombo", current_label)) {
-      for (int i = 0; i < std::size(fan::resolutions); ++i) {
-        bool is_selected = (current_resolution == i);
-        if (gui::selectable(fan::resolutions[i].label, is_selected)) {
-          current_resolution = i;
-          gloco()->window.set_size(fan::resolutions[i]);
-          config.display.resolution_index = i;
-          config.display.custom_resolution = fan::vec2i(-1, -1);
-          mark_dirty();
+    gui::settings_line("Resolution", [&] {
+      if (gui::begin_combo("##ResolutionCombo", current_label)) {
+        for (int i = 0; i < std::size(fan::resolutions); ++i) {
+          bool is_selected = (current_resolution == i);
+          if (gui::selectable(fan::resolutions[i].label, is_selected)) {
+            current_resolution = i;
+            gloco()->window.set_size(fan::resolutions[i]);
+            config.display.resolution_index = i;
+            config.display.custom_resolution = fan::vec2i(-1, -1);
+            mark_dirty();
+          }
+          if (is_selected) gui::set_item_default_focus();
         }
-        if (is_selected) gui::set_item_default_focus();
+        if (current_resolution == std::size(fan::resolutions) && gui::selectable(custom_res.c_str(), true)) {
+          config.display.resolution_index = -1;
+          config.display.custom_resolution = window_size;
+        }
+        gui::end_combo();
       }
-      if (current_resolution == std::size(fan::resolutions) && gui::selectable(custom_res.c_str(), true)) {
-        config.display.resolution_index = -1;
-        config.display.custom_resolution = window_size;
-      }
-      gui::end_combo();
-    }
+    });
   }
 
   void settings_menu_t::set_font_file(int type, const std::string& path) {
@@ -943,97 +850,71 @@ namespace fan::graphics::gui {
   }
 
   void settings_menu_t::render_interface_settings() {
-    gui::text(title_color, fan::tr("INTERFACE"));
-    gui::begin_table("settings_left_table_interface", 2, gui::table_flags_borders_inner_h | gui::table_flags_borders_outer_h);
+    gui::settings_heading("INTERFACE");
     font_drop_type = -1;
 
-    gui::table_next_row();
-    gui::table_next_column();
-    gui::align_text_to_frame_padding();
-    gui::text(fan::tr("Text size"));
-    gui::table_next_column();
-    // apply while dragging: the text changes under the slider, and the value is saved when the mouse lets go
-    if (gui::slider("##font_scale", &config.interface_.font_scale, 0.5f, 3.f, gui::slider_flags_always_clamp)) {
-      gui::set_font_scale(config.interface_.font_scale);
-      mark_dirty();
-    }
-    if (gui::is_item_deactivated_after_edit()) {
-      gui::set_font_scale(config.interface_.font_scale);
-      mark_dirty();
-    }
-
-    gui::table_next_row();
-    gui::table_next_column();
-    gui::align_text_to_frame_padding();
-    gui::text(fan::tr("Text weight"));
-    gui::table_next_column();
-    // applied when the mouse lets go: every change builds the fonts again, too slow for each frame of a drag
-    gui::slider("##font_weight", &config.interface_.font_weight, 0.5f, 4.f, gui::slider_flags_always_clamp);
-    if (gui::is_item_deactivated_after_edit()) {
-      gui::set_font_weight(config.interface_.font_weight);
-      mark_dirty();
-    }
+    gui::settings_line("Text size", [&] {
+      // apply while dragging: the text changes under the slider, and the value is saved when the mouse lets go
+      if (gui::slider("##font_scale", &config.interface_.font_scale, 0.5f, 3.f, gui::slider_flags_always_clamp)) {
+        gui::set_font_scale(config.interface_.font_scale);
+        mark_dirty();
+      }
+      if (gui::is_item_deactivated_after_edit()) {
+        gui::set_font_scale(config.interface_.font_scale);
+        mark_dirty();
+      }
+    });
+    gui::settings_line("Text weight", [&] {
+      // applied when the mouse lets go: every change builds the fonts again, too slow for each frame of a drag
+      gui::slider("##font_weight", &config.interface_.font_weight, 0.5f, 4.f, gui::slider_flags_always_clamp);
+      if (gui::is_item_deactivated_after_edit()) {
+        gui::set_font_weight(config.interface_.font_weight);
+        mark_dirty();
+      }
+    });
 
     if (gui::subpixel_supported()) {
-      gui::table_next_row();
-      gui::table_next_column();
-      gui::align_text_to_frame_padding();
-      gui::text(fan::tr("ClearType-style text"));
-      gui::table_next_column();
-      if (gui::checkbox("##font_subpixel", &config.interface_.font_subpixel)) {
+      if (gui::settings_switch("ClearType-style text", &config.interface_.font_subpixel)) {
         gui::set_font_subpixel(config.interface_.font_subpixel);
         mark_dirty();
       }
-      if (config.interface_.font_subpixel) {
-        // most screens go red, green, blue from the left; on the others the coloured edges look wrong without this
-        gui::table_next_row();
-        gui::table_next_column();
-        gui::align_text_to_frame_padding();
-        gui::text(fan::tr("Screen colour order BGR"));
-        gui::table_next_column();
-        if (gui::checkbox("##font_subpixel_bgr", &config.interface_.font_subpixel_bgr)) {
-          gui::set_font_subpixel_bgr(config.interface_.font_subpixel_bgr);
-          mark_dirty();
-        }
+      // most screens go red, green, blue from the left; on the others the coloured edges look wrong without this
+      if (config.interface_.font_subpixel && gui::settings_switch("Screen colour order BGR", &config.interface_.font_subpixel_bgr)) {
+        gui::set_font_subpixel_bgr(config.interface_.font_subpixel_bgr);
+        mark_dirty();
       }
     }
 
     static const char* labels[] = {"Text font", "Bold font", "Mono font"};
     for (int t = 0; t < 3; ++t) {
-      gui::table_next_row();
-      gui::table_next_column();
-      gui::align_text_to_frame_padding();
-      gui::text(fan::tr(labels[t]));
-      gui::table_next_column();
-      gui::push_id(t);
-      if (gui::button(fan::tr("Pick..."))) {
-        // the dialog runs on its own thread: opening it on the render thread froze the window until it was closed
-        fan::graphics::open_file("ttf,otf", [this, t](std::string_view picked) {
-          set_font_file(t, std::string(picked));
-        });
-      }
-      if (gui::is_item_hovered()) {
-        font_drop_type = t;
-        gui::set_tooltip(fan::tr("Or drop a .ttf or .otf here"));
-      }
-      std::string& path = config.interface_.font_paths[t];
-      gui::same_line();
-      if (path.empty()) {
-        gui::text_disabled(fan::tr("default"));
-      }
-      else {
-        gui::text_disabled(std::filesystem::path(path).filename().string());
-        gui::same_line();
-        if (gui::button(fan::tr("Default"))) {
-          path.clear();
-          gui::set_font_path((gui::font::type_t)t, std::string());
-          gui::reload_fonts();
-          mark_dirty();
+      gui::settings_line(labels[t], [&] {
+        if (gui::button(fan::tr("Pick..."))) {
+          // the dialog runs on its own thread: opening it on the render thread froze the window until it was closed
+          fan::graphics::open_file("ttf,otf", [this, t](std::string_view picked) {
+            set_font_file(t, std::string(picked));
+          });
         }
-      }
-      gui::pop_id();
+        if (gui::is_item_hovered()) {
+          font_drop_type = t;
+          gui::set_tooltip(fan::tr("Or drop a .ttf or .otf here"));
+        }
+        std::string& path = config.interface_.font_paths[t];
+        gui::same_line();
+        if (path.empty()) {
+          gui::text_disabled(fan::tr("default"));
+        }
+        else {
+          gui::text_disabled(std::filesystem::path(path).filename().string());
+          gui::same_line();
+          if (gui::button(fan::tr("Default"))) {
+            path.clear();
+            gui::set_font_path((gui::font::type_t)t, std::string());
+            gui::reload_fonts();
+            mark_dirty();
+          }
+        }
+      });
     }
-    gui::end_table();
   }
 
   void settings_menu_t::render_separator_full_width(f32_t y_offset) {
@@ -1058,63 +939,74 @@ namespace fan::graphics::gui {
 
   fan::vec2 settings_menu_t::render_settings_top(f32_t min_x) {
     fan::vec2 main_window_size = gloco()->window.get_size();
+    gui::push_font(gui::get_font(24));
+    // the title and the pages over the same column their settings are in
     gui::set_next_window_pos(fan::vec2(0, 0));
-    gui::set_next_window_size(fan::vec2(main_window_size.x, main_window_size.y / 5));
+    gui::set_next_window_size(fan::vec2(main_window_size.x, top_height()));
     gui::set_next_window_bg_alpha(bg_alpha);
+    gui::push_style_var(gui::style_var_window_padding, fan::vec2(gui::settings_margin(main_window_size.x, 860.f), 0.f));
     gui::begin("##Fan Settings Nav", nullptr,
-      gui::window_flags_no_move | gui::window_flags_no_collapse |
-      gui::window_flags_no_resize | gui::window_flags_no_title_bar |
-      gui::window_flags_always_vertical_scrollbar
-    );
-    gui::push_font(gui::get_font(48, gui::font::bold));
-    gui::indent(min_x);
-    gui::text(fan::tr("Settings"));
-    gui::pop_font();
-    gui::unindent(min_x);
-    render_separator_full_width();
-    f32_t options_x = 256.f;
-    gui::indent(options_x);
-    gui::push_font(gui::get_font(32, gui::font::bold));
-    gui::push_style_var(gui::style_var_frame_padding, fan::vec2(64, 5.f));
-    gui::begin_table("##settings_top_table", pages.size());
-    gui::table_next_row();
-    for (std::size_t i = 0; i < std::size(pages); ++i) {
-      gui::table_next_column();
-      bool& is_toggled = pages[i].toggle;
-      gui::push_style_color(gui::col_button, is_toggled
-        ? gui::get_color(gui::col_button_hovered)
-        : fan::colors::transparent);
-      if (gui::button(fan::tr(pages[i].name.c_str()))) {
-        pages[i].toggle = !pages[i].toggle;
-        if (pages[i].toggle) {
-          reset_page_selection();
-          pages[i].toggle = 1;
-          current_page = i;
-        }
-      }
-      gui::pop_style_color();
-    }
-    gui::end_table();
+      wnd_flags | gui::window_flags_no_scrollbar | gui::window_flags_no_scroll_with_mouse);
     gui::pop_style_var();
-    gui::pop_font();
-    gui::unindent(options_x);
-    render_separator_full_width();
+    gui::fade_in_window(true);
+    auto* list = gui::get_window_draw_list();
+    fan::vec2 window_at = gui::get_window_pos();
     fan::vec2 window_size = gui::get_window_size();
-    gui::unindent();
+    f32_t tab_height = std::round(gui::get_font_size() * 1.7f);
+    f32_t bottom = window_size.y - 1.f;
+    f32_t title_size = gui::get_font_size() * 1.5f;
+    gui::set_cursor_pos_y(std::max((bottom - tab_height - title_size) * 0.55f, 4.f));
+    gui::title(fan::tr("Settings"), 1.5f);
+
+    f32_t x = gui::get_cursor_screen_pos().x;
+    f32_t gap = gui::get_font_size() * 1.3f;
+    for (std::size_t i = 0; i < pages.size(); ++i) {
+      const char* name = fan::tr(pages[i].name.c_str());
+      fan::vec2 text_size = gui::calc_text_size(name);
+      fan::vec2 at(x, window_at.y + bottom - tab_height);
+      fan::vec2 size(std::max(text_size.x, 8.f), tab_height);
+      gui::set_cursor_screen_pos(at);
+      gui::push_id((int)i);
+      if (gui::invisible_button("##settings_page", size)) {
+        reset_page_selection();
+        current_page = (int)i;
+      }
+      f32_t hot = gui::slide_to("##hot", gui::is_item_hovered() || (int)i == current_page ? 1.f : 0.f);
+      gui::pop_id();
+      pages[i].toggle = (int)i == current_page;
+      list->AddText(at + fan::vec2(0.f, (tab_height - text_size.y) * 0.5f), gui::mix_color(0xff606060u, 0xffffffffu, hot), name);
+      if ((int)i == current_page) {
+        gui::tab_underline(at, at + size);
+      }
+      x += size.x + gap;
+    }
+    list->AddLine(window_at + fan::vec2(0.f, bottom), window_at + fan::vec2(window_size.x, bottom), gui::tone::line, 1.f);
     gui::end();
+    gui::pop_font();
     return window_size;
+  }
+
+  f32_t settings_menu_t::top_height() {
+    return std::round(std::min(gloco()->window.get_size().y * 0.2f, 130.f * std::max(gui::get_font_scale(), 0.5f)));
   }
 
   void settings_menu_t::render() {
 
     bg_alpha = config.debug.settings_bg_alpha;
+    // not drawn the frame before: the menu was just opened
+    int frame = gui::get_frame_count();
+    gui::settings_opening = frame != last_frame + 1;
+    last_frame = frame;
+    gui::settings_look_t look;
 
     render_settings_top(min_x);
     fan::vec2 size = gloco()->window.get_size();
     f32_t ratio = pages[current_page].split_ratio;
-    const f32_t top_h = size.y * 0.2f;
+    const f32_t top_h = top_height();
     render_settings_left({0.f, top_h}, {size.x * ratio, size.y - top_h});
-    render_settings_right({size.x * ratio, top_h}, {size.x * (1.f - ratio), size.y - top_h}, min_x);
+    if (ratio < 1.f) {
+      render_settings_right({size.x * ratio, top_h}, {size.x * (1.f - ratio), size.y - top_h}, min_x);
+    }
     keybind_menu.update();
   }
 

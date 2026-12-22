@@ -723,6 +723,19 @@ bool ImGui::ButtonBehavior(const ImRect& bb, ImGuiID id, bool* out_hovered, bool
 static bool GSoftWidgets = false;
 void ImGui::SetSoftWidgets(bool soft) { GSoftWidgets = soft; }
 bool ImGui::GetSoftWidgets() { return GSoftWidgets; }
+static float GAnimationSpeed = 1.0f;
+bool GPopupFade = false; // used by ImGui::Render
+void ImGui::SetAnimationSpeed(float times) { GAnimationSpeed = ImMax(times, 0.0f); GPopupFade = GAnimationSpeed > 0.0f; }
+float ImGui::GetAnimationSpeed() { return GAnimationSpeed; }
+void ImGui::FadeInWindow(bool with_background)
+{
+    ImGuiWindow* window = GImGui->CurrentWindow;
+    ImGuiStorage* storage = &window->StateStorage;
+    if (window->Appearing)
+        storage->SetBool(ImHashStr("##fade_background"), with_background);
+    // where what it draws itself begins, counted from 1: 0 is a window that does not fade
+    storage->SetInt(ImHashStr("##fade_from"), storage->GetBool(ImHashStr("##fade_background"), true) ? 1 : window->DrawList->VtxBuffer.Size + 1);
+}
 float ImGui::SoftAnimate(ImGuiID id, float target, float speed)
 {
     // kept in the window's own storage under its own key, beside the id's other state. Not GetStateStorage(): that
@@ -730,7 +743,7 @@ float ImGui::SoftAnimate(ImGuiID id, float target, float speed)
     ImGuiStorage* storage = &GImGui->CurrentWindow->StateStorage;
     ImGuiID key = ImHashStr("##soft_anim", 0, id);
     float* value = storage->GetFloatRef(key, target);
-    float step = ImSaturate(GImGui->IO.DeltaTime * speed);
+    float step = GAnimationSpeed > 0.0f ? ImSaturate(GImGui->IO.DeltaTime * speed * GAnimationSpeed) : 1.0f;
     *value += (target - *value) * step;
     if (ImFabs(target - *value) < 0.002f)
         *value = target;

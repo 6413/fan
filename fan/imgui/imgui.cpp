@@ -5922,6 +5922,41 @@ void ImGui::EndFrame()
 // Prepare the data for rendering so you can call GetDrawData()
 // (As with anything within the ImGui:: namspace this doesn't touch your GPU or graphics API at all:
 // it is the role of the ImGui_ImplXXXX_RenderDrawData() function provided by the renderer backend)
+// fan: popups (menus, dropdowns, dialogs) and windows that ask for it (FadeInWindow) fade in. Done on what they drew, so it covers everything in them, also what a
+// program draws by hand, and no popup needs code for it
+extern bool GPopupFade;
+static void FadeInPopups()
+{
+    ImGuiContext& g = *GImGui;
+    for (ImGuiWindow* popup : g.Windows)
+    {
+        if (!popup->Active)
+            continue;
+        const int from = popup->StateStorage.GetInt(ImHashStr("##fade_from"), 0);
+        if (from == 0 && !(GPopupFade && (popup->Flags & ImGuiWindowFlags_Popup)))
+            continue;
+        float* shown = popup->StateStorage.GetFloatRef(ImHashStr("##fade_in"), 0.0f);
+        if (popup->Appearing)
+            *shown = 0.0f;
+        if (popup->Hidden || *shown >= 1.0f) // hidden while it measures itself
+            continue;
+        *shown = ImMin(*shown + ImMin(g.IO.DeltaTime, 0.05f) * ImGui::GetAnimationSpeed() / 0.12f, 1.0f);
+        if (ImGui::GetAnimationSpeed() <= 0.0f)
+            *shown = 1.0f;
+        float alpha = 1.0f - (1.0f - *shown) * (1.0f - *shown); // fast first, then slower
+        for (ImGuiWindow* window : g.Windows)
+        {
+            if (!window->Active || window->Hidden || window->RootWindow != popup)
+                continue;
+            for (int i = window == popup && from > 0 ? from - 1 : 0; i < window->DrawList->VtxBuffer.Size; ++i)
+            {
+                ImDrawVert& v = window->DrawList->VtxBuffer[i];
+                v.col = (v.col & ~IM_COL32_A_MASK) | ((ImU32)((v.col >> IM_COL32_A_SHIFT) * alpha) << IM_COL32_A_SHIFT);
+            }
+        }
+    }
+}
+
 void ImGui::Render()
 {
     ImGuiContext& g = *GImGui;
@@ -5935,6 +5970,8 @@ void ImGui::Render()
 
     g.IO.MetricsRenderWindows = 0;
     CallContextHooks(&g, ImGuiContextHookType_RenderPre);
+
+    FadeInPopups();
 
     // Add background ImDrawList (for each active viewport)
     for (ImGuiViewportP* viewport : g.Viewports)

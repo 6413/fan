@@ -120,14 +120,16 @@ namespace fan::graphics::gui {
 
     gui::dummy(fan::vec2(avail_w, key_button_height));
 
-    if (hovered) {
+    // lit under the mouse, in the accent while it waits for keys
+    {
       auto* dl = gui::get_window_draw_list();
-      dl->AddRect(
-        full_rect.Min,
-        full_rect.Max,
-        fan::color(0.f, 1.f, 1.f, 1.f).get_gui_color(),
-        0.f
-      );
+      fan::vec2 a = pmin + 3.f, b = pmax - 3.f;
+      if (f32_t hot = gui::slide_to(id, hovered || is_listening ? 1.f : 0.f); hot > 0.f) {
+        dl->AddRectFilled(a, b, is_listening ? gui::faded((gui::widget_palette.accent & 0x00ffffffu) | 0x60000000u, hot) : gui::faded(gui::tone::button_hover, hot), 8.f);
+      }
+      if (is_listening) {
+        dl->AddRect(a, b, gui::widget_palette.accent_hover, 8.f, 0, 1.5f);
+      }
     }
 
     fan::vec2 text_size = gui::calc_text_size(label);
@@ -245,10 +247,8 @@ namespace fan::graphics::gui {
     const fan::vec2& next_window_size
   ) {
     gui::push_font(gui::get_font(24));
-    gui::set_next_window_pos(next_window_position);
-    gui::set_next_window_size(next_window_size);
-    gui::set_next_window_bg_alpha(0.99);
-    gui::begin("##Keybinds Left", nullptr, wnd_flags);
+    gui::begin_settings_page("##Keybinds Left", next_window_position, next_window_size, 0.99f, 1100.f);
+    gui::text_disabled(std::string(fan::tr(label_click_to_rebind)) + " " + fan::tr(label_right_click_remove) + " " + fan::tr(label_esc_to_cancel));
 
     // actions the program adds after the saved keybinds loaded show up too
     if (menu->device_bindings.size() != fan::graphics::ctx().input_action->input_actions.size()) {
@@ -328,17 +328,8 @@ namespace fan::graphics::gui {
       const auto& group_name = group_order[group_idx];
       const auto& actions = grouped[group_name];
 
-      if (group_idx > 0) {
-        gui::dummy(fan::vec2(0.f, 20.f));
-      }
-
-    gui::push_font(gui::get_font(28, gui::font::bold));
       std::string display_name = fan::tr(group_name.empty() ? std::string(label_other) : group_name);
-      gui::text(title_color, display_name.c_str());
-
-      gui::pop_font();
-
-      gui::dummy(fan::vec2(0.f, 8.f));
+      gui::settings_heading(display_name.c_str(), group_idx == 0);
 
       std::string table_id = "keybinds_table_" + std::to_string(group_idx);
 
@@ -350,7 +341,7 @@ namespace fan::graphics::gui {
       );
       gui::push_style_color(
         gui::col_table_row_bg_alt,
-        fan::color(1.0f, 1.0f, 1.0f, 0.06f)
+        fan::color(1.0f, 1.0f, 1.0f, 0.012f)
       );
 
       if (gui::begin_table(
@@ -358,9 +349,6 @@ namespace fan::graphics::gui {
         4,
         gui::table_flags_row_bg |
         gui::table_flags_borders_inner_h |
-        gui::table_flags_borders_outer_h |
-        gui::table_flags_borders_outer_v |
-        gui::table_flags_borders_inner_v |
         gui::table_flags_no_clip
       )) {
         gui::table_setup_column(fan::tr(label_action), gui::table_column_flags_width_fixed, action_col_width);
@@ -384,22 +372,15 @@ namespace fan::graphics::gui {
     gui::end_child();
 
     gui::dummy(fan::vec2(0.f, 5.f));
-    gui::push_style_var(gui::style_var_frame_padding, fan::vec2(15.f, 10.f));
-
-    if (gui::button(fan::tr(label_reset_defaults), fan::vec2(190.f, 40.f))) {
+    if (gui::primary_button(fan::tr(label_save))) {
+      menu->save_cb();
+    }
+    gui::same_line(0, 10.f);
+    if (gui::button(fan::tr(label_reset_defaults))) {
       menu->reset_keybinds_cb();
       menu->mark_dirty();
     }
 
-    gui::same_line();
-    gui::dummy(fan::vec2(10.f, 0.f));
-    gui::same_line();
-
-    if (gui::button(fan::tr(label_save), fan::vec2(100.f, 40.f))) {
-      menu->save_cb();
-    }
-
-    gui::pop_style_var();
     gui::end();
     gui::pop_font();
   }
