@@ -1667,6 +1667,7 @@ export namespace fan::graphics::gui {
   enum class icon_button_style_t { plain, danger, accent, overlay };
 
   // A square or pill button whose icon is drawn by the caller, so the engine needs no app icons.
+  inline fan::vec2 icon_center(fan::vec2 c, f32_t size); // further down, with the icons
   template <typename DrawIcon>
   bool icon_button(const char* id, std::string_view tooltip, f32_t size, icon_button_style_t style, DrawIcon&& draw_icon) {
     if (size <= 0.f) {
@@ -1699,7 +1700,7 @@ export namespace fan::graphics::gui {
         icon_color = hovered ? p.text_hot : p.accent_hover;
         break;
       case icon_button_style_t::overlay:
-        list->AddCircleFilled(c, size * 0.5f, with_style_alpha(hovered ? 0xb4000000u : 0x64000000u), 24);
+        list->AddCircleFilled(icon_center(c, size * 0.56f), size * 0.5f, with_style_alpha(hovered ? 0xb4000000u : 0x64000000u), 0);
         icon_color = hovered ? 0xffffffffu : 0xffe0e0e0u;
         break;
     }
@@ -1790,15 +1791,24 @@ export namespace fan::graphics::gui {
   // (colours are linear, the window shows them through sRGB: small numbers look lighter on screen)
   enum class icon_e { gear, fullscreen, exit_fullscreen, plus, server, leave, join, refresh, send_file, eye, monitor, stop, chat, copy, download, users, close, reply, pin, edit, trash, speaker, speaker_muted, mic, mic_muted, chip, palette, lock, camera, phone, headset };
 
+  inline f32_t icon_line(f32_t size) {
+    return size * 0.09f < 1.75f ? 1.5f : std::round(size * 0.09f);
+  }
+  // where an icon asked for at c really has its middle: on whole pixels, the nearest that keep its lines sharp. A
+  // circle behind an icon goes here too, at c itself it was up to a pixel off the icon
+  inline fan::vec2 icon_center(fan::vec2 c, f32_t size) {
+    // a line of 2 has its middle between two pixels, one of 3 on the middle of one. Else upright lines spread over
+    // one pixel more, half lit, and look blurry
+    if ((int)icon_line(size) % 2) {
+      return fan::vec2(std::floor(c.x) + 0.5f, std::floor(c.y) + 0.5f);
+    }
+    return fan::vec2(std::round(c.x), std::round(c.y));
+  }
   // an icon in a box of `size` around `c`. grow makes every line and dot thicker, for a dark outline drawn under it
   inline void draw_icon(gui::draw_list_t* list, icon_e icon, fan::vec2 c, f32_t size, std::uint32_t color, f32_t grow = 0.f) {
     f32_t h = size * 0.5f;
-    // whole pixels: a line of 2 has its middle between two pixels, one of 3 on the middle of one. Else upright lines
-    // spread over one pixel more, half lit, and look blurry
-    f32_t base = size * 0.09f < 1.75f ? 1.5f : std::round(size * 0.09f);
-    f32_t t = base + grow * 2.f;
-    f32_t middle = (int)base % 2 ? 0.5f : 0.f;
-    c = fan::vec2(std::floor(c.x) + middle, std::floor(c.y) + middle);
+    f32_t t = icon_line(size) + grow * 2.f;
+    c = icon_center(c, size);
     auto P = [&](f32_t x, f32_t y) { return c + fan::vec2(std::round(x * h), std::round(y * h)); };
     // round ends, as one shape: lines that meet join without a notch
     auto line = [&](fan::vec2 a, fan::vec2 b, f32_t thickness = -1.f) {
