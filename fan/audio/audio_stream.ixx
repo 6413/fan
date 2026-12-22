@@ -532,6 +532,9 @@ export namespace fan::audio {
     std::int32_t encode(const f32_t* pcm, std::uint8_t* out, std::int32_t capacity);
     // the loss the listeners report: the FEC copy in each packet gets more of the bitrate when it is high
     void set_expected_loss(std::int32_t percent);
+    // the rough copy of the packet before in each one (on for voice). Off when the program sends copies of its own:
+    // then all of the bitrate goes to the voice
+    void set_fec(bool enabled);
 
     void* state = nullptr;
   };

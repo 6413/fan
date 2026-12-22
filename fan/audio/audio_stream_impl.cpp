@@ -986,6 +986,8 @@ namespace fan::audio {
       // of guessed. Tuned for a few percent loss, it costs little of the bitrate
       opus_encoder_ctl(encoder, OPUS_SET_INBAND_FEC(1));
       opus_encoder_ctl(encoder, OPUS_SET_PACKET_LOSS_PERC(10));
+      // a microphone is one voice in the middle: no bits for a difference between left and right
+      opus_encoder_ctl(encoder, OPUS_SET_FORCE_CHANNELS(1));
     }
     state = encoder;
     return true;
@@ -1008,6 +1010,12 @@ namespace fan::audio {
   void opus_encoder_t::set_expected_loss(std::int32_t percent) {
     if (state) {
       opus_encoder_ctl((OpusEncoder*)state, OPUS_SET_PACKET_LOSS_PERC(std::clamp(percent, 0, 30)));
+    }
+  }
+
+  void opus_encoder_t::set_fec(bool enabled) {
+    if (state) {
+      opus_encoder_ctl((OpusEncoder*)state, OPUS_SET_INBAND_FEC(enabled ? 1 : 0));
     }
   }
 
