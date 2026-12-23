@@ -431,6 +431,11 @@ export namespace fan {
         return encoder ? encoder->config.bitrate : 0;
       }
       bool set_active_bitrate(int bitrate);
+      // how hard the last frame was squeezed to fit the bitrate, as the encoder tells it: 0 nothing lost, about 20
+      // clean, over 30 detail is visibly gone, 51 the most. The scale of H.264 and HEVC (QP), AV1's own is turned
+      // into it. -1 when the encoder doesn't tell
+      float compression() const { return compression_.load(std::memory_order_relaxed); }
+      std::atomic<float> compression_{-1.f};
       // the encoder renews the picture with intra refresh, it makes keyframes only when asked for one
       bool uses_intra_refresh() const {
         encoder_state_t* encoder = active_encoder_.load();

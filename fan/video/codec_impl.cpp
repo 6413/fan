@@ -897,6 +897,32 @@ namespace fan {
 
     }
 
+    static float packet_compression(const AVPacket* packet, const std::string& codec_name) {
+      std::size_t size = 0;
+      const std::uint8_t* data = av_packet_get_side_data(packet, AV_PKT_DATA_QUALITY_STATS, &size);
+      if (!data || size < 4) {
+        return -1.f;
+      }
+      std::int32_t lambda = 0;
+      std::memcpy(&lambda, data, sizeof(lambda)); // little endian; below 0 for a frame that lost nothing
+      float qp = std::max(0.f, (float)lambda / FF_QP2LAMBDA);
+      if (codec_name.find("av1") == std::string::npos) {
+        return std::min(qp, 51.f);
+      }
+      if (codec_name != "av1_nvenc") {
+        return -1.f; // each AV1 encoder has its own scale, only this one was measured
+      }
+      // 0-255. The pairs are where av1_nvenc and hevc_nvenc gave the same picture
+      static constexpr float from[] = {0.f, 50.f, 145.f, 230.f, 255.f};
+      static constexpr float to[] = {0.f, 20.f, 30.f, 44.f, 51.f};
+      for (int i = 1; i < 5; ++i) {
+        if (qp <= from[i]) {
+          return to[i - 1] + (to[i] - to[i - 1]) * (qp - from[i - 1]) / (from[i] - from[i - 1]);
+        }
+      }
+      return 51.f;
+    }
+
     bool libav_encoder_t::submit_frame(encoder_state_t* encoder, AVFrame* frame, std::int64_t pts, bool force_keyframe, std::vector<encode_result_t>& results) {
       frame->pts = pts;
       frame->pict_type = force_keyframe ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
@@ -916,6 +942,7 @@ namespace fan {
         }
         result.pts = encoder->packet->pts;
         result.dts = encoder->packet->dts;
+        compression_.store(packet_compression(encoder->packet, encoder->codec_name), std::memory_order_relaxed);
 
         results.push_back(std::move(result));
         av_packet_unref(encoder->packet);
