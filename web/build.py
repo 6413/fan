@@ -149,7 +149,7 @@ with cf.ThreadPoolExecutor(jobs) as ex:
   objs += list(ex.map(lambda p: build_src(p, True), srcs)) + list(ex.map(lambda p: build_src(p, False), plain))
 
 # link
-fonts = ['Rosehand/Rosehand-Regular.ttf', 'Rosehand/Rosehand-Bold.ttf', 'JetBrainsMono/JetBrainsMono-Regular.ttf']
+fonts = ['Rosehand/Rosehand-Regular.ttf', 'Rosehand/Rosehand-Bold.ttf', 'JetBrainsMono/JetBrainsMono-Regular.ttf'] + (['twemoji/twemoji.ttf'] if engine else [])
 link = ['em++'] + common + objs + ['-o', os.path.join(out, 'index.js'), '-sALLOW_MEMORY_GROWTH=1', '-sENVIRONMENT=web',
   '-sEXIT_RUNTIME=0', '-lembind'] + sum((['--preload-file', f'{root}/fonts/{f}@/fonts/{f}'] for f in fonts), [])
 if network: link += [os.path.join(web_libs, 'lib/libcrypto.a'), '-lwebsocket.js', '-sEXPORTED_RUNTIME_METHODS=stringToNewUTF8']

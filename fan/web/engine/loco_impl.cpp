@@ -208,7 +208,7 @@ void loco_t::draw_gui() {
     gui.console.render();
   }
   auto* menu = menu_of(this);
-  if (!std::exchange(gui.settings_key_used, false) && !menu->keybind_menu.is_capturing() &&
+  if (!std::exchange(gui.settings_key_used, false) && !::gui::escape_used_by_popup() && !menu->keybind_menu.is_capturing() &&
     actions.is_clicked(fan::actions::toggle_settings) && !menu->keybind_menu.should_suppress_input()) {
     if (gui.render_console) {
       gui.render_console = false;

@@ -118,6 +118,13 @@ export namespace fan {
       };
     };
 
+    // the program decides where its window is, how big, and whether it stays over the others: a page in a browser does not
+  #if defined(FAN_WEB_ENGINE)
+    static constexpr bool moves_itself = false;
+  #else
+    static constexpr bool moves_itself = true;
+  #endif
+
     static constexpr const char* default_window_name = "window";
     static constexpr fan::vec2i default_window_size = fan::vec2i(800, 600);
     static constexpr int default_size_mode = mode::windowed;

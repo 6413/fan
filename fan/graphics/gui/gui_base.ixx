@@ -258,6 +258,8 @@ export namespace fan::graphics::gui {
 
   void set_next_window_pos(const fan::vec2& position, cond_t cond = cond_none, const fan::vec2& pivot = 0);
   void set_next_window_size(const fan::vec2& size, cond_t cond = cond_none);
+  // 0 every frame: a window that never scrolls, also not to something in it that gets the keyboard
+  void set_next_window_scroll(fan::vec2 scroll);
 
   void set_next_window_bg_alpha(f32_t a);
 
@@ -550,6 +552,8 @@ export namespace fan::graphics::gui {
   void destroy();
 
   void new_frame();
+  // a popup was open when this frame began: an Escape pressed now was for it
+  bool escape_used_by_popup();
   void end_frame();
 
 #if defined(FAN_WASM)
@@ -1382,7 +1386,7 @@ export namespace fan::graphics::gui {
 
   inline f32_t pill_button_width(std::string_view text) {
     f32_t height = gui::get_frame_height();
-    return height * 0.62f + 8.f + gui::calc_text_size(text).x + 30.f;
+    return height * 0.62f + (text.empty() ? 0.f : 8.f) + gui::calc_text_size(text).x + 30.f;
   }
 
   // the width badge() and level_badge() take for this text
@@ -1550,9 +1554,10 @@ export namespace fan::graphics::gui {
 
   // grey text that breaks at the edge of its panel, a long hint must not run out of it
   // faint text in the middle of the window, on as many lines as it needs, each one in the middle
-  inline void text_centered_disabled(const std::string& text) {
-    f32_t left = gui::get_cursor_start_pos().x;
-    f32_t room = gui::get_window_size().x - left * 2.f;
+  // the lines a text takes to fit the window's width
+  inline std::vector<std::string> wrap_to_window(const std::string& text) {
+    f32_t room = gui::get_window_size().x - gui::get_cursor_start_pos().x * 2.f;
+    std::vector<std::string> lines;
     for (std::size_t at = 0; at < text.size();) {
       std::size_t end = text.size();
       while (gui::calc_text_size(text.substr(at, end - at)).x > room) {
@@ -1562,12 +1567,19 @@ export namespace fan::graphics::gui {
         }
         end = space;
       }
-      std::string line = text.substr(at, end - at);
-      gui::set_cursor_pos_x(std::max(left, (gui::get_window_size().x - gui::calc_text_size(line).x) * 0.5f));
-      gui::text_disabled(line);
+      lines.push_back(text.substr(at, end - at));
       at = end + 1;
     }
+    return lines;
   }
+  // in the middle of the window, on more lines when it is too narrow
+  inline void text_centered_wrapped(const std::string& text, bool disabled = false) {
+    for (const auto& line : gui::wrap_to_window(text)) {
+      gui::set_cursor_pos_x(std::max(gui::get_cursor_start_pos().x, (gui::get_window_size().x - gui::calc_text_size(line).x) * 0.5f));
+      disabled ? gui::text_disabled(line) : gui::text(line);
+    }
+  }
+  inline void text_centered_disabled(const std::string& text) { gui::text_centered_wrapped(text, true); }
   inline void text_wrapped_disabled(const std::string& text) {
     gui::push_text_wrap_pos(0.f);
     gui::text_disabled(text);
@@ -1790,7 +1802,7 @@ export namespace fan::graphics::gui {
     std::uint32_t fill = with_style_alpha(!enabled ? 0xff141414u : hovered ? hover_color : color);
     list->AddRectFilled(at, at + fan::vec2(width, height), fill, height * 0.5f);
     f32_t icon_size = height * 0.62f;
-    f32_t content = icon_size + 8.f + gui::calc_text_size(text).x;
+    f32_t content = icon_size + (text.empty() ? 0.f : 8.f) + gui::calc_text_size(text).x;
     fan::vec2 start = at + fan::vec2((width - content) * 0.5f, 0);
     std::uint32_t ink = with_style_alpha(enabled ? 0xffffffffu : 0xff606060u);
     draw_icon(list, start + fan::vec2(icon_size * 0.5f, height * 0.5f), icon_size * 0.8f, ink, false);

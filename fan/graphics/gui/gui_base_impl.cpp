@@ -1357,6 +1357,9 @@ namespace fan::graphics::gui {
     ImGui::SetNextWindowPos(ImVec2(position.x, position.y), cond, pivot);
   }
 
+  void set_next_window_scroll(fan::vec2 scroll) {
+    ImGui::SetNextWindowScroll(ImVec2(scroll.x, scroll.y));
+  }
   void set_next_window_size(const fan::vec2& size, cond_t cond) {
     ImGui::SetNextWindowSize(ImVec2(size.x, size.y), cond);
   }
@@ -2270,6 +2273,188 @@ namespace fan::graphics::gui {
   // full: every emoji. imgui 1.91 rasterizes every glyph of every size up front, and all of them at every size
   // overflow the atlas (about 120 MB): the full set goes to the sizes the text is drawn at (load_font_family), the
   // rest get the small set
+  static constexpr ImWchar emoji_full_ranges[] = {
+    0x200D, 0x200D,
+    0x203C, 0x2049,
+    0x2122, 0x2139,
+    0x2194, 0x21AA,
+    0x231A, 0x23FF,
+    0x24C2, 0x24C2,
+    0x25AA, 0x25FE,
+    0x2600, 0x27BF,
+    0x2934, 0x2935,
+    0x2B05, 0x2B55,
+    0x3030, 0x303D,
+    0x3297, 0x3299,
+    0xFE0F, 0xFE0F,
+    0x1F000, 0x1F2FF, // mahjong, cards, enclosed letters, flags' letters
+    0x1F300, 0x1F64F, // symbols and pictographs, emoticons
+    0x1F680, 0x1F6FF, // transport and map
+    0x1F900, 0x1F9FF, // supplemental symbols and pictographs
+    0x1FA70, 0x1FAFF, // symbols and pictographs extended
+    0,
+  };
+  // what the program's own fonts are asked for: imgui's default is only Western Europe, without the euro sign
+  static constexpr ImWchar text_ranges[] = {
+    0x0020, 0x00FF,
+    0x0100, 0x017F, // Central Europe, the Baltics, Turkey
+    0x0218, 0x021B, // Romania
+    0x2010, 0x203A, // dashes, quotation marks, the ellipsis
+    0x20AC, 0x20AC, // euro
+    0x2122, 0x2122, // trade mark
+    0,
+  };
+  // letters most of them lack: they come from another font
+  static constexpr ImWchar letter_ranges[] = {
+    0x0370, 0x03FF, // Greek
+    0x0400, 0x04FF, // Cyrillic
+    0x1EA0, 0x1EF9, // Vietnamese
+    0x20A0, 0x20BF, // currencies
+    0,
+  };
+  static const char* letter_font_path(bool bold) {
+    return bold ? "fonts/Inter/Inter_18pt-Bold.ttf" : "fonts/Inter/Inter_18pt-Regular.ttf";
+  }
+  // Twemoji (Mozilla twemoji-colr v0.7.0, CC-BY 4.0, see fonts/twemoji/LICENSE.md), cut to the ranges above
+  static constexpr const char* emoji_font_path = "fonts/twemoji/twemoji.ttf";
+
+#if defined(FAN_WEB_ENGINE)
+  extern "C" void fan_web_draw_emojis(const unsigned char* font, unsigned int* characters, int count, int columns, int cell,
+    unsigned int* to, int pitch);
+  extern "C" void fan_web_draw_letters(const unsigned int* characters, int count, int columns, int width, int height, int em,
+    unsigned int* to, int pitch, float* advances);
+  // a page has no FreeType to draw them with every font: they are drawn once, in one block of the atlas (add before the
+  // atlas is built, draw after), and every font uses the same pictures
+  namespace web_emojis {
+    static constexpr int columns = 48;
+    static int cell = 0, block = -1;
+    static std::vector<unsigned char> font;
+    static std::vector<unsigned int> characters;
+
+    static void add(f32_t text_size) {
+      if (font.empty()) {
+        std::ifstream file(fan::io::file::find_relative_path(emoji_font_path), std::ios::binary);
+        font.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        if (font.empty()) {
+          return;
+        }
+      }
+      characters.clear();
+      for (const ImWchar* range = emoji_full_ranges; *range; range += 2) {
+        for (ImWchar c = range[0]; c <= range[1]; ++c) {
+          characters.push_back(c);
+        }
+      }
+      cell = std::clamp((int)std::ceil(text_size * font_density) + 2, 24, 74);
+      auto* atlas = get_io().Fonts;
+      atlas->TexDesiredWidth = 4096;
+      block = atlas->AddCustomRectRegular(columns * cell, ((int)characters.size() + columns - 1) / columns * cell);
+    }
+    static void draw() {
+      auto* atlas = get_io().Fonts;
+      ImFontAtlasCustomRect* rect = block < 0 ? nullptr : atlas->GetCustomRectByIndex(block);
+      if (!rect || !rect->IsPacked()) {
+        return;
+      }
+      unsigned char* pixels;
+      int width, height;
+      atlas->GetTexDataAsRGBA32(&pixels, &width, &height);
+      fan_web_draw_emojis(font.data(), characters.data(), (int)characters.size(), columns, cell,
+        (unsigned int*)pixels + rect->Y * width + rect->X, width);
+      atlas->TexPixelsUseColors = true;
+      for (ImFont* f : atlas->Fonts) {
+        f32_t size = f->FontSize, pixel = size / (cell - 2);
+        f32_t top = std::round(f->Ascent - size * 0.84f); // the pictures reach from 0.84 above the line to 0.16 under it
+        for (std::size_t i = 0; i < characters.size(); ++i) {
+          if (!characters[i] || f->FindGlyphNoFallback((ImWchar)characters[i])) {
+            continue;
+          }
+          f32_t x = rect->X + (int)i % columns * cell, y = rect->Y + (int)i / columns * cell;
+          f->AddGlyph(nullptr, (ImWchar)characters[i], -pixel, top - pixel, size + pixel, top + size + pixel,
+            x / width, y / height, (x + cell) / width, (y + cell) / height, size);
+          f->Glyphs.back().Colored = 1;
+        }
+        // the joiner and the variation selector: drawn as nothing, not as ?
+        for (ImWchar c : {(ImWchar)0x200D, (ImWchar)0xFE0F}) {
+          if (!f->FindGlyphNoFallback(c)) {
+            f->AddGlyph(nullptr, c, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+          }
+        }
+        f->BuildLookupTable();
+      }
+    }
+  }
+
+  // letters the program's fonts do not have, drawn the same way by the browser with the fonts of the computer it runs on:
+  // a page can not read those, and one with the Chinese characters is too big to download
+  namespace web_letters {
+    static constexpr f32_t em_part = 0.78f; // of the height of a line
+    static int em = 0, width = 0, height = 0, columns = 0, block = -1;
+    static std::vector<unsigned int> characters;
+
+    static void add(f32_t text_size, const ImVector<ImWchar>& more) {
+      characters.clear();
+      auto add_ranges = [&](const ImWchar* range) {
+        for (; range && *range; range += 2) {
+          for (unsigned int c = std::max<unsigned int>(range[0], 0x100); c <= range[1]; ++c) {
+            characters.push_back(c);
+          }
+        }
+      };
+      add_ranges(letter_ranges);
+      add_ranges(more.Data);
+      em = std::clamp((int)std::ceil(text_size * em_part * font_density), 16, 60);
+      width = em + em / 5 + 2;
+      height = em + em * 2 / 5 + 2;
+      columns = 4000 / width;
+      auto* atlas = get_io().Fonts;
+      atlas->TexDesiredWidth = 4096;
+      block = atlas->AddCustomRectRegular(columns * width, ((int)characters.size() + columns - 1) / columns * height);
+    }
+    static void draw() {
+      auto* atlas = get_io().Fonts;
+      ImFontAtlasCustomRect* rect = atlas->GetCustomRectByIndex(block);
+      if (!rect->IsPacked()) {
+        return;
+      }
+      unsigned char* pixels;
+      int atlas_width, atlas_height;
+      atlas->GetTexDataAsRGBA32(&pixels, &atlas_width, &atlas_height);
+      std::vector<float> advances(characters.size());
+      fan_web_draw_letters(characters.data(), (int)characters.size(), columns, width, height, em,
+        (unsigned int*)pixels + rect->Y * atlas_width + rect->X, atlas_width, advances.data());
+      for (ImFont* f : atlas->Fonts) {
+        f32_t pixel = f->FontSize * em_part / em;
+        // the cell's line is 1 + em pixels under its top
+        f32_t top = std::round(f->Ascent) - (1 + em) * pixel;
+        for (std::size_t i = 0; i < characters.size(); ++i) {
+          if (advances[i] <= 0.f || f->FindGlyphNoFallback((ImWchar)characters[i])) {
+            continue;
+          }
+          f32_t x = rect->X + (int)i % columns * width, y = rect->Y + (int)i / columns * height;
+          f->AddGlyph(nullptr, (ImWchar)characters[i], -pixel, top, (width - 1) * pixel, top + height * pixel,
+            x / atlas_width, y / atlas_height, (x + width) / atlas_width, (y + height) / atlas_height, advances[i] * pixel);
+        }
+        f->BuildLookupTable();
+      }
+    }
+  }
+#endif
+
+  static void merge_letter_font(f32_t font_size, bool bold) {
+    std::filesystem::path path = fan::io::file::find_relative_path(letter_font_path(bold));
+    if (path.empty()) {
+      return;
+    }
+    ImFontConfig cfg;
+    cfg.MergeMode = true;
+    cfg.OversampleH = 1;
+    cfg.OversampleV = 1;
+    cfg.PixelSnapH = true;
+    cfg.RasterizerDensity = font_density;
+    get_io().Fonts->AddFontFromFileTTF(path.string().c_str(), font_size, &cfg, letter_ranges);
+  }
+
   static void merge_emoji_font(f32_t font_size, bool full) {
     static constexpr ImWchar small_ranges[] = {
       0x200D, 0x200D,   // zero width joiner and the emoji variation selector: drawn as nothing, not as ?
@@ -2281,30 +2466,7 @@ namespace fan::graphics::gui {
       0x1F600, 0x1F64F, // emoticons
       0,
     };
-    static constexpr ImWchar full_ranges[] = {
-      0x200D, 0x200D,
-      0x203C, 0x2049,
-      0x2122, 0x2139,
-      0x2194, 0x21AA,
-      0x231A, 0x23FF,
-      0x24C2, 0x24C2,
-      0x25AA, 0x25FE,
-      0x2600, 0x27BF,
-      0x2934, 0x2935,
-      0x2B05, 0x2B55,
-      0x3030, 0x303D,
-      0x3297, 0x3299,
-      0xFE0F, 0xFE0F,
-      0x1F000, 0x1F2FF, // mahjong, cards, enclosed letters, flags' letters
-      0x1F300, 0x1F64F, // symbols and pictographs, emoticons
-      0x1F680, 0x1F6FF, // transport and map
-      0x1F900, 0x1F9FF, // supplemental symbols and pictographs
-      0x1FA70, 0x1FAFF, // symbols and pictographs extended
-      0,
-    };
-    const ImWchar* emoji_ranges = full ? full_ranges : small_ranges;
-    // Twemoji (Mozilla twemoji-colr v0.7.0, CC-BY 4.0, see fonts/twemoji/LICENSE.md), cut to the ranges above
-    static constexpr const char* emoji_font_path = "fonts/twemoji/twemoji.ttf";
+    const ImWchar* emoji_ranges = full ? emoji_full_ranges : small_ranges;
     std::filesystem::path resolved_emoji_path = fan::io::file::find_relative_path(emoji_font_path);
     if (resolved_emoji_path.empty()) {
       return;
@@ -2670,6 +2832,9 @@ namespace fan::graphics::gui {
     cjk_ranges_small.clear();
     cjk_ranges_full.clear();
     cjk_font_t cjk;
+  #if defined(FAN_WEB_ENGINE)
+    bool cjk_letters = full_set; // web_letters draws them
+  #else
     if (full_set) {
       cjk = find_cjk_font();
       if (cjk.path.empty()) {
@@ -2689,7 +2854,9 @@ namespace fan::graphics::gui {
       cjk_data = {};
       cjk_data_path.clear();
     }
-    if (!cjk.path.empty()) {
+    bool cjk_letters = !cjk.path.empty();
+  #endif
+    if (cjk_letters) {
       ImFontGlyphRangesBuilder builder;
       builder.AddText(glyph_text.c_str());
       builder.AddText("\xe3\x80\x81\xe3\x80\x82\xef\xbc\x8c\xef\xbc\x9a\xef\xbc\x9f\xef\xbc\x81\xef\xbc\x88\xef\xbc\x89\xe2\x80\x9c\xe2\x80\x9d\xe3\x80\x8a\xe3\x80\x8b");   // 、。，：？！（）“”《》
@@ -2742,13 +2909,18 @@ namespace fan::graphics::gui {
         }
         std::error_code font_ec;
         if (!resolved_paths[t].empty() && std::filesystem::is_regular_file(resolved_paths[t], font_ec)) {
-          fonts[t][i] = io.Fonts->AddFontFromFileTTF(resolved_paths[t].string().c_str(), font_size, &cfg);
+          fonts[t][i] = io.Fonts->AddFontFromFileTTF(resolved_paths[t].string().c_str(), font_size, &cfg, text_ranges);
           // merge mode targets the most recently added font; regular text only, and only up
           // to size 36 to keep the atlas small
+        #if !defined(FAN_WEB_ENGINE)
           if (emojis_enabled && t == font::regular && font_sizes[i] <= 36) {
             bool full = i + 2 >= text_index && i <= text_index + 2;
             merge_emoji_font(font_size, full);
           }
+          if ((t == font::regular || t == font::bold) && i + 2 >= text_index && i <= text_index + 2) {
+            merge_letter_font(font_size, t == font::bold);
+          }
+        #endif
           if ((t == font::regular || t == font::bold) && font_sizes[i] <= 36) {
             merge_cjk(font_size, t == font::regular && i == text_index);
           }
@@ -2763,12 +2935,14 @@ namespace fan::graphics::gui {
     // fonts added by the program's own callback: what it adds is not in the key
     std::string cache_key;
     if (!custom_font_cb) {
-      cache_key = "v2|" IMGUI_VERSION "|" + std::to_string(sizeof(ImFontGlyph)) + "|" + std::to_string(sizeof(ImFontAtlasCustomRect)) + "|";
+      cache_key = "v3|" IMGUI_VERSION "|" + std::to_string(sizeof(ImFontGlyph)) + "|" + std::to_string(sizeof(ImFontAtlasCustomRect)) + "|";
       for (int t = 0; t < font::count; ++t) {
         font_atlas_cache::stamp(cache_key, resolved_paths[t]);
       }
       font_atlas_cache::stamp(cache_key, emojis_enabled ? fan::io::file::find_relative_path("fonts/twemoji/twemoji.ttf") : std::filesystem::path());
       font_atlas_cache::stamp(cache_key, cjk.path);
+      font_atlas_cache::stamp(cache_key, fan::io::file::find_relative_path(letter_font_path(false)));
+      font_atlas_cache::stamp(cache_key, fan::io::file::find_relative_path(letter_font_path(true)));
       cache_key += std::to_string(cjk.index) + "|" + std::to_string(font_weight) + "|" + std::to_string(font_density) + "|" + std::to_string(font_subpixel && subpixel_supported()) +
         std::to_string(font_subpixel_bgr) + std::to_string(emojis_enabled) + "|" + std::to_string(text_index) + "|" +
         std::to_string(io.Fonts->Flags) + "|" + std::to_string(io.Fonts->FontBuilderFlags) + "|" + std::to_string(io.Fonts->TexGlyphPadding) + "|" +
@@ -2779,8 +2953,22 @@ namespace fan::graphics::gui {
         }
       }
     }
+  #if defined(FAN_WEB_ENGINE)
+    // nothing is saved: the files of a page are kept in the browser's storage, slower than drawing it all again
+    cache_key.clear();
+    if (emojis_enabled) {
+      web_emojis::add(font_sizes[text_index] * 2.f);
+    }
+    web_letters::add(font_sizes[text_index] * 2.f, cjk_ranges_full);
+  #endif
     if (cache_key.empty() || !font_atlas_cache::load(cache_key)) {
       build_fonts();
+    #if defined(FAN_WEB_ENGINE)
+      if (emojis_enabled) {
+        web_emojis::draw();
+      }
+      web_letters::draw();
+    #endif
       if (!cache_key.empty()) {
         font_atlas_cache::save(cache_key);
       }
@@ -2845,6 +3033,9 @@ namespace fan::graphics::gui {
     is_gui_initialized() = false;
   }
 
+  static bool popup_was_open = false;
+  bool escape_used_by_popup() { return popup_was_open; }
+
   void new_frame() {
     // a font picked in the settings: the atlas is made again between frames (it can't change during one), and the
     // Vulkan texture with it (that waits for the GPU to finish the frames still using the old one)
@@ -2884,6 +3075,22 @@ namespace fan::graphics::gui {
 #else
     ImGui_ImplVulkan_NewFrame();
 #endif
+    {
+      auto& g = *ImGui::GetCurrentContext();
+      popup_was_open = g.OpenPopupStack.Size > 0;
+      // a menu belongs to where its button was: closed when the window changes size, a dialog stays
+      static ImVec2 last_size = g.IO.DisplaySize;
+      if (last_size.x != g.IO.DisplaySize.x || last_size.y != g.IO.DisplaySize.y) {
+        last_size = g.IO.DisplaySize;
+        for (int i = 0; i < g.OpenPopupStack.Size; ++i) {
+          ImGuiWindow* w = g.OpenPopupStack[i].Window;
+          if (w && !(w->Flags & ImGuiWindowFlags_Modal)) {
+            ImGui::ClosePopupToLevel(i, true);
+            break;
+          }
+        }
+      }
+    }
     ImGui::NewFrame();
     force_want_io_for_frame() = false;
     detail::want_io_ignore_list().clear();
