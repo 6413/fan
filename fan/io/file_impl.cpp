@@ -249,6 +249,9 @@ namespace fan::io::file {
 
 		auto try_candidate = [&](const fs::path& p) {
 			if (fs::exists(p, ec) && !ec) {
+			#if defined(__EMSCRIPTEN__)
+				return p; // /data is a mount, ".." doesn't lead out of it there
+			#endif
 				fs::path r = fs::relative(p, current_dir, ec);
 				return ec ? p : r;
 			}
@@ -271,6 +274,11 @@ namespace fan::io::file {
 		if (!exe_dir.empty() && exe_dir != current_dir) {
 			if (auto r = try_all(exe_dir, std::string(file_path)); !r.empty()) return r;
 		}
+
+	#if defined(__EMSCRIPTEN__)
+		// what came with the page is at the root (web/build.py), a program runs in /data
+		if (auto r = try_all("/", std::string(file_path)); !r.empty()) return r;
+	#endif
 
 		// assets (shaders/, fonts/, ...) live in fan's root, which an app built out of tree
 		// and run from elsewhere can't reach through cwd or the exe's folder

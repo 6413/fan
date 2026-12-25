@@ -2256,7 +2256,7 @@ namespace fan::graphics::gui {
 #if defined(FAN_WEB_ENGINE)
   extern "C" float fan_web_content_scale();
   extern "C" void fan_web_use_ctrl_wheel(int used);
-  static f32_t wanted_font_density() { return std::clamp(std::ceil(fan_web_content_scale() * 4.f) / 4.f, 1.f, 3.f); }
+  static f32_t wanted_font_density() { return std::clamp(std::ceil(fan_web_content_scale() * 4.f) / 4.f, 1.f, 6.f); }
 #else
   static f32_t wanted_font_density() { return 1.f; }
 #endif
@@ -2722,11 +2722,13 @@ namespace fan::graphics::gui {
       f32_t font_size = font_sizes[i] * 2.f;
 
       ImFontConfig cfg;
-      cfg.OversampleH = 3;
+      // big letters are fine enough as they are: at most about 160 real pixels high, the atlas has to fit a texture
+      f32_t density = std::clamp(160.f / font_size, 1.f, font_density);
+      cfg.OversampleH = density >= 2.f ? 1 : 3;
       cfg.OversampleV = 1;
       cfg.PixelSnapH = true;
       cfg.RasterizerMultiply = font_weight;
-      cfg.RasterizerDensity = font_density;
+      cfg.RasterizerDensity = density;
       if (font_subpixel && subpixel_supported()) {
         cfg.FontBuilderFlags |= ImGuiFreeTypeBuilderFlags_SubpixelLcd;
         if (font_subpixel_bgr) {

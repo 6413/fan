@@ -1549,6 +1549,25 @@ export namespace fan::graphics::gui {
   }
 
   // grey text that breaks at the edge of its panel, a long hint must not run out of it
+  // faint text in the middle of the window, on as many lines as it needs, each one in the middle
+  inline void text_centered_disabled(const std::string& text) {
+    f32_t left = gui::get_cursor_start_pos().x;
+    f32_t room = gui::get_window_size().x - left * 2.f;
+    for (std::size_t at = 0; at < text.size();) {
+      std::size_t end = text.size();
+      while (gui::calc_text_size(text.substr(at, end - at)).x > room) {
+        std::size_t space = text.rfind(' ', end - 1);
+        if (space == std::string::npos || space <= at) {
+          break; // one long word
+        }
+        end = space;
+      }
+      std::string line = text.substr(at, end - at);
+      gui::set_cursor_pos_x(std::max(left, (gui::get_window_size().x - gui::calc_text_size(line).x) * 0.5f));
+      gui::text_disabled(line);
+      at = end + 1;
+    }
+  }
   inline void text_wrapped_disabled(const std::string& text) {
     gui::push_text_wrap_pos(0.f);
     gui::text_disabled(text);
