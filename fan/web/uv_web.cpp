@@ -9,6 +9,7 @@
 #include <uv.h>
 #include <emscripten.h>
 #include <emscripten/threading.h>
+#include <emscripten/eventloop.h>
 #include <emscripten/html5.h>
 #include <emscripten/websocket.h>
 #if defined(__EMSCRIPTEN_PTHREADS__)
@@ -19,6 +20,7 @@
 #include <cerrno>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <dirent.h>
@@ -62,6 +64,9 @@ namespace {
     int id = 0;
     std::string url;
     std::atomic<std::size_t> waiting {0}; // bytes not out yet
+    bool answers = false; // the relay said it answers probes
+    std::uint64_t received = 0, told = 0; // bytes of datagrams, and how many the relay knows of
+    double told_at = 0;
   };
   using socket_ptr_t = std::shared_ptr<socket_t>;
   enum class event_e { opened, message, closed, async };
@@ -72,7 +77,46 @@ namespace {
     std::string data;
     bool clean = false;
     uv_async_t* async = nullptr;
+    double at = 0; // when the page's thread got it
   };
+
+  // ---- where the datagrams wait on their way, for fan::network::connection_debug ----
+  // the largest value of each second, and of the last half minute
+  struct meter_t {
+    double current = 0, last = 0;
+    double seconds[30] = {};
+    int at = 0;
+    void add(double v) { current = std::max(current, v); }
+    void roll() {
+      last = std::exchange(current, 0);
+      seconds[at++ % 30] = last;
+    }
+    double worst() const { return *std::max_element(std::begin(seconds), std::end(seconds)); }
+  };
+  struct link_t {
+    std::mutex mutex;
+    meter_t silence;   // the longest time without a datagram
+    meter_t page;      // how late the page's thread gets to its work
+    meter_t handover;  // from the page's thread to the program's loop
+    meter_t unread;    // datagrams the program has not taken yet
+    meter_t unsent;    // KB the browser has not sent yet
+    meter_t video;     // round trip through the datagrams' connection, behind whatever waits in it
+    meter_t other;     // the same through the other connection: the network alone
+    std::uint64_t count = 0, bytes = 0, dropped_in = 0, dropped_out = 0, reconnects = 0;
+    double rate = 0, kbps = 0;
+    double last_datagram = 0;
+    // what the relay said of its side
+    double relay_queue = 0, relay_peak = 0, relay_kernel = 0, relay_kbps = 0;
+    std::uint64_t relay_dropped = 0;
+    bool relay_told = false;
+    // the page's thread only
+    std::vector<socket_t*> sockets;
+    double tick = 0, second = 0;
+    std::uint64_t second_count = 0, second_bytes = 0;
+    int probe = 0;
+    bool ticking = false;
+  };
+  link_t link_debug FAN_FIRST;
 
   struct net_t {
     uv_handle_t* handle = nullptr;
@@ -126,6 +170,67 @@ namespace {
   void pump();
   void handle_event(event_t& e);
 
+  // on the page's thread, 20 times a second: how late it comes tells how busy that thread is. Once a second the relay
+  // is asked through each connection, its answer waits behind everything else on the way
+  void link_tick(void*) {
+    auto& l = link_debug;
+    double now = now_ms();
+    std::lock_guard<std::mutex> guard(l.mutex);
+    if (l.tick) {
+      l.page.add(std::max(0.0, now - l.tick - 50));
+    }
+    l.tick = now;
+    if (now - l.second < 1000) {
+      return;
+    }
+    double passed = l.second ? (now - l.second) / 1000 : 1;
+    l.rate = (l.count - l.second_count) / passed;
+    l.kbps = (l.bytes - l.second_bytes) * 8 / 1000.0 / passed;
+    l.second = now;
+    l.second_count = l.count;
+    l.second_bytes = l.bytes;
+    for (auto* m : {&l.silence, &l.page, &l.handover, &l.unread, &l.unsent, &l.video, &l.other}) {
+      m->roll();
+    }
+    ++l.probe;
+    for (auto* s : l.sockets) {
+      if (!s->ws || !s->answers) {
+        continue;
+      }
+      // the page's numbers go along, the relay writes them in the server's log when something is slow
+      char text[400];
+      std::snprintf(text, sizeof(text), "fan? %.1f trip %.0f other %.0f silence %.0f page %.0f handover %.0f unread %.0f lost_in %llu "
+        "unsent %.0f lost_out %llu rate %.0f kbps %.0f", now, l.video.last, l.other.last, l.silence.last, l.page.last,
+        l.handover.last, l.unread.last, (unsigned long long)l.dropped_in, l.unsent.last, (unsigned long long)l.dropped_out,
+        l.rate, l.kbps);
+      emscripten_websocket_send_utf8_text(s->ws, text);
+    }
+  }
+  // the relay's own words, on the page's thread
+  void link_answer(socket_t& s, const char* text) {
+    if (std::strncmp(text, "fan!", 4) != 0) {
+      return;
+    }
+    s.answers = true;
+    auto& l = link_debug;
+    double sent = 0, queue = 0, peak = 0, kernel = 0, kbps = 0;
+    unsigned long long dropped = 0;
+    if (std::sscanf(text, "fan! %lf %lf %lf %lf %llu %lf", &sent, &queue, &peak, &kernel, &dropped, &kbps) != 6) {
+      return; // its first word: it answers
+    }
+    bool datagrams = s.url.ends_with("/udp");
+    std::lock_guard<std::mutex> guard(l.mutex);
+    (datagrams ? l.video : l.other).add(now_ms() - sent);
+    if (datagrams) {
+      l.relay_queue = queue;
+      l.relay_peak = peak;
+      l.relay_kernel = kernel;
+      l.relay_dropped = dropped;
+      l.relay_kbps = kbps;
+      l.relay_told = true;
+    }
+  }
+
 #if defined(__EMSCRIPTEN_PTHREADS__)
   std::mutex event_mutex;
   std::vector<event_t> events;
@@ -164,6 +269,7 @@ namespace {
     }
   }
   void close_now(socket_t& s) {
+    std::erase(link_debug.sockets, &s);
     if (s.ws) {
       emscripten_websocket_close(s.ws, 1000, nullptr);
       emscripten_websocket_delete(s.ws);
@@ -176,6 +282,10 @@ namespace {
       emscripten_websocket_get_buffered_amount(s.ws, &waiting);
     }
     s.waiting.store(waiting, std::memory_order_relaxed);
+    if (waiting) {
+      std::lock_guard<std::mutex> guard(link_debug.mutex);
+      link_debug.unsent.add(waiting / 1024.0);
+    }
   }
 
   void to_socket(const socket_ptr_t& s, std::string data, bool close = false) {
@@ -420,6 +530,10 @@ namespace {
     if (n.handle->type == UV_UDP) {
       // a udp socket has no connection to lose: the next datagram opens another
       n.retry_at = now_ms() + 500;
+      {
+        std::lock_guard<std::mutex> guard(link_debug.mutex);
+        ++link_debug.reconnects;
+      }
       return;
     }
     n.ended = status;
@@ -447,6 +561,10 @@ namespace {
       return;
     }
     s.ws = ws;
+    link_debug.sockets.push_back(&s);
+    if (!std::exchange(link_debug.ticking, true)) {
+      emscripten_set_interval(link_tick, 50, nullptr);
+    }
     // the socket is closed before its struct goes, no callback comes after that
     emscripten_websocket_set_onopen_callback(ws, &s, [](int, const EmscriptenWebSocketOpenEvent*, void* data) -> bool {
       auto& s = *(socket_t*)data;
@@ -455,8 +573,32 @@ namespace {
     });
     emscripten_websocket_set_onmessage_callback(ws, &s, [](int, const EmscriptenWebSocketMessageEvent* e, void* data) -> bool {
       auto& s = *(socket_t*)data;
-      if (e->numBytes && !e->isText) {
-        to_loop({.type = event_e::message, .id = s.id, .socket = &s, .data = std::string((const char*)e->data, e->numBytes)});
+      if (e->isText) {
+        link_answer(s, (const char*)e->data);
+      }
+      else if (e->numBytes) {
+        double now = now_ms();
+        if (s.url.ends_with("/udp")) {
+          auto& l = link_debug;
+          std::lock_guard<std::mutex> guard(l.mutex);
+          if (l.last_datagram) {
+            l.silence.add(now - l.last_datagram);
+          }
+          l.last_datagram = now;
+          ++l.count;
+          l.bytes += e->numBytes;
+          // The relay sends only so much ahead of what is here: more would wait on the way, and all after it. Told with
+          // the messages themselves, a timer comes once a second in a tab that is not seen
+          s.received += e->numBytes;
+          if (s.answers && (s.received - s.told >= 32 * 1024 || now - s.told_at >= 30)) {
+            s.told = s.received;
+            s.told_at = now;
+            char text[40];
+            std::snprintf(text, sizeof(text), "fan+ %llu", (unsigned long long)s.received);
+            emscripten_websocket_send_utf8_text(s.ws, text);
+          }
+        }
+        to_loop({.type = event_e::message, .id = s.id, .socket = &s, .data = std::string((const char*)e->data, e->numBytes), .at = now});
       }
       return true;
     });
@@ -509,8 +651,14 @@ namespace {
       }
     }
     else if (e.type == event_e::message) {
-      if (n.handle->type == UV_UDP && n.in.size() >= datagram_queue) {
-        return;
+      if (n.handle->type == UV_UDP) {
+        std::lock_guard<std::mutex> guard(link_debug.mutex);
+        link_debug.handover.add(now_ms() - e.at);
+        link_debug.unread.add((double)n.in.size());
+        if (n.in.size() >= datagram_queue) {
+          ++link_debug.dropped_in;
+          return;
+        }
       }
       n.in.push_back(std::move(e.data));
       deliver(e.id);
@@ -887,6 +1035,10 @@ extern "C" {
       if (backlog(*n) < datagram_backlog) {
         to_socket(n->ws, std::move(packet));
       }
+      else {
+        std::lock_guard<std::mutex> guard(link_debug.mutex);
+        ++link_debug.dropped_out;
+      }
     }
     else if (n->ws && n->out.size() < 64) {
       n->out.push_back(std::move(packet));
@@ -1102,6 +1254,39 @@ extern "C" {
       default: return "UNKNOWN";
     }
   }
+}
+
+// fan::network::connection_debug: "name\tvalue\n" lines, as many as fit
+extern "C" int fan_web_connection_debug(char* out, int size) {
+  auto& l = link_debug;
+  std::lock_guard<std::mutex> guard(l.mutex);
+  if (!l.count) {
+    return 0;
+  }
+  std::string s;
+  auto put = [&](const char* name, const char* format, auto... values) {
+    char value[160];
+    std::snprintf(value, sizeof(value), format, values...);
+    s += std::string(name) + "\t" + value + "\n";
+  };
+  if (l.relay_told) {
+    put("Round trip, stream", "%.0f ms, worst %.0f", l.video.last, l.video.worst());
+    put("Round trip, network", "%.0f ms, worst %.0f", l.other.last, l.other.worst());
+    put("Waiting at the server", "%.0f KB, peak %.0f, in its socket %.0f", l.relay_queue, l.relay_peak, l.relay_kernel);
+    put("Dropped at the server", "%llu", (unsigned long long)l.relay_dropped);
+    put("Server sends", "%.0f kbit/s", l.relay_kbps);
+  }
+  put("Arrives here", "%.0f kbit/s, %.0f packets/s", l.kbps, l.rate);
+  put("Longest silence", "%.0f ms, worst %.0f", l.silence.last, l.silence.worst());
+  put("Page busy", "%.0f ms, worst %.0f", l.page.last, l.page.worst());
+  put("Page to program", "%.0f ms, worst %.0f", l.handover.last, l.handover.worst());
+  put("Packets not read yet", "%.0f, worst %.0f, dropped %llu", l.unread.last, l.unread.worst(), (unsigned long long)l.dropped_in);
+  put("Waiting to go out", "%.0f KB, worst %.0f, dropped %llu", l.unsent.last, l.unsent.worst(), (unsigned long long)l.dropped_out);
+  put("Stream reconnects", "%llu", (unsigned long long)l.reconnects);
+  int n = std::min((int)s.size(), size - 1);
+  std::memcpy(out, s.data(), n);
+  out[n] = 0;
+  return n;
 }
 
 #endif

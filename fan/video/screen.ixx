@@ -906,6 +906,8 @@ export namespace fan {
       std::atomic<bool> zero_copy {true};
       // the last frames went this way
       bool zero_copy_active() const { return zero_copy_used_.load(std::memory_order_relaxed); }
+      // names and values of a decoder that is not this program's own (the browser's, fan/web/engine). None here
+      std::vector<std::pair<std::string, std::string>> debug_values() { return {}; }
       // on the render thread: the frame's planes into the renderer's images. False when the frame is gone
       // (its slot was written again meanwhile), nothing is changed then
       bool show_gpu_frame(const decode_data_t& frame, fan::graphics::shape_t& universal_image_renderer);

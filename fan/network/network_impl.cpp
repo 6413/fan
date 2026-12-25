@@ -25,8 +25,26 @@ module fan.network;
 import std;
 
 #if defined(FAN_NETWORK)
+#if defined(FAN_WEB)
+extern "C" int fan_web_connection_debug(char* out, int size); // fan/web/uv_web.cpp
+#endif
 namespace fan {
   namespace network {
+    std::vector<debug_value_t> connection_debug() {
+      std::vector<debug_value_t> out;
+    #if defined(FAN_WEB)
+      char text[2048];
+      std::string_view left(text, (std::size_t)fan_web_connection_debug(text, sizeof(text)));
+      while (!left.empty()) {
+        std::string_view line = left.substr(0, left.find('\n'));
+        left.remove_prefix(std::min(left.size(), line.size() + 1));
+        if (auto tab = line.find('\t'); tab != line.npos) {
+          out.push_back({std::string(line.substr(0, tab)), std::string(line.substr(tab + 1))});
+        }
+      }
+    #endif
+      return out;
+    }
     
     struct getaddrinfo_t::getaddrinfo_data_t {
       uv_getaddrinfo_t getaddrinfo_handle;

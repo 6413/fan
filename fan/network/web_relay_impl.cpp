@@ -7,6 +7,10 @@ module;
 #undef max
 #include <openssl/evp.h>
 #include <openssl/sha.h>
+#if defined(__linux__)
+  #include <linux/sockios.h>
+  #include <sys/ioctl.h>
+#endif
 
 module fan.network.web_relay;
 
@@ -21,6 +25,11 @@ namespace fan::network {
     constexpr std::size_t low = 256 * 1024;
     // a slow browser loses datagrams instead of getting them seconds late
     constexpr std::size_t datagrams_high = 512 * 1024;
+    // Datagrams on their way to the page, counted by what it says has arrived: at most this many seconds of what the
+    // line carries, at least a large keyframe. Without it a line a little slower than the stream filled the system's
+    // and the proxy's buffers with megabytes, everything came over a second late
+    constexpr double ahead_seconds = 0.2;
+    constexpr double ahead_min = 320 * 1024, ahead_max = 2 << 20;
 
     enum op_e : std::uint8_t { op_more = 0, op_text = 1, op_binary = 2, op_close = 8, op_ping = 9, op_pong = 10 };
     enum class mode_e { http, connecting, tcp, udp };
@@ -37,6 +46,7 @@ namespace fan::network {
     sockaddr_storage target {};
     std::unordered_set<conn_t*> clients;
     int open_handles = 2;
+    int next_id = 1;
     bool stopping = false;
 
     void handle_closed() {
@@ -69,6 +79,15 @@ namespace fan::network {
       std::string accept_key;
       std::uint64_t heard = 0;
       bool pinged = false;
+      // for the page's debug numbers and the log
+      int id = 0;
+      std::uint64_t dropped = 0, sent = 0;
+      std::uint64_t probed_dropped = 0, probed_sent = 0, probed_at = 0, logged_at = 0;
+      std::size_t queue_peak = 0;
+      std::uint64_t arrived = 0; // bytes, by the page
+      std::uint64_t arrived_then = 0, arrived_at = 0;
+      double line = 0; // bytes a second that arrive
+      std::uint64_t counts = 0; // since when the page tells
       char buffer[65536];
 
       uv_stream_t* browser_stream() { return reinterpret_cast<uv_stream_t*>(&browser); }
@@ -196,10 +215,96 @@ namespace fan::network {
         return;
       }
       send_frame(c, op_binary, data, size);
+      if (!c->closing) {
+        c->sent += size;
+        c->queue_peak = std::max(c->queue_peak, uv_stream_get_write_queue_size(c->browser_stream()));
+      }
       if (!c->closing && c->mode == mode_e::tcp && !c->target_paused && uv_stream_get_write_queue_size(c->browser_stream()) > high) {
         c->target_paused = true;
         uv_read_stop(c->target_stream());
       }
+    }
+    // The page asks once a second through each of its connections: "fan? <its time> <its own numbers>". The answer goes
+    // the way of the data and waits behind it, so the time until it is back is what the data takes
+    void probe(conn_t* c, std::string_view text) {
+      std::uint64_t now = uv_now(c->relay->loop);
+      std::size_t queue = uv_stream_get_write_queue_size(c->browser_stream());
+      int kernel = 0;
+    #if defined(__linux__)
+      uv_os_fd_t fd;
+      if (uv_fileno(reinterpret_cast<uv_handle_t*>(&c->browser), &fd) == 0) {
+        ioctl(fd, SIOCOUTQ, &kernel);
+      }
+    #endif
+      double kbps = c->probed_at && now > c->probed_at ? (c->sent - c->probed_sent) * 8.0 / (now - c->probed_at) : 0;
+      std::uint64_t lost = c->dropped - c->probed_dropped;
+      std::size_t peak = std::max(c->queue_peak, queue);
+      auto number = [](double v) { return std::to_string((long long)v); };
+      text.remove_prefix(std::min<std::size_t>(text.size(), 5));
+      std::string_view time = text.substr(0, text.find(' '));
+      // sent back as it came: only a number
+      if (time.empty() || time.size() > 24 || time.find_first_not_of("0123456789.") != time.npos) {
+        return;
+      }
+      std::string answer = "fan! " + std::string(time) + " " + number(queue / 1024.0) + " " + number(peak / 1024.0) + " " +
+        number(kernel / 1024.0) + " " + std::to_string(c->dropped) + " " + number(kbps);
+      if (c->mode == mode_e::udp && c->relay->options.log) {
+        std::string page(text.substr(time.size(), 360));
+        for (char& ch : page) {
+          ch = ch >= ' ' && ch < 127 ? ch : ' ';
+        }
+        double trip = 0;
+        if (auto at = page.find("trip "); at != page.npos) {
+          trip = std::strtod(page.c_str() + at + 5, nullptr);
+        }
+        bool slow = lost || peak > 128 * 1024 || trip > 200;
+        std::uint64_t quiet = now - c->logged_at;
+        if ((slow && quiet > 10'000) || (kbps > 1000 && quiet > 300'000)) {
+          c->logged_at = now;
+          c->relay->options.log("web client " + std::to_string(c->id) + (slow ? " SLOW" : " fine") + ": sends " + number(kbps) +
+            " kbit/s, waiting " + number(queue / 1024.0) + " KB (peak " + number(peak / 1024.0) + "), in the socket " +
+            number(kernel / 1024.0) + " KB, dropped " + std::to_string(lost) + " now, " + std::to_string(c->dropped) +
+            " in all. The page:" + page);
+        }
+      }
+      c->probed_at = now;
+      c->probed_sent = c->sent;
+      c->probed_dropped = c->dropped;
+      c->queue_peak = 0;
+      send_frame(c, op_text, answer.data(), answer.size());
+    }
+    // "fan+ <bytes of datagrams the page has got>"
+    void arrived(conn_t* c, std::string_view text) {
+      std::uint64_t bytes = 0;
+      auto [end, failed] = std::from_chars(text.data() + 5, text.data() + text.size(), bytes);
+      if (failed != std::errc() || bytes < c->arrived || bytes > c->sent) {
+        return;
+      }
+      std::uint64_t now = uv_now(c->relay->loop);
+      c->arrived = bytes;
+      if (!c->counts) {
+        c->counts = now + 1;
+        c->arrived_then = bytes;
+        c->arrived_at = now;
+      }
+      else if (now - c->arrived_at >= 200) {
+        double rate = (bytes - c->arrived_then) * 1000.0 / (now - c->arrived_at);
+        c->line = rate > c->line ? rate : c->line + (rate - c->line) * 0.3;
+        c->arrived_then = bytes;
+        c->arrived_at = now;
+      }
+    }
+    // small ones (sound, answers) get through where a picture's packets don't
+    bool room_for(conn_t* c, std::size_t size) {
+      if (uv_stream_get_write_queue_size(c->browser_stream()) >= datagrams_high) {
+        return false;
+      }
+      double most = std::clamp(c->line * ahead_seconds, ahead_min, ahead_max);
+      // the connection only gets up to speed in the first seconds, and the stream starts with a keyframe
+      if (uv_now(c->relay->loop) - c->counts < 3000) {
+        most = std::max<double>(most, 1 << 20);
+      }
+      return !c->counts || c->sent - c->arrived < most * (size < 600 ? 2 : 1);
     }
     void message_from_browser(conn_t* c, const char* data, std::size_t size) {
       if (c->mode == mode_e::udp) {
@@ -263,7 +368,13 @@ namespace fan::network {
         switch (op) {
         case op_binary:
         case op_text:
-          if (last) {
+          if (last && op == op_text && std::string_view(text, (std::size_t)size).starts_with("fan? ")) {
+            probe(c, std::string_view(text, (std::size_t)size));
+          }
+          else if (last && op == op_text && std::string_view(text, (std::size_t)size).starts_with("fan+ ")) {
+            arrived(c, std::string_view(text, (std::size_t)size));
+          }
+          else if (last) {
             message_from_browser(c, text, (std::size_t)size);
           }
           else {
@@ -389,6 +500,8 @@ namespace fan::network {
         uv_read_start(c->target_stream(), alloc, read_target);
       }
       uv_read_start(c->browser_stream(), alloc, read_browser);
+      // it may ask for numbers (probe), a page before this one passes over text
+      send_frame(c, op_text, "fan!", 4);
       // sent along with the request already
       read_frames(c);
     }
@@ -417,8 +530,13 @@ namespace fan::network {
           uv_recv_buffer_size(reinterpret_cast<uv_handle_t*>(&c->target), &size);
           r = uv_udp_recv_start(&c->target.udp, alloc, [](uv_udp_t* u, ssize_t size, const uv_buf_t* buf, const sockaddr* from, unsigned flags) {
             auto* c = static_cast<conn_t*>(u->data);
-            if (size > 0 && from && !(flags & UV_UDP_PARTIAL) && uv_stream_get_write_queue_size(c->browser_stream()) < datagrams_high) {
-              data_from_target(c, buf->base, (std::size_t)size);
+            if (size > 0 && from && !(flags & UV_UDP_PARTIAL)) {
+              if (room_for(c, (std::size_t)size)) {
+                data_from_target(c, buf->base, (std::size_t)size);
+              }
+              else {
+                ++c->dropped;
+              }
             }
           });
         }
@@ -558,6 +676,7 @@ namespace fan::network {
         }
         auto* c = new conn_t;
         c->relay = s;
+        c->id = s->next_id++;
         uv_tcp_init(s->loop, &c->browser);
         c->browser.data = c;
         c->heard = uv_now(s->loop);

@@ -45,6 +45,18 @@ export namespace fan::web {
     std::string codec() const;
     // why there is no picture, empty when nothing is wrong
     std::string error() const;
+    // for looking into a slow stream: what the browser's decoder has waiting and how long a picture takes in it (the
+    // slowest since the last time asked), and what was skipped
+    struct debug_t {
+      int queue = 0, queue_peak = 0;
+      f64_t slowest_ms = 0;
+      std::uint64_t given = 0, pictures = 0;
+      std::uint64_t skipped_full = 0; // thrown away with a full queue, up to the next keyframe
+      std::uint64_t skipped_key = 0;  // came while a keyframe was waited for
+      std::uint64_t errors = 0;
+      bool hardware = false; // asked for: the browser does not say what it uses
+    };
+    debug_t take_debug();
 
     // each decoded picture as it comes, also those too fast to be drawn: an emscripten::EM_VAL of the browser's
     // VideoFrame, valid during the call (for picture in picture, or a recording)

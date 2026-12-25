@@ -24,6 +24,9 @@ export namespace fan::network {
       std::string target_ip = "127.0.0.1";
       std::uint16_t target_port = 0; // tcp and udp
       std::size_t max_clients = 1024;
+      // a line when a browser's datagrams come late or get lost (at most one in 10 s each), and one every 5 minutes
+      // of a busy one. Numbers only, no address
+      std::function<void(const std::string&)> log;
       uv_loop_t* loop = nullptr; // the program's own loop, no thread is made. Null: libuv's default (fan.event's)
     };
 

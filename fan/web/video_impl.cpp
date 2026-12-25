@@ -1,6 +1,7 @@
 module;
 
 #include <webgpu/webgpu.h>
+#include <emscripten.h>
 #include <emscripten/val.h>
 #include <emscripten/bind.h>
 #include <emscripten/em_js.h>
@@ -212,6 +213,8 @@ namespace fan::web {
     std::vector<packet_t> waiting;
     f64_t timestamp = 0;
     std::uint64_t frames = 0;
+    debug_t debug;
+    std::deque<std::pair<f64_t, f64_t>> given; // timestamp, when
 
     WGPUTexture texture = nullptr;
     WGPUTextureView view = nullptr;
@@ -263,12 +266,20 @@ namespace fan::web {
 
     void submit(std::span<const std::uint8_t> data, bool keyframe) {
       // a slow machine skips to the next keyframe instead of falling behind
-      if (decoder["decodeQueueSize"].as<int>() > 8) {
+      debug.queue = decoder["decodeQueueSize"].as<int>();
+      debug.queue_peak = std::max(debug.queue_peak, debug.queue);
+      if (debug.queue > 8) {
+        ++debug.skipped_full;
         need_key();
         return;
       }
       val init = val::object();
       init.set("type", keyframe ? "key" : "delta");
+      ++debug.given;
+      given.push_back({timestamp, emscripten_get_now()});
+      if (given.size() > 256) {
+        given.pop_front();
+      }
       init.set("timestamp", timestamp++);
       // a view of the wasm memory: the chunk copies it before the call returns
       init.set("data", emscripten::typed_memory_view(data.size(), data.data()));
@@ -297,6 +308,7 @@ namespace fan::web {
           }
           if (answer["supported"].as<bool>()) {
             config = c;
+            self->debug.hardware = std::string_view(hardware) == "prefer-hardware";
             found = name;
             break;
           }
@@ -343,6 +355,14 @@ namespace fan::web {
       frame.call<void>("close");
       return;
     }
+    f64_t of = frame["timestamp"].as<f64_t>();
+    while (!s->given.empty() && s->given.front().first <= of) {
+      if (s->given.front().first == of) {
+        s->debug.slowest_ms = std::max(s->debug.slowest_ms, emscripten_get_now() - s->given.front().second);
+      }
+      s->given.pop_front();
+    }
+    ++s->debug.pictures;
     // only the newest picture is shown, one that was not drawn in time gives its memory back at once
     s->drop_pending();
     if (s->on_picture && *s->on_picture) {
@@ -353,6 +373,8 @@ namespace fan::web {
   static void on_error(int id, int generation, val e) {
     if (auto s = find_state(id, generation)) {
       std::string message = e["message"].as<std::string>();
+      ++s->debug.errors;
+      s->given.clear();
       s->close();
       s->error = message;
       s->need_key();
@@ -415,6 +437,7 @@ namespace fan::web {
       s.wait_key = false;
     }
     if (s.wait_key) {
+      ++s.debug.skipped_key;
       return;
     }
     if (s.configuring) {
@@ -477,6 +500,12 @@ namespace fan::web {
   std::uint64_t video_decoder_t::frames() const { return state->frames; }
   std::string video_decoder_t::codec() const { return state->codec; }
   std::string video_decoder_t::error() const { return state->error; }
+  video_decoder_t::debug_t video_decoder_t::take_debug() {
+    auto out = state->debug;
+    state->debug.queue_peak = state->debug.queue;
+    state->debug.slowest_ms = 0;
+    return out;
+  }
 }
 
 EMSCRIPTEN_BINDINGS(fan_web_video) {

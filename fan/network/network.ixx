@@ -35,6 +35,13 @@ export namespace fan {
     struct tcp_t;
     struct udp_t;
 
+    // Where packets wait when they don't go straight to the system: in a browser they pass through web_relay_t.
+    // Names and values to show or log. Empty on the desktop
+    struct debug_value_t {
+      std::string name, value;
+    };
+    std::vector<debug_value_t> connection_debug();
+
     struct getaddrinfo_t {
       struct getaddrinfo_data_t;
       std::unique_ptr<getaddrinfo_data_t> data;

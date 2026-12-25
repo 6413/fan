@@ -155,6 +155,8 @@ export namespace fan {
       // on the thread that draws
       bool show_gpu_frame(const decode_data_t& frame, fan::graphics::shape_t& universal_image_renderer);
       void recycle(decode_data_t&) {}
+      // what the browser's decoder is doing, names and values
+      std::vector<std::pair<std::string, std::string>> debug_values();
 
       std::string name = "auto-detect";
       std::uintptr_t new_codec = 0;

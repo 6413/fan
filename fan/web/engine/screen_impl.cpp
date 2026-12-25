@@ -431,7 +431,28 @@ namespace fan::graphics {
     std::uint64_t behind = 0;        // pictures the browser's decoder keeps to itself
     fan::vec2ui size;
     std::string codec;
+    // told to debug_values: refreshed by the page's thread with a packet, once a second
+    fan::web::video_decoder_t::debug_t debug;
+    f64_t debug_at = 0;
+    f64_t waited_ms = 0, waited_told = 0; // the longest wait for the browser's picture
+    std::uint64_t late = 0; // packets whose picture did not come in time
   };
+
+  std::vector<std::pair<std::string, std::string>> screen_decode_t::debug_values() {
+    auto& s = *state;
+    std::lock_guard<std::mutex> guard(s.mutex);
+    if (!s.debug.given) {
+      return {};
+    }
+    auto& d = s.debug;
+    return {
+      {"Codec", s.codec + (d.hardware ? " (graphics card asked for)" : " (no graphics card decoder)")},
+      {"Browser's decoder", std::format("slowest {:.0f} ms, queue {} (peak {})", d.slowest_ms, d.queue, d.queue_peak)},
+      {"Waited for a picture", std::format("{:.0f} ms at most, {} too late", s.waited_told, s.late)},
+      {"Given, pictures back", std::format("{}, {}", d.given, d.pictures)},
+      {"Skipped", std::format("{} full queue, {} until a keyframe, {} errors", d.skipped_full, d.skipped_key, d.errors)},
+    };
+  }
 
   screen_decode_t::screen_decode_t() : state(std::make_shared<state_t>()) {
     // counted as they are decoded, drawn or not. The browser gives them on the page's thread
@@ -477,15 +498,23 @@ namespace fan::graphics {
       std::string codec = s->video->codec();
       std::lock_guard<std::mutex> guard(s->mutex);
       s->codec = std::move(codec);
+      if (f64_t now = emscripten_get_now(); now - s->debug_at > 1000) {
+        s->debug_at = now;
+        s->debug = s->video->take_debug();
+        s->waited_told = std::exchange(s->waited_ms, 0);
+      }
       if (s->video->size().x) {
         s->size = s->video->size();
       }
     }, false);
     lock.lock();
     // a keyframe can take the browser a while: it opens the decoder first
+    f64_t wait_from = emscripten_get_now();
     bool in_time = s.came.wait_for(lock, std::chrono::milliseconds(keyframe && !s.received ? 500 : 60), [&] {
       return s.received + s.behind >= s.sent;
     });
+    s.waited_ms = std::max(s.waited_ms, emscripten_get_now() - wait_from);
+    s.late += !in_time;
     if (!in_time) {
       if (s.received == before && s.received == s.told) {
         s.behind = std::min<std::uint64_t>(s.sent - s.received, 1000000);
