@@ -87,6 +87,9 @@ export namespace fan::graphics::gui {
   void set_font_subpixel_bgr(bool bgr);
   bool get_font_subpixel_bgr();
   bool subpixel_supported();
+  // the program does something of its own with Ctrl + wheel where the mouse is, called every frame that it does.
+  // In a browser it zooms the page anywhere else
+  void use_ctrl_wheel();
   f32_t get_font_scale();
   void set_font_scale(f32_t scale);
 

@@ -29,8 +29,10 @@ EM_JS(void, fan_web_js_input_open, (), {
   const canvas = Module.canvas;
   const send = _fan_web_input;
   const scale = () => window.devicePixelRatio || 1;
+  // sizes and places are in the page's own units, as the browser's: what is drawn follows the screen's scale and the
+  // browser's zoom. The canvas has the screen's real pixels (glfwGetFramebufferSize)
   const resize = () => {
-    const w = Math.max(1, Math.round(innerWidth * scale())), h = Math.max(1, Math.round(innerHeight * scale()));
+    const w = Math.max(1, Math.round(innerWidth)), h = Math.max(1, Math.round(innerHeight));
     canvas.style.width = '100vw';
     canvas.style.height = '100vh';
     send(6, w, h, scale(), 0);
@@ -102,6 +104,8 @@ EM_JS(void, fan_web_js_input_open, (), {
       paste_waits = { key, mods: mods(e), timer: setTimeout(release_paste, 200) };
       return;
     }
+    // the browser's own zoom, by what the keys say: a Finnish + is where a US - is
+    if (command && ['+', '-', '=', '_', '0'].includes(e.key)) return;
     // what a page does with keys on its own (find, print, save, scroll) isn't for a program. The browser's own few stay
     const typed = e.key.length == 1 || e.key == 'Dead' || e.key == 'Process';
     if (!typed || (command && !(e.shiftKey && (e.key == 'I' || e.key == 'J')) && !(key == 82 || key == 84 || key == 87 || key == 78))) {
@@ -151,7 +155,7 @@ EM_JS(void, fan_web_js_input_open, (), {
 
   const place = e => {
     const r = canvas.getBoundingClientRect();
-    send(3, (e.clientX - r.left) * scale(), (e.clientY - r.top) * scale(), e.movementX * scale(), e.movementY * scale());
+    send(3, e.clientX - r.left, e.clientY - r.top, e.movementX, e.movementY);
   };
   const button = b => b == 1 ? 2 : b == 2 ? 1 : b;
   canvas.addEventListener('pointermove', place);
@@ -184,6 +188,7 @@ EM_JS(void, fan_web_js_input_open, (), {
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   addEventListener('mouseup', e => { if (e.button >= 3) e.preventDefault(); });
   canvas.addEventListener('wheel', e => {
+    if (e.ctrlKey && !_fan_web_ctrl_wheel_used()) return; // the browser's zoom
     e.preventDefault();
     const unit = e.deltaMode == 1 ? 1 / 3 : e.deltaMode == 2 ? 1 : 1 / 100;
     send(4, -e.deltaX * unit, -e.deltaY * unit, 0, 0);
@@ -288,6 +293,7 @@ namespace {
   std::string clipboard;
   std::vector<std::uint8_t> clipboard_image;
   std::atomic<double> content_scale {1.0};
+  std::atomic<bool> ctrl_wheel_used {false};
   std::atomic<int> canvas_width {1280}, canvas_height {720};
 
   void on_page(std::function<void()> f, bool wait = false) {
@@ -361,6 +367,8 @@ extern "C" {
     }
     events.push_back({type, a, b, c, d, {}});
   }
+  EMSCRIPTEN_KEEPALIVE int fan_web_ctrl_wheel_used() { return ctrl_wheel_used; }
+  void fan_web_use_ctrl_wheel(int used) { ctrl_wheel_used = used != 0; }
   EMSCRIPTEN_KEEPALIVE void fan_web_dropped(const char* paths) {
     std::lock_guard<std::mutex> guard(mutex);
     events.push_back({e_drop, 0, 0, 0, 0, paths});
@@ -480,7 +488,11 @@ extern "C" {
           w->width = (int)e.a;
           w->height = (int)e.b;
           if (w->size) w->size(w, w->width, w->height);
-          if (w->framebuffer) w->framebuffer(w, w->width, w->height);
+          if (w->framebuffer) {
+            int width, height;
+            glfwGetFramebufferSize(w, &width, &height);
+            w->framebuffer(w, width, height);
+          }
           break;
         }
         case e_drop: {
@@ -521,7 +533,11 @@ extern "C" {
     if (width) *width = w->width;
     if (height) *height = w->height;
   }
-  void glfwGetFramebufferSize(GLFWwindow* w, int* width, int* height) { glfwGetWindowSize(w, width, height); }
+  void glfwGetFramebufferSize(GLFWwindow* w, int* width, int* height) {
+    if (width) *width = std::max(1, (int)std::lround(w->width * content_scale));
+    if (height) *height = std::max(1, (int)std::lround(w->height * content_scale));
+  }
+  float fan_web_content_scale() { return (float)content_scale; }
   void glfwSetWindowSize(GLFWwindow*, int, int) {}
   void glfwSetWindowSizeLimits(GLFWwindow*, int, int, int, int) {}
   void glfwGetWindowPos(GLFWwindow*, int* x, int* y) {

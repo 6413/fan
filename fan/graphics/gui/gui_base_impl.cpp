@@ -2252,6 +2252,18 @@ namespace fan::graphics::gui {
     return fan::vec2(columns * cell + (columns - 1) * space.x, rows * cell + (rows - 1) * space.y);
   }
 
+  // how many real pixels one unit of the gui is: letters are drawn into the atlas that much finer
+#if defined(FAN_WEB_ENGINE)
+  extern "C" float fan_web_content_scale();
+  extern "C" void fan_web_use_ctrl_wheel(int used);
+  static f32_t wanted_font_density() { return std::clamp(std::ceil(fan_web_content_scale() * 4.f) / 4.f, 1.f, 3.f); }
+#else
+  static f32_t wanted_font_density() { return 1.f; }
+#endif
+  static f32_t font_density = 1.f;
+  static bool ctrl_wheel_used = false;
+  void use_ctrl_wheel() { ctrl_wheel_used = true; }
+
   // set by load_emojis(); load_font_family() then merges the emoji font into every font
   static bool emojis_enabled = false;
 
@@ -2301,6 +2313,7 @@ namespace fan::graphics::gui {
     cfg.MergeMode = true;
     cfg.FontBuilderFlags |= ImGuiFreeTypeBuilderFlags_LoadColor;
     cfg.GlyphMinAdvanceX = font_size;
+    cfg.RasterizerDensity = font_density;
     get_io().Fonts->AddFontFromFileTTF(resolved_emoji_path.string().c_str(), font_size, &cfg, emoji_ranges);
   }
 
@@ -2641,6 +2654,7 @@ namespace fan::graphics::gui {
       }
     }
 
+    font_density = wanted_font_density();
     fonts_glyph_text() = wanted_glyph_text();
     // Chinese: its strings' characters, the language names and, at the text size, the common set
     std::string glyph_text = fonts_glyph_text();
@@ -2693,6 +2707,7 @@ namespace fan::graphics::gui {
       cjk_cfg.OversampleH = 1;
       cjk_cfg.OversampleV = 1;
       cjk_cfg.PixelSnapH = true;
+      cjk_cfg.RasterizerDensity = font_density;
       cjk_cfg.FontDataOwnedByAtlas = false;
       io.Fonts->AddFontFromMemoryTTF(cjk_data.data(), (int)cjk_data.size(), font_size, &cjk_cfg,
         full ? cjk_ranges_full.Data : cjk_ranges_small.Data);
@@ -2711,6 +2726,7 @@ namespace fan::graphics::gui {
       cfg.OversampleV = 1;
       cfg.PixelSnapH = true;
       cfg.RasterizerMultiply = font_weight;
+      cfg.RasterizerDensity = font_density;
       if (font_subpixel && subpixel_supported()) {
         cfg.FontBuilderFlags |= ImGuiFreeTypeBuilderFlags_SubpixelLcd;
         if (font_subpixel_bgr) {
@@ -2751,7 +2767,7 @@ namespace fan::graphics::gui {
       }
       font_atlas_cache::stamp(cache_key, emojis_enabled ? fan::io::file::find_relative_path("fonts/twemoji/twemoji.ttf") : std::filesystem::path());
       font_atlas_cache::stamp(cache_key, cjk.path);
-      cache_key += std::to_string(cjk.index) + "|" + std::to_string(font_weight) + "|" + std::to_string(font_subpixel && subpixel_supported()) +
+      cache_key += std::to_string(cjk.index) + "|" + std::to_string(font_weight) + "|" + std::to_string(font_density) + "|" + std::to_string(font_subpixel && subpixel_supported()) +
         std::to_string(font_subpixel_bgr) + std::to_string(emojis_enabled) + "|" + std::to_string(text_index) + "|" +
         std::to_string(io.Fonts->Flags) + "|" + std::to_string(io.Fonts->FontBuilderFlags) + "|" + std::to_string(io.Fonts->TexGlyphPadding) + "|" +
         std::to_string(std::size(font_sizes)) + "|" + glyph_text + "|" + std::to_string(io.Fonts->ConfigData.Size) + "|";
@@ -2837,6 +2853,13 @@ namespace fan::graphics::gui {
       if (wanted_glyph_text() != fonts_glyph_text()) {
         fonts_reload_pending() = true;
       }
+    }
+#if defined(FAN_WEB_ENGINE)
+    fan_web_use_ctrl_wheel(ctrl_wheel_used);
+#endif
+    ctrl_wheel_used = false;
+    if (font_density != wanted_font_density()) {
+      fonts_reload_pending() = true;
     }
     if (fonts_reload_pending()) {
       fonts_reload_pending() = false;

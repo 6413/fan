@@ -240,7 +240,8 @@ void loco_t::draw_gui() {
 void loco_t::show() {
   auto& p = *page;
   p.clear_color = renderer_state.clear_color;
-  p.wanted_size = fan::vec2i(window.get_size());
+  auto pixels = ::gui::get_io().DisplaySize, scale = ::gui::get_io().DisplayFramebufferScale;
+  p.wanted_size = fan::vec2i((int)std::lround(pixels.x * scale.x), (int)std::lround(pixels.y * scale.y));
   std::uint32_t before = p.done;
   p.wanted = before + 1;
   fan::graphics::on_page([&p] {
