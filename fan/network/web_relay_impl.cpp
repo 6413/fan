@@ -37,6 +37,11 @@ namespace fan::network {
     constexpr double ahead_seconds = 0.2;
     // a channel of WebRTC: this much not sent yet and more is dropped
     constexpr std::size_t rtc_high = 64 * 1024;
+    // Datagrams for a channel go out evenly. A small rented server stands still for a tenth of a second now and then:
+    // all that came meanwhile, half a megabyte, went out at once then and was more than the browser's socket holds.
+    // This many bytes in a ms, or three times what the stream has when that is more. What has waited too long is dropped
+    constexpr double rtc_pace = 10'000, rtc_burst = 48 * 1024;
+    constexpr std::uint64_t rtc_wait_ns = 150'000'000;
     constexpr double ahead_min = 320 * 1024, ahead_max = 2 << 20;
 
     enum op_e : std::uint8_t { op_more = 0, op_text = 1, op_binary = 2, op_close = 8, op_ping = 9, op_pong = 10 };
@@ -66,6 +71,7 @@ namespace fan::network {
     std::mutex rtc_mutex;
     std::vector<rtc_event_t> rtc_events;
     uv_async_t rtc_wake;
+    uv_timer_t rtc_timer; // runs while something waits for its turn
     bool rtc = false;
   #endif
     bool stopping = false;
@@ -116,6 +122,12 @@ namespace fan::network {
       std::string host; // what the browser calls this server
       int peer = -1;    // its WebRTC connection
       int channel = -1; // open: the datagrams go here
+      std::deque<std::pair<std::uint64_t, std::string>> rtc_queue; // since when, ns
+      std::size_t rtc_waiting = 0; // bytes in it
+      double rtc_room = 0;         // bytes that may go now
+      std::uint64_t rtc_room_at = 0;
+      double rtc_rate = 0;         // bytes in a ms that come
+      std::uint64_t rtc_came = 0, rtc_came_at = 0;
       char buffer[65536];
 
       uv_stream_t* browser_stream() { return reinterpret_cast<uv_stream_t*>(&browser); }
@@ -372,12 +384,64 @@ namespace fan::network {
         }
       }
     }
-    // false: no room, it is dropped
-    bool rtc_send(conn_t* c, const char* data, std::size_t size) {
-      if (rtcGetBufferedAmount(c->channel) >= (int)rtc_high) {
-        return false;
+    // what may go now of what waits, true when that was all
+    bool rtc_flush(conn_t* c, std::uint64_t now) {
+      double passed = (now - c->rtc_room_at) / 1e6;
+      c->rtc_room = std::min(c->rtc_room + passed * std::max(rtc_pace, c->rtc_rate * 3), rtc_burst);
+      c->rtc_room_at = now;
+      auto pop = [&] {
+        c->rtc_waiting -= c->rtc_queue.front().second.size();
+        c->rtc_queue.pop_front();
+      };
+      while (!c->rtc_queue.empty()) {
+        auto& [since, data] = c->rtc_queue.front();
+        if (c->channel < 0 || now - since > rtc_wait_ns) {
+          ++c->dropped;
+          pop();
+          continue;
+        }
+        if (c->rtc_room <= 0 || rtcGetBufferedAmount(c->channel) >= (int)rtc_high) {
+          return false;
+        }
+        if (rtcSendMessage(c->channel, data.data(), (int)data.size()) >= 0) {
+          c->rtc_sent += data.size();
+        }
+        else {
+          ++c->dropped;
+        }
+        c->rtc_room -= (double)data.size();
+        pop();
       }
-      return rtcSendMessage(c->channel, data, (int)size) >= 0;
+      return true;
+    }
+    void rtc_turn(uv_timer_t* timer) {
+      auto* s = static_cast<state_t*>(timer->data);
+      std::uint64_t now = uv_hrtime();
+      bool all = true;
+      for (auto* c : s->clients) {
+        if (!c->rtc_queue.empty()) {
+          all = rtc_flush(c, now) && all;
+        }
+      }
+      if (all) {
+        uv_timer_stop(timer);
+      }
+    }
+    void rtc_send(conn_t* c, const char* data, std::size_t size) {
+      std::uint64_t now = uv_hrtime();
+      c->rtc_came += size;
+      if (now - c->rtc_came_at >= 1'000'000'000) {
+        c->rtc_rate = c->rtc_came_at ? c->rtc_came / ((now - c->rtc_came_at) / 1e6) : 0;
+        c->rtc_came = 0;
+        c->rtc_came_at = now;
+      }
+      c->rtc_queue.emplace_back(now, std::string(data, size));
+      c->rtc_waiting += size;
+      c->queue_peak = std::max(c->queue_peak, c->rtc_waiting);
+      auto* timer = &c->relay->rtc_timer;
+      if (!rtc_flush(c, now) && !uv_is_active(reinterpret_cast<uv_handle_t*>(timer))) {
+        uv_timer_start(timer, rtc_turn, 1, 1);
+      }
     }
   #else
     void rtc_close(conn_t*) {}
@@ -415,7 +479,7 @@ namespace fan::network {
       int kernel = 0;
     #if defined(FAN_WEB_RTC)
       if (rtc) {
-        queue = (std::size_t)std::max(rtcGetBufferedAmount(c->channel), 0);
+        queue = c->rtc_waiting + (std::size_t)std::max(rtcGetBufferedAmount(c->channel), 0);
       }
     #endif
     #if defined(__linux__)
@@ -801,12 +865,7 @@ namespace fan::network {
             if (size > 0 && from && !(flags & UV_UDP_PARTIAL)) {
             #if defined(FAN_WEB_RTC)
               if (c->channel >= 0) {
-                if (rtc_send(c, buf->base, (std::size_t)size)) {
-                  c->rtc_sent += size;
-                }
-                else {
-                  ++c->dropped;
-                }
+                rtc_send(c, buf->base, (std::size_t)size);
                 return;
               }
             #endif
@@ -985,8 +1044,9 @@ namespace fan::network {
       sctp.minRetransmitTimeoutMs = 40;
       rtcSetSctpSettings(&sctp);
       uv_async_init(s->loop, &s->rtc_wake, rtc_pick_up);
-      s->rtc_wake.data = s;
-      ++s->open_handles;
+      uv_timer_init(s->loop, &s->rtc_timer);
+      s->rtc_wake.data = s->rtc_timer.data = s;
+      s->open_handles += 2;
       s->rtc = true;
     }
   #endif
@@ -1022,6 +1082,7 @@ namespace fan::network {
   #if defined(FAN_WEB_RTC)
     if (s->rtc) {
       uv_close(reinterpret_cast<uv_handle_t*>(&s->rtc_wake), done);
+      uv_close(reinterpret_cast<uv_handle_t*>(&s->rtc_timer), done);
     }
   #endif
   }
