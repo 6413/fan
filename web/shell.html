@@ -7,7 +7,7 @@
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #1a1a1a; }
   #canvas { display: block; outline: none; }
-  #msg { position: fixed; inset: 0; display: none; place-items: center; color: #ddd; font: 16px sans-serif; }
+  #msg { position: fixed; inset: 0; display: none; place-items: center; color: #ddd; background: #1a1a1a; font: 16px sans-serif; }
 </style>
 </head>
 <body>
@@ -23,13 +23,36 @@
     if (part) fail('Loading ' + Math.floor(100 * part[1] / part[2]) + ' %');
   };
   Module.onRuntimeInitialized = () => document.getElementById('msg').style.display = 'none';
+  // The browser can lose the graphics card: its driver started over, or a game took all of its memory. Nothing made on
+  // it is left then and the canvas stays black, so the page starts again. Not by itself while it shares a screen, that
+  // would end, nor when it keeps happening
+  function lost(why) {
+    var before = [];
+    try { before = JSON.parse(sessionStorage.fanLost || '[]'); } catch {}
+    before = before.slice(-9).concat({ at: Date.now(), why });
+    try { sessionStorage.fanLost = JSON.stringify(before); } catch {}
+    console.error('the graphics card was lost: ' + why);
+    if (!Module.fanDisplay && before.filter(l => Date.now() - l.at < 60000).length < 4) return location.reload();
+    fail('The browser lost the graphics card. Click to start the page again' + (Module.fanDisplay ? ', your share ends then' : ''));
+    document.getElementById('msg').onclick = () => location.reload();
+  }
   (async () => {
     if (!window.isSecureContext) return fail('This page needs https');
     fail('Loading');
     var adapter = navigator.gpu && await navigator.gpu.requestAdapter();
+    // right after it was lost the browser may need a moment to have it again
+    for (var i = 0; navigator.gpu && !adapter && sessionStorage.fanLost && i < 20; ++i) {
+      await new Promise(done => setTimeout(done, 500));
+      adapter = await navigator.gpu.requestAdapter();
+    }
     if (!adapter) return fail('WebGPU is not available in this browser');
     Module.preinitializedWebGPUDevice = await adapter.requestDevice({
       requiredFeatures: ['dual-source-blending'].filter(name => adapter.features.has(name)) // coloured letter edges
+    });
+    Module.preinitializedWebGPUDevice.lost.then(info => info.reason != 'destroyed' && lost(info.message || 'no reason given'));
+    Module.preinitializedWebGPUDevice.addEventListener('uncapturederror', e => {
+      Module.fanGpuErrors = (Module.fanGpuErrors || 0) + 1;
+      Module.fanGpuError = e.error.constructor.name + ': ' + e.error.message.slice(0, 200);
     });
     var s = document.createElement('script');
     s.src = 'index.js';

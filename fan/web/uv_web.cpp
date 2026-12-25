@@ -44,6 +44,17 @@ EM_JS(char*, fan_web_js_relay, (), {
   return stringToNewUTF8((location.protocol == 'https:' ? 'wss://' : 'ws://') + location.host + '/fan');
 });
 
+// what went wrong with the page's drawing (web/shell.html keeps it): "name\tvalue\n" lines
+EM_JS(char*, fan_web_js_page_debug, (), {
+  let text = 'Graphics errors\t' + (Module['fanGpuErrors'] ? Module['fanGpuErrors'] + ', last ' + Module['fanGpuError'].replace(/\s+/g, ' ') : 'none') + '\n';
+  try {
+    for (const l of JSON.parse(sessionStorage.fanLost || '[]').slice(-3)) {
+      text += 'Graphics card lost\t' + Math.round((Date.now() - l.at) / 1000) + ' s ago: ' + l.why.replace(/\s+/g, ' ').slice(0, 200) + '\n';
+    }
+  } catch {}
+  return stringToNewUTF8(text);
+});
+
 // Datagrams over WebRTC, which is udp: a lost one does not hold up those after it. On the page's thread. The relay
 // answers through the WebSocket, and it is the only one asked: no other server is in it
 EM_JS(void, fan_web_js_rtc_open, (void* id), {
@@ -1439,6 +1450,11 @@ extern "C" int fan_web_connection_debug(char* out, int size) {
   put("Sent from here", "%llu packets over WebRTC, %llu over WebSocket, %llu had no connection", (unsigned long long)sent_rtc.load(),
     (unsigned long long)sent_ws.load(), (unsigned long long)sent_nowhere.load());
   put("Stream reconnects", "%llu", (unsigned long long)l.reconnects);
+  if (emscripten_is_main_runtime_thread()) {
+    char* page = fan_web_js_page_debug();
+    s += page;
+    std::free(page);
+  }
   int n = std::min((int)s.size(), size - 1);
   std::memcpy(out, s.data(), n);
   out[n] = 0;

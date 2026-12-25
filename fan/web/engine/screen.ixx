@@ -25,6 +25,9 @@ export namespace fan {
         fan::vec2ui Resolution = 0;
         std::uint32_t LineSize = 0;
       } Geometry;
+      // as on Windows: whether an HDR screen is shared, and how bright it comes out
+      std::atomic<bool> hdr_active {false};
+      std::atomic<f32_t> hdr_exposure {1.f};
     };
 
     struct camera_device_t {

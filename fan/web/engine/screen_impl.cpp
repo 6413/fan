@@ -20,9 +20,14 @@ EM_JS(void, fan_web_js_capture_open, (int id, int camera, const char* device, in
       return;
     }
     c.frame?.close();
-    c.frame = frame;
-    _fan_web_capture_frame(id, frame.displayWidth, frame.displayHeight);
+    c.raw?.close();
+    c.raw = frame;
+    c.frame = c.correct ? c.correct(frame) : frame;
+    // the picture doesn't say so itself, only the screen this page is on does
+    c.hdr ||= !camera && matchMedia('(dynamic-range: high)').matches;
+    _fan_web_capture_frame(id, frame.displayWidth, frame.displayHeight, c.hdr ? 1 : 0);
   };
+  c.again = () => c.raw && picture(c.raw.clone());
   const media = navigator.mediaDevices;
   if (!media || (!camera && !media.getDisplayMedia)) {
     setTimeout(() => end(1), 0);
@@ -76,6 +81,7 @@ EM_JS(void, fan_web_js_capture_close, (int id), {
   }
   delete Module.fanCaptures[id];
   c.frame?.close();
+  c.raw?.close();
   c.stream?.getTracks().forEach(t => { t.onended = null; t.stop(); });
   if (c.stream && Module.fanDisplay == c.stream) {
     Module.fanDisplay = null;
@@ -84,6 +90,76 @@ EM_JS(void, fan_web_js_capture_close, (int id), {
   if (c.encoder && c.encoder.state != 'closed') {
     c.encoder.close();
   }
+});
+// How bright the shared picture comes out, 1 leaves it alone. The browser asks the system for an 8 bit picture of an HDR
+// screen too, and what was over white is lost in that. So this is a curve and not a factor: white stays white
+EM_JS(void, fan_web_js_capture_light, (int id, float light), {
+  const c = Module.fanCaptures?.[id];
+  if (!c || (c.light ?? 1) == light) {
+    return;
+  }
+  c.light = light;
+  if (light == 1) {
+    c.correct = null;
+    c.again();
+    return;
+  }
+  if (!c.gl) {
+    const canvas = new OffscreenCanvas(16, 16);
+    const gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false });
+    if (!gl) {
+      return;
+    }
+    const program = gl.createProgram();
+    const add = (type, source) => {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    };
+    add(gl.VERTEX_SHADER, 'attribute vec2 at; varying vec2 uv; void main() { uv = vec2(at.x, 1.0 - at.y); gl_Position = vec4(at * 2.0 - 1.0, 0.0, 1.0); }');
+    add(gl.FRAGMENT_SHADER, 'precision highp float; varying vec2 uv; uniform sampler2D picture; uniform float curve; ' +
+      'void main() { gl_FragColor = vec4(pow(texture2D(picture, uv).rgb, vec3(curve)), 1.0); }');
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      console.log('HDR light: ' + gl.getProgramInfoLog(program));
+      return;
+    }
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 2, 0, 0, 2]), gl.STATIC_DRAW);
+    const at = gl.getAttribLocation(program, 'at');
+    gl.enableVertexAttribArray(at);
+    gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) {
+      gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE);
+    }
+    for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) {
+      gl.texParameteri(gl.TEXTURE_2D, filter, gl.NEAREST);
+    }
+    c.gl = gl;
+    c.curve = gl.getUniformLocation(program, 'curve');
+  }
+  c.correct = frame => {
+    const gl = c.gl;
+    if (gl.isContextLost()) {
+      return frame;
+    }
+    const w = frame.displayWidth;
+    const h = frame.displayHeight;
+    if (gl.canvas.width != w || gl.canvas.height != h) {
+      gl.canvas.width = w;
+      gl.canvas.height = h;
+      gl.viewport(0, 0, w, h);
+    }
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+    // about what the same setting does to the middle tones in the Windows app
+    gl.uniform1f(c.curve, Math.pow(c.light, -0.55));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    return new VideoFrame(gl.canvas, { timestamp: frame.timestamp, alpha: 'discard' });
+  };
+  c.again();
 });
 // codec: 0 h264, 1 hevc, 2 av1. What the browser can't encode becomes the next best it can
 EM_JS(void, fan_web_js_encode, (int id, int keyframe, int configure, int codec, int width, int height, int bitrate, int fps, int constant, int software), {
@@ -184,6 +260,8 @@ namespace fan::graphics {
     bool asked = false;       // the dialog is open, or the picture came already
     std::uint64_t pictures = 0, taken = 0;
     std::uint32_t width = 0, height = 0;
+    bool hdr = false;         // of an HDR screen, as far as the page can tell
+    f32_t light = 1.f;
     bool ended = false, failed = false;
     bool encoder_failed = false;
     std::vector<encode_data_t> packets;
@@ -290,6 +368,8 @@ namespace fan::graphics {
       s.id = id;
       s.asked = true;
       s.pictures = s.taken = 0;
+      s.light = 1.f;
+      s.hdr = false;
       s.ended = s.failed = s.encoder_failed = false;
       {
         std::lock_guard<std::mutex> guard(captures_mutex);
@@ -299,6 +379,13 @@ namespace fan::graphics {
       on_page([id, camera = (bool)camera_active_, device = camera_id_, fps = std::max(config_.frame_rate, 1)] {
         fan_web_js_capture_open(id, camera, device.c_str(), fps);
       }, false);
+      lock.lock();
+    }
+    if (f32_t light = camera_active_ ? 1.f : std::clamp(mdscr.hdr_exposure.load(), 0.2f, 2.f); s.pictures && light != s.light) {
+      s.light = light;
+      int id = s.id;
+      lock.unlock();
+      on_page([id, light] { fan_web_js_capture_light(id, light); }, false);
       lock.lock();
     }
     // the dialog stays open as long as the person takes, a still screen brings a picture now and then
@@ -323,6 +410,7 @@ namespace fan::graphics {
     s.last_read = now;
     mdscr.Geometry.Resolution = {s.width, s.height};
     mdscr.Geometry.LineSize = s.width * 4;
+    mdscr.hdr_active = s.hdr || s.light != 1.f;
     lock.unlock();
     if (!capturing_.exchange(true)) {
       resolution_manager.detect_and_set_optimal(*this);
@@ -575,9 +663,10 @@ namespace fan::graphics {
 }
 
 extern "C" {
-  EMSCRIPTEN_KEEPALIVE void fan_web_capture_frame(int id, int width, int height) {
+  EMSCRIPTEN_KEEPALIVE void fan_web_capture_frame(int id, int width, int height, int hdr) {
     fan::graphics::capture_event(id, [&](auto& s) {
       ++s.pictures;
+      s.hdr = hdr;
       s.width = width;
       s.height = height;
     });
