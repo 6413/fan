@@ -600,6 +600,24 @@ namespace fan::audio {
     stop();
   }
 
+  std::vector<std::pair<std::string, std::string>> debug() {
+    std::vector<std::pair<std::string, std::string>> out;
+  #if defined(FAN_WEB)
+    if (char* text = fan::web_audio::debug()) {
+      std::string_view left(text);
+      while (!left.empty()) {
+        std::string_view line = left.substr(0, left.find('\n'));
+        left.remove_prefix(std::min(left.size(), line.size() + 1));
+        if (auto tab = line.find('\t'); tab != line.npos) {
+          out.emplace_back(line.substr(0, tab), line.substr(tab + 1));
+        }
+      }
+      std::free(text);
+    }
+  #endif
+    return out;
+  }
+
   bool microphone_capture_t::start(callback_t cb, const std::string& device_id) {
     stop();
     error.clear();

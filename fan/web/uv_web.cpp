@@ -342,12 +342,22 @@ namespace {
   }
 #endif
 
+  // datagrams of this side, by the way they went
+  std::atomic<std::uint64_t> sent_rtc {0}, sent_ws {0}, sent_nowhere {0};
+
   void send_now(socket_t& s, const std::string& data) {
     if (s.rtc_open && fan_web_js_rtc_send(&s, data.data(), (int)data.size(), 0)) {
+      ++sent_rtc;
       return;
     }
     if (s.ws) {
       emscripten_websocket_send_binary(s.ws, (void*)data.data(), data.size());
+      if (s.url.ends_with("/udp")) {
+        ++sent_ws;
+      }
+    }
+    else {
+      ++sent_nowhere;
     }
   }
   void close_now(socket_t& s) {
@@ -1144,6 +1154,9 @@ extern "C" {
     else if (n->ws && n->out.size() < 64) {
       n->out.push_back(std::move(packet));
     }
+    else {
+      ++sent_nowhere;
+    }
     return size;
   }
   int uv_udp_send(uv_udp_send_t* req, uv_udp_t* u, const uv_buf_t bufs[], unsigned int count, const sockaddr* address, uv_udp_send_cb cb) {
@@ -1423,6 +1436,8 @@ extern "C" int fan_web_connection_debug(char* out, int size) {
   put("Page to program", "%.0f ms, worst %.0f", l.handover.last, l.handover.worst());
   put("Packets not read yet", "%.0f, worst %.0f, dropped %llu", l.unread.last, l.unread.worst(), (unsigned long long)l.dropped_in);
   put("Waiting to go out", "%.0f KB, worst %.0f, dropped %llu", l.unsent.last, l.unsent.worst(), (unsigned long long)l.dropped_out);
+  put("Sent from here", "%llu packets over WebRTC, %llu over WebSocket, %llu had no connection", (unsigned long long)sent_rtc.load(),
+    (unsigned long long)sent_ws.load(), (unsigned long long)sent_nowhere.load());
   put("Stream reconnects", "%llu", (unsigned long long)l.reconnects);
   int n = std::min((int)s.size(), size - 1);
   std::memcpy(out, s.data(), n);

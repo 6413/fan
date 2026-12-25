@@ -32,4 +32,6 @@ namespace fan::web_audio {
     std::uint64_t recorded;
   };
   stats_t stats();
+  // "name\tvalue\n" lines about every open device and what the browser did to them. To free, may be null
+  char* debug();
 }

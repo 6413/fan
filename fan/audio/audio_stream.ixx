@@ -77,6 +77,9 @@ export namespace fan::audio {
   using microphone_device_t = loopback_device_t;
   std::vector<microphone_device_t> get_microphone_devices();
 
+  // Names and values about the open devices, to show or log. Empty where the system plays and records by itself
+  std::vector<std::pair<std::string, std::string>> debug();
+
   struct microphone_capture_t {
     using callback_t = std::function<void(const f32_t* pcm, std::uint32_t frame_count)>;
 

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -19,10 +20,36 @@
 
 EM_JS_DEPS(fan_web_audio, "$emscriptenGetAudioObject,$UTF8ToString,$stringToNewUTF8");
 
+// what the browser did to the sound, the last of it, for fan::audio::debug
+EM_JS(void, fan_web_js_audio_note, (const char* text), {
+  const log = Module.fanAudioLog ??= [];
+  log.push([performance.now(), UTF8ToString(text)]);
+  if (log.length > 24) log.shift();
+});
+EM_JS(char*, fan_web_js_audio_debug, (int context), {
+  const audio = context && emscriptenGetAudioObject(context);
+  const lines = [];
+  if (audio) {
+    lines.push('Browser sound\t' + audio.state + ', ' + audio.sampleRate + ' Hz, at ' + audio.currentTime.toFixed(1) + ' s, output ' +
+      (audio.sinkId ? 'picked' : 'default') + ', delay ' + Math.round(((audio.baseLatency || 0) + (audio.outputLatency || 0)) * 1000) + ' ms');
+  }
+  for (const [slot, m] of Object.entries(Module.fanMics ?? {})) {
+    const t = (m.stream ?? (m.shared && Module.fanDisplay))?.getAudioTracks()[0];
+    lines.push((m.shared ? 'Shared sound, browser ' : 'Microphone, browser ') + slot + '\t' + (t ? t.readyState + (t.muted ? ', MUTED by the browser or system' : '') +
+      (t.enabled ? '' : ', DISABLED') + (m.source ? ', connected' : ', NOT CONNECTED') : m.shared ? 'no sound shared' : 'waiting for the permission'));
+  }
+  const now = performance.now();
+  for (const [at, text] of Module.fanAudioLog ?? []) {
+    lines.push('Sound, ' + ((now - at) / 1000).toFixed(0) + ' s ago\t' + text);
+  }
+  return stringToNewUTF8(lines.join('\n') + '\n');
+});
+
 // sound may start only after the person did something on the page
 EM_JS(void, fan_web_js_audio_unlock, (int context), {
   const audio = emscriptenGetAudioObject(context);
   const resume = () => audio.state == 'suspended' && audio.resume();
+  audio.addEventListener('statechange', () => (Module.fanAudioLog ??= []).push([performance.now(), 'the browser sound is ' + audio.state]));
   for (const event of ['pointerdown', 'pointerup', 'keydown', 'touchend']) {
     document.addEventListener(event, resume, true);
   }
@@ -32,7 +59,9 @@ EM_JS(void, fan_web_js_audio_sink, (int context, const char* id), {
   const audio = emscriptenGetAudioObject(context);
   const wanted = UTF8ToString(id);
   if (audio.setSinkId && (audio.sinkId || '') != wanted) {
-    audio.setSinkId(wanted).catch(() => {});
+    const log = Module.fanAudioLog ??= [];
+    audio.setSinkId(wanted).then(() => log.push([performance.now(), 'output changed to ' + (wanted ? 'the picked one' : 'the default')]))
+      .catch(e => log.push([performance.now(), 'output not changed: ' + e.message]));
   }
 });
 // fan has its own noise suppression, echo cancelling and gain: the browser's would work against them
@@ -62,7 +91,15 @@ EM_JS(void, fan_web_js_mic_open, (int context, int node, int slot, int generatio
     mic.stream = stream;
     mic.source = audio.createMediaStreamSource(stream);
     mic.source.connect(target);
-    stream.getAudioTracks()[0].onended = () => mics[slot] == mic && failed('the microphone was disconnected');
+    const track = stream.getAudioTracks()[0];
+    const log = Module.fanAudioLog ??= [];
+    log.push([performance.now(), 'microphone open' + (track.muted ? ', MUTED' : '')]);
+    track.onmute = () => log.push([performance.now(), 'microphone MUTED by the browser or system']);
+    track.onunmute = () => log.push([performance.now(), 'microphone no longer muted']);
+    track.onended = () => {
+      log.push([performance.now(), 'microphone ended']);
+      mics[slot] == mic && failed('the microphone was disconnected');
+    };
     audio.resume();
     Module.fanAudioDevices?.refresh();
   }).catch(e => mics[slot]?.generation == generation &&
@@ -133,6 +170,8 @@ namespace fan::web_audio {
     void* user = nullptr;
     std::atomic<bool> open {false};
     std::atomic<std::uint32_t> written {0}, read {0};
+    std::atomic<std::uint32_t> skipped {0};  // blocks of the microphone with no room left for them
+    std::atomic<double> served {0};          // when a callback last ran
     float ring[ring_frames * channels] {};
   };
 
@@ -180,6 +219,7 @@ namespace fan::web_audio {
       const auto& in = inputs[0];
       std::uint32_t frames = in.samplesPerChannel, at = d.written.load(std::memory_order_relaxed);
       if (ring_frames - (at - d.read.load(std::memory_order_acquire)) < frames) {
+        d.skipped.fetch_add(1, std::memory_order_relaxed);
         return true;
       }
       const float* left = in.data;
@@ -240,12 +280,14 @@ namespace fan::web_audio {
               }
               d.read.store(at + period, std::memory_order_release);
               d.record(d.user, block, period);
+              d.served.store(emscripten_get_now(), std::memory_order_relaxed);
             }
             continue;
           }
           std::uint32_t at = d.written.load(std::memory_order_relaxed);
           for (; at - d.read.load(std::memory_order_acquire) <= ahead - period; at += period) {
             d.play(d.user, block, period);
+            d.served.store(emscripten_get_now(), std::memory_order_relaxed);
             for (std::uint32_t i = 0; i < period; ++i) {
               std::memcpy(d.ring + ((at + i) % ring_frames) * channels, block + i * channels, channels * sizeof(float));
             }
@@ -255,6 +297,18 @@ namespace fan::web_audio {
       }
       emscripten_futex_wait(&signal, seen, 1000);
     }
+  }
+
+  // The page has one output for everything it plays. The one somebody picked stays while its device is open, also when
+  // another opens that doesn't care and says ""
+  static void pick_sink() {
+    const char* id = "";
+    for (auto& d : devices) {
+      if (d.used && !d.microphone && !d.id.empty()) {
+        id = d.id.c_str();
+      }
+    }
+    fan_web_js_audio_sink(context, id);
   }
 
   // the browser's side of a device, once its audio thread is up
@@ -276,7 +330,7 @@ namespace fan::web_audio {
       fan_web_js_mic_open(context, d.node, d.slot, d.generation, d.id.c_str());
     }
     else {
-      fan_web_js_audio_sink(context, d.id.c_str());
+      pick_sink();
     }
   }
 
@@ -341,6 +395,7 @@ namespace fan::web_audio {
       d->open.store(true, std::memory_order_release);
     }
     wake();
+    fan_web_js_audio_note(shared ? "shared sound opened" : microphone ? "microphone asked for" : "an output opened");
     attach(*d);
     return d;
   }
@@ -363,9 +418,15 @@ namespace fan::web_audio {
       if (d->microphone) {
         fan_web_js_mic_close(d->slot);
       }
-      std::lock_guard<std::mutex> guard(lock);
-      d->open.store(false, std::memory_order_release);
-      d->used = false;
+      {
+        std::lock_guard<std::mutex> guard(lock);
+        d->open.store(false, std::memory_order_release);
+        d->used = false;
+      }
+      fan_web_js_audio_note(d->shared ? "shared sound closed" : d->microphone ? "microphone closed" : "an output closed");
+      if (!d->microphone && worklet_ready) {
+        pick_sink();
+      }
       return true;
     });
   }
@@ -386,6 +447,31 @@ namespace fan::web_audio {
   stats_t stats() {
     return {played.load(), missed.load(), recorded.load()};
   }
+
+  char* debug() {
+    return on_page([] {
+      std::string s;
+      char line[200];
+      double now = emscripten_get_now();
+      for (auto& d : devices) {
+        if (!d.used) {
+          continue;
+        }
+        double served = d.served.load(std::memory_order_relaxed);
+        std::snprintf(line, sizeof(line), "%s %d\t%.1f s %s, %u frames waiting, %u blocks lost, last %s\n",
+          d.shared ? "Shared sound" : d.microphone ? "Microphone" : "Output", d.slot, (d.microphone ? d.written.load() : d.read.load()) / 48000.0,
+          d.microphone ? "recorded" : "played", d.written.load() - d.read.load(), d.skipped.load(),
+          served ? (std::to_string((int)(now - served)) + " ms ago").c_str() : "never");
+        s += line;
+      }
+      std::snprintf(line, sizeof(line), "Sound not ready in time\t%.1f s of %.1f s\n", missed.load() / 48000.0, played.load() / 48000.0);
+      s += line;
+      char* browser = fan_web_js_audio_debug(context);
+      s += browser;
+      std::free(browser);
+      return strdup(s.c_str());
+    });
+  }
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void fan_web_mic_failed(int slot, int generation, const char* reason) {
@@ -404,6 +490,7 @@ namespace fan::web_audio {
   void close(device_t*) {}
   void list(bool, void*, void (*)(void*, const char*, const char*)) {}
   stats_t stats() { return {}; }
+  char* debug() { return nullptr; }
 }
 
 #endif

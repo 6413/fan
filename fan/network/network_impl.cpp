@@ -33,7 +33,7 @@ namespace fan {
     std::vector<debug_value_t> connection_debug() {
       std::vector<debug_value_t> out;
     #if defined(FAN_WEB)
-      char text[2048];
+      char text[4096];
       std::string_view left(text, (std::size_t)fan_web_connection_debug(text, sizeof(text)));
       while (!left.empty()) {
         std::string_view line = left.substr(0, left.find('\n'));
