@@ -28,7 +28,11 @@ export namespace fan::web {
     // false without WebCodecs: an old browser, or a page that is neither https nor localhost
     static bool supported();
 
-    void decode(std::span<const std::uint8_t> packet, bool keyframe);
+    // number: the caller's own for the packet, picture_number() gives it back with its picture. False when the packet
+    // was skipped (a keyframe is waited for, or too many wait in the browser): no picture will come of it
+    bool decode(std::span<const std::uint8_t> packet, bool keyframe, std::uint64_t number = 0);
+    // the number of the packet the newest picture is of, right already in on_picture
+    std::uint64_t picture_number() const;
     // puts the newest decoded picture into the texture, true when there was a new one. Call once a frame
     bool update(WGPUDevice device);
     // forgets the stream and its picture, the next one starts with a keyframe

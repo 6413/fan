@@ -197,6 +197,11 @@ namespace fan::web {
     struct packet_t {
       std::vector<std::uint8_t> data;
       bool keyframe;
+      std::uint64_t number;
+    };
+    struct given_t {
+      f64_t timestamp, when;
+      std::uint64_t number;
     };
 
     int id = 0;
@@ -214,7 +219,8 @@ namespace fan::web {
     f64_t timestamp = 0;
     std::uint64_t frames = 0;
     debug_t debug;
-    std::deque<std::pair<f64_t, f64_t>> given; // timestamp, when
+    std::deque<given_t> given;
+    std::uint64_t picture_number = 0;
 
     WGPUTexture texture = nullptr;
     WGPUTextureView view = nullptr;
@@ -264,19 +270,19 @@ namespace fan::web {
       want_key = true;
     }
 
-    void submit(std::span<const std::uint8_t> data, bool keyframe) {
+    bool submit(std::span<const std::uint8_t> data, bool keyframe, std::uint64_t number) {
       // a slow machine skips to the next keyframe instead of falling behind
       debug.queue = decoder["decodeQueueSize"].as<int>();
       debug.queue_peak = std::max(debug.queue_peak, debug.queue);
       if (debug.queue > 8) {
         ++debug.skipped_full;
         need_key();
-        return;
+        return false;
       }
       val init = val::object();
       init.set("type", keyframe ? "key" : "delta");
       ++debug.given;
-      given.push_back({timestamp, emscripten_get_now()});
+      given.push_back({timestamp, emscripten_get_now(), number});
       if (given.size() > 256) {
         given.pop_front();
       }
@@ -284,6 +290,7 @@ namespace fan::web {
       // a view of the wasm memory: the chunk copies it before the call returns
       init.set("data", emscripten::typed_memory_view(data.size(), data.data()));
       decoder.call<void>("decode", global("EncodedVideoChunk").new_(init));
+      return true;
     }
 
     // Takes a reference of its own: the decoder can be gone when the browser answers
@@ -336,7 +343,7 @@ namespace fan::web {
       self->waiting.clear();
       for (auto& p : waiting) {
         if (!self->wait_key) {
-          self->submit(p.data, p.keyframe);
+          self->submit(p.data, p.keyframe, p.number);
         }
       }
       co_return val::undefined();
@@ -356,9 +363,10 @@ namespace fan::web {
       return;
     }
     f64_t of = frame["timestamp"].as<f64_t>();
-    while (!s->given.empty() && s->given.front().first <= of) {
-      if (s->given.front().first == of) {
-        s->debug.slowest_ms = std::max(s->debug.slowest_ms, emscripten_get_now() - s->given.front().second);
+    while (!s->given.empty() && s->given.front().timestamp <= of) {
+      if (s->given.front().timestamp == of) {
+        s->debug.slowest_ms = std::max(s->debug.slowest_ms, emscripten_get_now() - s->given.front().when);
+        s->picture_number = s->given.front().number;
       }
       s->given.pop_front();
     }
@@ -412,17 +420,17 @@ namespace fan::web {
 
   bool video_decoder_t::supported() { return !global("VideoDecoder").isUndefined(); }
 
-  void video_decoder_t::decode(std::span<const std::uint8_t> packet, bool keyframe) {
+  bool video_decoder_t::decode(std::span<const std::uint8_t> packet, bool keyframe, std::uint64_t number) {
     auto& s = *state;
     if (packet.empty() || !supported()) {
-      return;
+      return false;
     }
     // a packet marked as a keyframe that starts no stream is played on like the others, decoding can't begin with it
     std::string kind = keyframe ? detect_codec(packet) : std::string();
     keyframe = !kind.empty();
     if (keyframe) {
       if (kind == s.failed_kind) {
-        return;
+        return false;
       }
       if (!s.configuring) {
         auto stream = read_stream(kind, packet);
@@ -438,17 +446,17 @@ namespace fan::web {
     }
     if (s.wait_key) {
       ++s.debug.skipped_key;
-      return;
+      return false;
     }
     if (s.configuring) {
-      s.waiting.push_back({{packet.begin(), packet.end()}, keyframe});
+      s.waiting.push_back({{packet.begin(), packet.end()}, keyframe, number});
+      return true;
     }
-    else if (s.open()) {
-      s.submit(packet, keyframe);
+    if (s.open()) {
+      return s.submit(packet, keyframe, number);
     }
-    else {
-      s.need_key();
-    }
+    s.need_key();
+    return false;
   }
 
   bool video_decoder_t::update(WGPUDevice device) {
@@ -497,6 +505,7 @@ namespace fan::web {
   bool video_decoder_t::take_keyframe_request() { return std::exchange(state->want_key, false); }
   WGPUTextureView video_decoder_t::view() const { return state->view; }
   fan::vec2ui video_decoder_t::size() const { return state->size; }
+  std::uint64_t video_decoder_t::picture_number() const { return state->picture_number; }
   std::uint64_t video_decoder_t::frames() const { return state->frames; }
   std::string video_decoder_t::codec() const { return state->codec; }
   std::string video_decoder_t::error() const { return state->error; }

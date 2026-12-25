@@ -427,8 +427,11 @@ namespace fan::graphics {
     fan::graphics::image_t image = fan::graphics::image_t::invalid(); // the thread that draws
     std::mutex mutex;
     std::condition_variable came;
-    std::uint64_t sent = 0, received = 0, told = 0;
+    std::uint64_t sent = 0;          // packets given, the number of the last one. Never starts over: a picture of before can still come
+    std::uint64_t received = 0, told = 0;
+    std::uint64_t answered = 0;      // the last packet whose picture came, or that was skipped
     std::uint64_t behind = 0;        // pictures the browser's decoder keeps to itself
+    bool opening = true;             // no picture yet since it was opened
     fan::vec2ui size;
     std::string codec;
     // told to debug_values: refreshed by the page's thread with a packet, once a second
@@ -462,6 +465,12 @@ namespace fan::graphics {
         {
           std::lock_guard<std::mutex> guard(s->mutex);
           ++s->received;
+          s->opening = false;
+          std::uint64_t number = s->video->picture_number();
+          s->answered = std::max(s->answered, number);
+          // A picture that was only late once is no decoder that keeps some. This stayed counted for good: nothing was
+          // waited for from then on, a picture that came right after was shown with the next one, or not at all
+          s->behind = std::min(s->behind, s->sent - std::min(number, s->sent));
         }
         s->came.notify_all();
       }
@@ -477,7 +486,10 @@ namespace fan::graphics {
   void screen_decode_t::close() {
     on_page([s = state] { if (s->video) s->video->reset(); }, false);
     std::lock_guard<std::mutex> guard(state->mutex);
-    state->sent = state->received = state->told = state->behind = 0;
+    state->told = state->received;
+    state->answered = state->sent;
+    state->behind = 0;
+    state->opening = true;
   }
 
   screen_decode_t::decode_data_t screen_decode_t::decode(void* data, std::uintptr_t length, fan::graphics::shape_t&) {
@@ -490,11 +502,10 @@ namespace fan::graphics {
     std::span<const std::uint8_t> packet((const std::uint8_t*)data, length);
     bool keyframe = !fan::web::detect_codec(packet).empty();
     std::unique_lock<std::mutex> lock(s.mutex);
-    std::uint64_t before = s.received;
-    ++s.sent;
+    std::uint64_t number = ++s.sent;
     lock.unlock();
-    on_page([s = state, copy = std::vector<std::uint8_t>(packet.begin(), packet.end()), keyframe] {
-      s->video->decode(copy, keyframe);
+    on_page([s = state, copy = std::vector<std::uint8_t>(packet.begin(), packet.end()), keyframe, number] {
+      bool taken = s->video->decode(copy, keyframe, number);
       std::string codec = s->video->codec();
       std::lock_guard<std::mutex> guard(s->mutex);
       s->codec = std::move(codec);
@@ -506,22 +517,21 @@ namespace fan::graphics {
       if (s->video->size().x) {
         s->size = s->video->size();
       }
+      if (!taken) {
+        s->answered = std::max(s->answered, number);
+        s->came.notify_all();
+      }
     }, false);
     lock.lock();
     // a keyframe can take the browser a while: it opens the decoder first
     f64_t wait_from = emscripten_get_now();
-    bool in_time = s.came.wait_for(lock, std::chrono::milliseconds(keyframe && !s.received ? 500 : 60), [&] {
-      return s.received + s.behind >= s.sent;
+    bool in_time = s.came.wait_for(lock, std::chrono::milliseconds(keyframe && s.opening ? 500 : 60), [&] {
+      return s.answered + s.behind >= number;
     });
     s.waited_ms = std::max(s.waited_ms, emscripten_get_now() - wait_from);
     s.late += !in_time;
     if (!in_time) {
-      if (s.received == before && s.received == s.told) {
-        s.behind = std::min<std::uint64_t>(s.sent - s.received, 1000000);
-      }
-      else {
-        s.behind = s.sent - s.received;
-      }
+      s.behind = number - s.answered;
     }
     decoder_.codec_name_ = s.codec;
     if (s.received != s.told) {
