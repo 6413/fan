@@ -617,7 +617,7 @@ local module_files = {
   "fan/types/flat_hash_map.ixx", "fan/types/bitset.ixx", "fan/memory/memory.ixx",
   "fan/math/math.ixx", "fan/math/intersection.ixx", "fan/system/time.ixx", "fan/utils/mpl.ixx",
   "fan/utils/utility.ixx", "fan/utils/i18n.ixx", "fan/debug/formatter.ixx", "fan/debug/print_error.ixx", "fan/debug/print.ixx",
-  "fan/utils/random.ixx", "fan/debug/log_dispatcher.ixx", "fan/utils/crypto.ixx", "fan/network/network_crypto.ixx", "fan/system/process.ixx",
+  "fan/utils/random.ixx", "fan/debug/log_dispatcher.ixx", "fan/utils/crypto.ixx", "fan/network/network_crypto.ixx", "fan/network/web_relay.ixx", "fan/system/process.ixx",
   "fan/system/dynamic_library.ixx", "fan/system/hot_reload.ixx",
   "fan/io/io_types.ixx", "fan/io/directory.ixx", "fan/io/file.ixx", "fan/io/io_prompt.ixx",
   "fan/event/event_types.ixx", "fan/event/event.ixx", "fan/event/uv_raw.ixx", "fan/utils/compression.ixx"
@@ -643,7 +643,7 @@ local feature_modules = {
   },
   FAN_JSON = { "fan/types/json.ixx" },
   FAN_FMT = { "fan/utils/fmt.ixx" },
-  FAN_NETWORK = { "fan/network/network.ixx", "fan/network/network_socket.ixx", "fan/network/web_relay.ixx", "fan/graphics/2D/graphics_network.ixx" },
+  FAN_NETWORK = { "fan/network/network.ixx", "fan/network/network_socket.ixx", "fan/graphics/2D/graphics_network.ixx" },
   FAN_AUDIO = { "fan/audio/audio.ixx" },
   FAN_AUDIO_STREAM = { "fan/audio/audio_stream.ixx" },
   FAN_PHYSICS_2D = { "fan/physics/b2_integration.ixx", "fan/physics/physics_common_context.ixx", "fan/graphics/physics_shapes.ixx", "fan/physics/vehicle_controller.ixx" },
