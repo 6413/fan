@@ -1,0 +1,153 @@
+diff --git a/usrsctplib/netinet/sctp_indata.c b/usrsctplib/netinet/sctp_indata.c
+index fbfcb05..629b44e 100755
+--- a/usrsctplib/netinet/sctp_indata.c
++++ b/usrsctplib/netinet/sctp_indata.c
+@@ -3759,6 +3759,13 @@ sctp_strike_gap_ack_chunks(struct sctp_tcb *stcb, struct sctp_association *asoc,
+ 	}
+ }
+ 
++/*
++ * One the peer has, where order means nothing: skipped over too. Else each
++ * told skip went only as far as the next one it has, one loss in a round trip.
++ */
++#define FAN_PASSABLE(chk) ((chk)->sent == SCTP_DATAGRAM_ACKED && \
++    ((chk)->rec.data.rcv_flags & SCTP_DATA_UNORDERED))
++
+ struct sctp_tmit_chunk *
+ sctp_try_advance_peer_ack_point(struct sctp_tcb *stcb,
+     struct sctp_association *asoc)
+@@ -3773,7 +3780,8 @@ sctp_try_advance_peer_ack_point(struct sctp_tcb *stcb,
+ 	TAILQ_FOREACH_SAFE(tp1, &asoc->sent_queue, sctp_next, tp2) {
+ 		if (tp1->sent != SCTP_FORWARD_TSN_SKIP &&
+ 		    tp1->sent != SCTP_DATAGRAM_RESEND &&
+-		    tp1->sent != SCTP_DATAGRAM_NR_ACKED) {
++		    tp1->sent != SCTP_DATAGRAM_NR_ACKED &&
++		    !FAN_PASSABLE(tp1)) {
+ 			/* no chance to advance, out of here */
+ 			break;
+ 		}
+@@ -3832,7 +3840,8 @@ sctp_try_advance_peer_ack_point(struct sctp_tcb *stcb,
+ 		 * the next chunk.
+ 		 */
+ 		if ((tp1->sent == SCTP_FORWARD_TSN_SKIP) ||
+-		    (tp1->sent == SCTP_DATAGRAM_NR_ACKED)) {
++		    (tp1->sent == SCTP_DATAGRAM_NR_ACKED) ||
++		    FAN_PASSABLE(tp1)) {
+ 			/* advance PeerAckPoint goes forward */
+ 			if (SCTP_TSN_GT(tp1->rec.data.tsn, asoc->advanced_peer_ack_point)) {
+ 				asoc->advanced_peer_ack_point = tp1->rec.data.tsn;
+@@ -4429,7 +4438,7 @@ again:
+ 				send_forward_tsn(stcb, asoc);
+ 			} else if (lchk) {
+ 				/* try to FR fwd-tsn's that get lost too */
+-				if (lchk->rec.data.fwd_tsn_cnt >= 3) {
++				if (1) { /* as long as the peer is behind: at most each 10 ms, see there */
+ 					send_forward_tsn(stcb, asoc);
+ 				}
+ 			}
+@@ -5287,7 +5296,7 @@ again:
+ 				send_forward_tsn(stcb, asoc);
+ 			} else if (lchk) {
+ 				/* try to FR fwd-tsn's that get lost too */
+-				if (lchk->rec.data.fwd_tsn_cnt >= 3) {
++				if (1) { /* as long as the peer is behind: at most each 10 ms, see there */
+ 					send_forward_tsn(stcb, asoc);
+ 				}
+ 			}
+diff --git a/usrsctplib/netinet/sctp_output.c b/usrsctplib/netinet/sctp_output.c
+index c24ecd2..c42e25e 100644
+--- a/usrsctplib/netinet/sctp_output.c
++++ b/usrsctplib/netinet/sctp_output.c
+@@ -83,6 +83,12 @@
+ #endif
+ #endif
+ 
++/*
++ * After a loss less may be on the way, as with tcp: a video that nothing sends
++ * again came too late for it. Always this much may be.
++ */
++#define FAN_LEAST_WINDOW(w) ((w) > 262144u ? (w) : 262144u)
++
+ #define SCTP_MAX_GAPS_INARRAY 4
+ struct sack_track {
+ 	uint8_t right_edge;	/* mergable on the right edge */
+@@ -8552,7 +8558,7 @@ sctp_med_chunk_output(struct sctp_inpcb *inp,
+ 			    (net->flight_size == 0)) {
+ 				(*stcb->asoc.cc_functions.sctp_cwnd_new_transmission_begins)(stcb, net);
+ 			}
+-			if (net->flight_size >= net->cwnd) {
++			if (net->flight_size >= FAN_LEAST_WINDOW(net->cwnd)) {
+ 				/* skip this network, no room - can't fill */
+ 				if (SCTP_BASE_SYSCTL(sctp_logging_level) & SCTP_CWND_LOGGING_ENABLE) {
+ 					sctp_log_cwnd(stcb, net, 3,
+@@ -8618,7 +8624,7 @@ again_one_more_time:
+ 		tsns_sent = 0xa;
+ 		if (TAILQ_EMPTY(&asoc->control_send_queue) &&
+ 		    TAILQ_EMPTY(&asoc->asconf_send_queue) &&
+-		    (net->flight_size >= net->cwnd)) {
++		    (net->flight_size >= FAN_LEAST_WINDOW(net->cwnd))) {
+ 			/* Nothing on control or asconf and flight is full, we can skip
+ 			 * even in the CMT case.
+ 			 */
+@@ -9168,7 +9174,7 @@ again_one_more_time:
+ 		    (net->dest_state & SCTP_ADDR_PF)) {
+ 			goto no_data_fill;
+ 		}
+-		if (net->flight_size >= net->cwnd) {
++		if (net->flight_size >= FAN_LEAST_WINDOW(net->cwnd)) {
+ 			goto no_data_fill;
+ 		}
+ 		if ((asoc->sctp_cmt_on_off > 0) &&
+@@ -9244,7 +9250,7 @@ again_one_more_time:
+ 					*reason_code = 1;
+ 					break;
+ 				}
+-				if (net->flight_size >= net->cwnd) {
++				if (net->flight_size >= FAN_LEAST_WINDOW(net->cwnd)) {
+ 					/* skip this net, no room for data */
+ 					*reason_code = 2;
+ 					break;
+@@ -10302,7 +10308,7 @@ sctp_chunk_retransmission(struct sctp_inpcb *inp,
+ 			 * if no FR in progress skip destination that have
+ 			 * flight_size > cwnd.
+ 			 */
+-			if (net->flight_size >= net->cwnd) {
++			if (net->flight_size >= FAN_LEAST_WINDOW(net->cwnd)) {
+ 				continue;
+ 			}
+ 		} else {
+@@ -10951,6 +10957,22 @@ send_forward_tsn(struct sctp_tcb *stcb,
+ 	unsigned int cnt_of_skipped = 0;
+ 
+ 	SCTP_TCB_LOCK_ASSERT(stcb);
++	/*
++	 * The peer answers each of these at once, and each answer asked for the
++	 * next one: with a few losses in a round trip they multiplied until the
++	 * line was full of them. What is skipped here goes with the next.
++	 */
++	{
++		struct timeval now, since;
++
++		(void)SCTP_GETTIME_TIMEVAL(&now);
++		since = now;
++		timevalsub(&since, &asoc->fan_told_skip);
++		if (since.tv_sec == 0 && since.tv_usec >= 0 && since.tv_usec < 10000) {
++			return;
++		}
++		asoc->fan_told_skip = now;
++	}
+ 	TAILQ_FOREACH(chk, &asoc->control_send_queue, sctp_next) {
+ 		if (chk->rec.chunk_id.id == SCTP_FORWARD_CUM_TSN) {
+ 			/* mark it to unsent */
+diff --git a/usrsctplib/netinet/sctp_structs.h b/usrsctplib/netinet/sctp_structs.h
+index 894137a..4b3acfa 100755
+--- a/usrsctplib/netinet/sctp_structs.h
++++ b/usrsctplib/netinet/sctp_structs.h
+@@ -979,6 +979,7 @@ struct sctp_association {
+ 	/* The Advanced Peer Ack Point, as required by the PR-SCTP */
+ 	/* (A1 in Section 4.2) */
+ 	uint32_t advanced_peer_ack_point;
++	struct timeval fan_told_skip; /* when it was last told, see send_forward_tsn */
+ 
+ 	/*
+ 	 * The highest consequetive TSN at the bottom of the mapping array

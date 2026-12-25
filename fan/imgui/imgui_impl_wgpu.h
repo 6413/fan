@@ -57,6 +57,13 @@ IMGUI_IMPL_API void ImGui_ImplWGPU_RenderDrawData(ImDrawData* draw_data, WGPURen
 IMGUI_IMPL_API bool ImGui_ImplWGPU_CreateDeviceObjects();
 IMGUI_IMPL_API void ImGui_ImplWGPU_InvalidateDeviceObjects();
 
+// fan: subpixel (ClearType-like) text, as in the Vulkan backend. Where the device blends each colour by itself
+// (dual-source blending), asked once before the fonts are made. The atlas has to have its letters three texels a pixel
+// wide (OversampleH 3): each of them is one colour stripe
+IMGUI_IMPL_API void ImGui_ImplWGPU_CheckSubpixelText(WGPUDevice device);
+IMGUI_IMPL_API bool ImGui_ImplWGPU_HasSubpixelText();
+IMGUI_IMPL_API void ImGui_ImplWGPU_SetSubpixelAtlas(bool enabled, bool bgr); // bgr: the stripes go blue, green, red. Before the device objects are made
+
 // [BETA] Selected render state data shared with callbacks.
 // This is temporarily stored in GetPlatformIO().Renderer_RenderState during the ImGui_ImplWGPU_RenderDrawData() call.
 // (Please open an issue if you feel you need access to more data)

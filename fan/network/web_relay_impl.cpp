@@ -7,6 +7,9 @@ module;
 #undef max
 #include <openssl/evp.h>
 #include <openssl/sha.h>
+#if defined(FAN_WEB_RTC)
+  #include <rtc/rtc.h>
+#endif
 #if defined(__linux__)
   #include <linux/sockios.h>
   #include <sys/ioctl.h>
@@ -32,6 +35,8 @@ namespace fan::network {
     // than the stream filled the system's and the proxy's buffers with megabytes, everything came over a second late
     constexpr std::uint64_t late_ms = 150, late_long_ms = 400;
     constexpr double ahead_seconds = 0.2;
+    // a channel of WebRTC: this much not sent yet and more is dropped
+    constexpr std::size_t rtc_high = 64 * 1024;
     constexpr double ahead_min = 320 * 1024, ahead_max = 2 << 20;
 
     enum op_e : std::uint8_t { op_more = 0, op_text = 1, op_binary = 2, op_close = 8, op_ping = 9, op_pong = 10 };
@@ -50,6 +55,19 @@ namespace fan::network {
     std::unordered_set<conn_t*> clients;
     int open_handles = 2;
     int next_id = 1;
+  #if defined(FAN_WEB_RTC)
+    // libdatachannel calls from its own threads: what it says is picked up in the loop
+    struct rtc_event_t {
+      enum kind_e { answer, opened, closed, message, text } kind;
+      int peer;
+      int channel;
+      std::string data;
+    };
+    std::mutex rtc_mutex;
+    std::vector<rtc_event_t> rtc_events;
+    uv_async_t rtc_wake;
+    bool rtc = false;
+  #endif
     bool stopping = false;
 
     void handle_closed() {
@@ -85,6 +103,7 @@ namespace fan::network {
       // for the page's debug numbers and the log
       int id = 0;
       std::uint64_t dropped = 0, sent = 0;
+      std::uint64_t rtc_sent = 0; // of its own: `sent` is held against what the page says has arrived by the WebSocket
       std::uint64_t probed_dropped = 0, probed_sent = 0, probed_at = 0, logged_at = 0;
       std::size_t queue_peak = 0;
       std::uint64_t arrived = 0; // bytes, by the page
@@ -94,6 +113,9 @@ namespace fan::network {
       std::deque<std::pair<std::uint64_t, std::uint64_t>> on_way; // `sent` after a datagram, and when it was sent
       std::uint64_t trip = 0;       // the shortest time one took to get there and be told, ms
       std::uint64_t late_since = 0; // 0: they come in time
+      std::string host; // what the browser calls this server
+      int peer = -1;    // its WebRTC connection
+      int channel = -1; // open: the datagrams go here
       char buffer[65536];
 
       uv_stream_t* browser_stream() { return reinterpret_cast<uv_stream_t*>(&browser); }
@@ -109,11 +131,13 @@ namespace fan::network {
       delete c;
       relay->handle_closed();
     }
+    void rtc_close(conn_t* c);
     void close(conn_t* c) {
       if (c->closing) {
         return;
       }
       c->closing = true;
+      rtc_close(c);
       c->relay->clients.erase(c);
       uv_close(reinterpret_cast<uv_handle_t*>(&c->browser), handle_closed);
       if (c->has_target) {
@@ -212,6 +236,153 @@ namespace fan::network {
       send_frame(c, op_close, body, 2);
     }
 
+    // ---- WebRTC ----
+    // The page offers, in its WebSocket: "fan: offer\n<sdp>", and gets "fan: answer\n<sdp>". It opens one channel where
+    // nothing is sent again or put in order. "fan: stop": it lost it, back to the WebSocket
+  #if defined(FAN_WEB_RTC)
+    void rtc_say(void* relay, state_t::rtc_event_t e) {
+      auto* s = static_cast<state_t*>(relay);
+      bool first;
+      {
+        std::lock_guard<std::mutex> guard(s->rtc_mutex);
+        first = s->rtc_events.empty();
+        s->rtc_events.push_back(std::move(e));
+      }
+      if (first) {
+        uv_async_send(&s->rtc_wake);
+      }
+    }
+    void rtc_close(conn_t* c) {
+      if (c->channel >= 0) {
+        rtcDeleteDataChannel(c->channel);
+        c->channel = -1;
+      }
+      if (c->peer >= 0) {
+        rtcDeletePeerConnection(c->peer);
+        c->peer = -1;
+      }
+    }
+    void rtc_offer(conn_t* c, std::string sdp) {
+      using event_t = state_t::rtc_event_t;
+      if (!c->relay->rtc || c->mode != mode_e::udp) {
+        return;
+      }
+      rtc_close(c);
+      rtcConfiguration config {};
+      config.enableIceUdpMux = true;
+      config.portRangeBegin = config.portRangeEnd = c->relay->options.rtc_port;
+      int peer = rtcCreatePeerConnection(&config);
+      if (peer < 0) {
+        return;
+      }
+      c->peer = peer;
+      rtcSetUserPointer(peer, c->relay);
+      rtcSetGatheringStateChangeCallback(peer, [](int peer, rtcGatheringState state, void* relay) {
+        if (state != RTC_GATHERING_COMPLETE) {
+          return;
+        }
+        std::string sdp(16384, 0);
+        int size = rtcGetLocalDescription(peer, sdp.data(), (int)sdp.size());
+        sdp.resize(size > 0 ? size - 1 : 0);
+        rtc_say(relay, {event_t::answer, peer, -1, std::move(sdp)});
+      });
+      rtcSetStateChangeCallback(peer, [](int peer, rtcState state, void* relay) {
+        if (state == RTC_FAILED || state == RTC_CLOSED || state == RTC_DISCONNECTED) {
+          rtc_say(relay, {event_t::closed, peer, -1, {}});
+        }
+      });
+      rtcSetDataChannelCallback(peer, [](int peer, int channel, void* relay) {
+        rtc_say(relay, {event_t::opened, peer, channel, {}});
+      });
+      if (rtcSetRemoteDescription(peer, sdp.c_str(), "offer") < 0) {
+        rtc_close(c);
+      }
+    }
+    void rtc_answer(conn_t* c, std::string sdp) {
+      if (sdp.empty() || c->closing || c->ending) {
+        return;
+      }
+      // Behind an address translation (a rented server mostly) this machine does not know the address it is reached
+      // at. The browser does: it is what it called the server
+      struct ask_t {
+        uv_getaddrinfo_t req;
+        state_t* relay;
+        int peer;
+        std::string sdp;
+      };
+      auto* ask = new ask_t {{}, c->relay, c->peer, std::move(sdp)};
+      ask->req.data = ask;
+      auto done = [](uv_getaddrinfo_t* req, int status, addrinfo* found) {
+        std::unique_ptr<ask_t> ask(static_cast<ask_t*>(req->data));
+        char ip[64] = {};
+        if (status == 0 && found) {
+          uv_ip4_name(reinterpret_cast<sockaddr_in*>(found->ai_addr), ip, sizeof(ip));
+        }
+        uv_freeaddrinfo(found);
+        if (status == UV_ECANCELED) {
+          return;
+        }
+        for (auto* c : ask->relay->clients) {
+          if (c->peer != ask->peer || c->ending) {
+            continue;
+          }
+          std::string& sdp = ask->sdp;
+          if (ip[0] && sdp.find(std::string(" ") + ip + " ") == sdp.npos) {
+            std::string line = "a=candidate:77 1 UDP 2113937151 " + std::string(ip) + " " +
+              std::to_string(c->relay->options.rtc_port) + " typ host\r\n";
+            std::size_t at = sdp.find("a=end-of-candidates");
+            sdp.insert(at == sdp.npos ? sdp.size() : at, line);
+          }
+          std::string text = "fan: answer\n" + sdp;
+          send_frame(c, op_text, text.data(), text.size());
+          break;
+        }
+      };
+      std::string host = c->host.substr(0, c->host.find(':'));
+      bool plain = !host.empty() && host.size() < 254;
+      for (unsigned char ch : host) {
+        plain = plain && (std::isalnum(ch) || ch == '.' || ch == '-');
+      }
+      addrinfo hints {};
+      hints.ai_family = AF_INET;
+      hints.ai_socktype = SOCK_DGRAM;
+      if (!plain || uv_getaddrinfo(c->relay->loop, &ask->req, done, host.c_str(), nullptr, &hints) != 0) {
+        done(&ask->req, UV_EAI_NONAME, nullptr);
+      }
+    }
+    void rtc_event(conn_t* c, state_t::rtc_event_t& e);
+    void message_from_browser(conn_t* c, const char* data, std::size_t size);
+    void rtc_pick_up(uv_async_t* async) {
+      auto* s = static_cast<state_t*>(async->data);
+      std::vector<state_t::rtc_event_t> events;
+      {
+        std::lock_guard<std::mutex> guard(s->rtc_mutex);
+        events.swap(s->rtc_events);
+      }
+      for (auto& e : events) {
+        // none: its connection is gone, or was opened again since
+        auto found = std::ranges::find_if(s->clients, [&](conn_t* c) {
+          return e.peer >= 0 ? c->peer == e.peer : c->channel == e.channel;
+        });
+        if (found != s->clients.end()) {
+          rtc_event(*found, e);
+        }
+        else if (e.kind == e.opened) {
+          rtcDeleteDataChannel(e.channel);
+        }
+      }
+    }
+    // false: no room, it is dropped
+    bool rtc_send(conn_t* c, const char* data, std::size_t size) {
+      if (rtcGetBufferedAmount(c->channel) >= (int)rtc_high) {
+        return false;
+      }
+      return rtcSendMessage(c->channel, data, (int)size) >= 0;
+    }
+  #else
+    void rtc_close(conn_t*) {}
+  #endif
+
     void data_from_target(conn_t* c, const char* data, std::size_t size) {
       if (c->ending || c->closing) {
         return;
@@ -238,17 +409,22 @@ namespace fan::network {
     }
     // The page asks once a second through each of its connections: "fan? <its time> <its own numbers>". The answer goes
     // the way of the data and waits behind it, so the time until it is back is what the data takes
-    void probe(conn_t* c, std::string_view text) {
+    void probe(conn_t* c, std::string_view text, bool rtc = false) {
       std::uint64_t now = uv_now(c->relay->loop);
       std::size_t queue = uv_stream_get_write_queue_size(c->browser_stream());
       int kernel = 0;
+    #if defined(FAN_WEB_RTC)
+      if (rtc) {
+        queue = (std::size_t)std::max(rtcGetBufferedAmount(c->channel), 0);
+      }
+    #endif
     #if defined(__linux__)
       uv_os_fd_t fd;
       if (uv_fileno(reinterpret_cast<uv_handle_t*>(&c->browser), &fd) == 0) {
         ioctl(fd, SIOCOUTQ, &kernel);
       }
     #endif
-      double kbps = c->probed_at && now > c->probed_at ? (c->sent - c->probed_sent) * 8.0 / (now - c->probed_at) : 0;
+      double kbps = c->probed_at && now > c->probed_at ? (c->sent + c->rtc_sent - c->probed_sent) * 8.0 / (now - c->probed_at) : 0;
       std::uint64_t lost = c->dropped - c->probed_dropped;
       std::size_t peak = std::max(c->queue_peak, queue);
       auto number = [](double v) { return std::to_string((long long)v); };
@@ -273,16 +449,22 @@ namespace fan::network {
         std::uint64_t quiet = now - c->logged_at;
         if ((slow && quiet > 10'000) || (kbps > 1000 && quiet > 300'000)) {
           c->logged_at = now;
-          c->relay->options.log("web client " + std::to_string(c->id) + (slow ? " SLOW" : " fine") + ": sends " + number(kbps) +
+          c->relay->options.log("web client " + std::to_string(c->id) + (rtc ? " WebRTC" : "") + (slow ? " SLOW" : " fine") + ": sends " + number(kbps) +
             " kbit/s, waiting " + number(queue / 1024.0) + " KB (peak " + number(peak / 1024.0) + "), in the socket " +
             number(kernel / 1024.0) + " KB, dropped " + std::to_string(lost) + " now, " + std::to_string(c->dropped) +
             " in all. The page:" + page);
         }
       }
       c->probed_at = now;
-      c->probed_sent = c->sent;
+      c->probed_sent = c->sent + c->rtc_sent;
       c->probed_dropped = c->dropped;
       c->queue_peak = 0;
+    #if defined(FAN_WEB_RTC)
+      if (rtc) {
+        rtcSendMessage(c->channel, answer.c_str(), -1); // -1: text
+        return;
+      }
+    #endif
       send_frame(c, op_text, answer.data(), answer.size());
     }
     // "fan+ <bytes of datagrams the page has got>"
@@ -311,6 +493,54 @@ namespace fan::network {
         c->arrived_at = now;
       }
     }
+  #if defined(FAN_WEB_RTC)
+    void rtc_event(conn_t* c, state_t::rtc_event_t& e) {
+      using event_t = state_t::rtc_event_t;
+      switch (e.kind) {
+      case event_t::answer:
+        rtc_answer(c, std::move(e.data));
+        break;
+      case event_t::opened: {
+        if (c->channel >= 0) {
+          rtcDeleteDataChannel(e.channel);
+          break;
+        }
+        c->channel = e.channel;
+        rtcSetUserPointer(e.channel, c->relay);
+        rtcSetClosedCallback(e.channel, [](int channel, void* relay) {
+          rtc_say(relay, {event_t::closed, -1, channel, {}});
+        });
+        rtcSetMessageCallback(e.channel, [](int channel, const char* data, int size, void* relay) {
+          if (size < 0) {
+            rtc_say(relay, {event_t::text, -1, channel, data});
+          }
+          else {
+            rtc_say(relay, {event_t::message, -1, channel, std::string(data, (std::size_t)size)});
+          }
+        });
+        if (c->relay->options.log) {
+          c->relay->options.log("web client " + std::to_string(c->id) + ": its datagrams go over WebRTC");
+        }
+        break;
+      }
+      case event_t::closed:
+        if (c->channel >= 0 && c->relay->options.log) {
+          c->relay->options.log("web client " + std::to_string(c->id) + ": WebRTC closed, back to the WebSocket");
+        }
+        rtc_close(c);
+        break;
+      case event_t::message:
+        message_from_browser(c, e.data.data(), e.data.size());
+        break;
+      case event_t::text:
+        if (e.data.starts_with("fan? ") && c->channel >= 0) {
+          probe(c, e.data, true);
+        }
+        break;
+      }
+    }
+  #endif
+
     // small ones (sound, answers) get through where a picture's packets don't
     bool room_for(conn_t* c, std::size_t size) {
       if (!c->counts) {
@@ -394,6 +624,17 @@ namespace fan::network {
           }
           else if (last && op == op_text && std::string_view(text, (std::size_t)size).starts_with("fan+ ")) {
             arrived(c, std::string_view(text, (std::size_t)size));
+          }
+          else if (op == op_text && std::string_view(text, (std::size_t)size).starts_with("fan: ")) {
+          #if defined(FAN_WEB_RTC)
+            std::string_view said(text, (std::size_t)size);
+            if (last && said.starts_with("fan: offer\n")) {
+              rtc_offer(c, std::string(said.substr(11)));
+            }
+            else if (said == "fan: stop") {
+              rtc_close(c);
+            }
+          #endif
           }
           else if (last) {
             message_from_browser(c, text, (std::size_t)size);
@@ -521,8 +762,14 @@ namespace fan::network {
         uv_read_start(c->target_stream(), alloc, read_target);
       }
       uv_read_start(c->browser_stream(), alloc, read_browser);
-      // it may ask for numbers (probe), a page before this one passes over text
-      send_frame(c, op_text, "fan!", 4);
+      // it may ask for numbers (probe), and offer WebRTC. A page before this one passes over text
+      std::string_view hello = "fan!";
+    #if defined(FAN_WEB_RTC)
+      if (mode == mode_e::udp && c->relay->rtc) {
+        hello = "fan! rtc";
+      }
+    #endif
+      send_frame(c, op_text, hello.data(), hello.size());
       // sent along with the request already
       read_frames(c);
     }
@@ -552,6 +799,17 @@ namespace fan::network {
           r = uv_udp_recv_start(&c->target.udp, alloc, [](uv_udp_t* u, ssize_t size, const uv_buf_t* buf, const sockaddr* from, unsigned flags) {
             auto* c = static_cast<conn_t*>(u->data);
             if (size > 0 && from && !(flags & UV_UDP_PARTIAL)) {
+            #if defined(FAN_WEB_RTC)
+              if (c->channel >= 0) {
+                if (rtc_send(c, buf->base, (std::size_t)size)) {
+                  c->rtc_sent += size;
+                }
+                else {
+                  ++c->dropped;
+                }
+                return;
+              }
+            #endif
               if (room_for(c, (std::size_t)size)) {
                 data_from_target(c, buf->base, (std::size_t)size);
               }
@@ -639,6 +897,7 @@ namespace fan::network {
             return;
           }
           c->accept_key = headers["sec-websocket-key"];
+          c->host = headers["host"];
           open_target(c, path == "/fan/udp");
           return;
         }
@@ -715,6 +974,22 @@ namespace fan::network {
       stop();
       return uv_strerror(r);
     }
+  #if defined(FAN_WEB_RTC)
+    if (options.rtc_port) {
+      rtcInitLogger(RTC_LOG_NONE, nullptr);
+      rtcSetThreadPoolSize(1);
+      rtcSctpSettings sctp {};
+      sctp.maxBurst = -1;
+      // what a line slower than the stream has waiting: more is only later. It holds what is on the way too
+      sctp.sendBufferSize = 512 * 1024;
+      sctp.minRetransmitTimeoutMs = 40;
+      rtcSetSctpSettings(&sctp);
+      uv_async_init(s->loop, &s->rtc_wake, rtc_pick_up);
+      s->rtc_wake.data = s;
+      ++s->open_handles;
+      s->rtc = true;
+    }
+  #endif
     // a browser that is gone without a word, or never finishes asking, doesn't stay here
     uv_timer_start(&s->timer, [](uv_timer_t* timer) {
       auto* s = static_cast<state_t*>(timer->data);
@@ -744,6 +1019,11 @@ namespace fan::network {
     auto done = [](uv_handle_t* h) { static_cast<state_t*>(h->data)->handle_closed(); };
     uv_close(reinterpret_cast<uv_handle_t*>(&s->listener), done);
     uv_close(reinterpret_cast<uv_handle_t*>(&s->timer), done);
+  #if defined(FAN_WEB_RTC)
+    if (s->rtc) {
+      uv_close(reinterpret_cast<uv_handle_t*>(&s->rtc_wake), done);
+    }
+  #endif
   }
 
   std::size_t web_relay_t::clients() const {

@@ -24,6 +24,10 @@ export namespace fan::network {
       std::string target_ip = "127.0.0.1";
       std::uint16_t target_port = 0; // tcp and udp
       std::size_t max_clients = 1024;
+      // Not 0: the datagrams of a page go over WebRTC, which is udp, on this one udp port, and over the WebSocket only
+      // until that is up or when it can't be. A lost one does not hold up the ones after it then. The port has to be
+      // open to the outside. Needs FAN_WEB_RTC and libdatachannel (web/libdatachannel.sh), without them it does nothing
+      std::uint16_t rtc_port = 0;
       // a line when a browser's datagrams come late or get lost (at most one in 10 s each), and one every 5 minutes
       // of a busy one. Numbers only, no address
       std::function<void(const std::string&)> log;

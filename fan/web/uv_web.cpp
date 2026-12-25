@@ -44,6 +44,66 @@ EM_JS(char*, fan_web_js_relay, (), {
   return stringToNewUTF8((location.protocol == 'https:' ? 'wss://' : 'ws://') + location.host + '/fan');
 });
 
+// Datagrams over WebRTC, which is udp: a lost one does not hold up those after it. On the page's thread. The relay
+// answers through the WebSocket, and it is the only one asked: no other server is in it
+EM_JS(void, fan_web_js_rtc_open, (void* id), {
+  if (typeof RTCPeerConnection == 'undefined') return;
+  const all = globalThis.fanRtc ??= new Map();
+  const pc = new RTCPeerConnection();
+  const channel = pc.createDataChannel('fan', { ordered: false, maxRetransmits: 0 });
+  const own = { pc, channel };
+  all.set(id, own);
+  const live = () => all.get(id) === own;
+  const lost = () => { if (live()) _fan_web_rtc_lost(id); };
+  channel.binaryType = 'arraybuffer';
+  channel.onopen = () => { if (live()) _fan_web_rtc_opened(id); };
+  channel.onclose = lost;
+  channel.onmessage = e => {
+    if (!live()) return;
+    const text = typeof e.data == 'string';
+    const data = text ? new TextEncoder().encode(e.data) : new Uint8Array(e.data);
+    const memory = _fan_web_rtc_room(data.length);
+    HEAPU8.set(data, memory);
+    _fan_web_rtc_message(id, data.length, text);
+  };
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState == 'failed' || pc.connectionState == 'disconnected') lost();
+  };
+  (async () => {
+    await pc.setLocalDescription(await pc.createOffer());
+    if (pc.iceGatheringState != 'complete') {
+      await new Promise(done => {
+        pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState == 'complete') done(); });
+        setTimeout(done, 1000);
+      });
+    }
+    if (!live()) return;
+    const offer = stringToNewUTF8('fan: offer\n' + pc.localDescription.sdp);
+    _fan_web_rtc_offer(id, offer);
+    _free(offer);
+  })().catch(lost);
+});
+EM_JS(void, fan_web_js_rtc_answer, (void* id, const char* sdp), {
+  const own = globalThis.fanRtc?.get(id);
+  own?.pc.setRemoteDescription({ type: 'answer', sdp: UTF8ToString(sdp) }).catch(() => {
+    if (globalThis.fanRtc.get(id) === own) _fan_web_rtc_lost(id);
+  });
+});
+EM_JS(void, fan_web_js_rtc_close, (void* id), {
+  const own = globalThis.fanRtc?.get(id);
+  globalThis.fanRtc?.delete(id);
+  own?.pc.close();
+});
+EM_JS(int, fan_web_js_rtc_send, (void* id, const char* data, int size, int text), {
+  const channel = globalThis.fanRtc?.get(id)?.channel;
+  if (channel?.readyState != 'open') return 0;
+  try { channel.send(text ? UTF8ToString(data, size) : HEAPU8.slice(data, data + size)); } catch { return 0; }
+  return 1;
+});
+EM_JS(int, fan_web_js_rtc_waiting, (void* id), {
+  return globalThis.fanRtc?.get(id)?.channel.bufferedAmount ?? 0;
+});
+
 // made before any other file's globals: a program may have a socket or a timer among its own, libuv lets it
 #define FAN_FIRST __attribute__((init_priority(101)))
 
@@ -67,6 +127,10 @@ namespace {
     bool answers = false; // the relay said it answers probes
     std::uint64_t received = 0, told = 0; // bytes of datagrams, and how many the relay knows of
     double told_at = 0;
+    // WebRTC beside it, where the relay has that: the datagrams go there once it is open
+    bool rtc = false, rtc_open = false, rtc_offered = false;
+    double rtc_retry = 0;
+    int rtc_failed = 0;
   };
   using socket_ptr_t = std::shared_ptr<socket_t>;
   enum class event_e { opened, message, closed, async };
@@ -105,6 +169,7 @@ namespace {
     std::uint64_t count = 0, bytes = 0, dropped_in = 0, dropped_out = 0, reconnects = 0;
     double rate = 0, kbps = 0;
     double last_datagram = 0;
+    bool rtc = false; // the datagrams go over WebRTC
     // what the relay said of its side
     double relay_queue = 0, relay_peak = 0, relay_kernel = 0, relay_kbps = 0;
     std::uint64_t relay_dropped = 0;
@@ -203,13 +268,27 @@ namespace {
         "unsent %.0f lost_out %llu rate %.0f kbps %.0f", now, l.video.last, l.other.last, l.silence.last, l.page.last,
         l.handover.last, l.unread.last, (unsigned long long)l.dropped_in, l.unsent.last, (unsigned long long)l.dropped_out,
         l.rate, l.kbps);
-      emscripten_websocket_send_utf8_text(s->ws, text);
+      if (!s->rtc_open || !fan_web_js_rtc_send(s, text, (int)std::strlen(text), 1)) {
+        emscripten_websocket_send_utf8_text(s->ws, text);
+      }
+      if (s->rtc && !s->rtc_offered && now >= s->rtc_retry) {
+        s->rtc_offered = true;
+        fan_web_js_rtc_open(s);
+      }
     }
   }
   // the relay's own words, on the page's thread
   void link_answer(socket_t& s, const char* text) {
+    if (std::strncmp(text, "fan: answer\n", 12) == 0) {
+      fan_web_js_rtc_answer(&s, text + 12);
+      return;
+    }
     if (std::strncmp(text, "fan!", 4) != 0) {
       return;
+    }
+    if (std::strcmp(text, "fan! rtc") == 0) {
+      s.rtc = s.rtc_offered = true;
+      fan_web_js_rtc_open(&s);
     }
     s.answers = true;
     auto& l = link_debug;
@@ -264,6 +343,9 @@ namespace {
 #endif
 
   void send_now(socket_t& s, const std::string& data) {
+    if (s.rtc_open && fan_web_js_rtc_send(&s, data.data(), (int)data.size(), 0)) {
+      return;
+    }
     if (s.ws) {
       emscripten_websocket_send_binary(s.ws, (void*)data.data(), data.size());
     }
@@ -271,6 +353,13 @@ namespace {
   void close_now(socket_t& s) {
     std::erase(link_debug.sockets, &s);
     if (s.ws) {
+      if (s.rtc) {
+        fan_web_js_rtc_close(&s);
+        if (std::exchange(s.rtc_open, false)) {
+          std::lock_guard<std::mutex> guard(link_debug.mutex);
+          link_debug.rtc = false;
+        }
+      }
       emscripten_websocket_close(s.ws, 1000, nullptr);
       emscripten_websocket_delete(s.ws);
       s.ws = 0;
@@ -280,6 +369,9 @@ namespace {
     std::size_t waiting = 0;
     if (s.ws) {
       emscripten_websocket_get_buffered_amount(s.ws, &waiting);
+      if (s.rtc_open) {
+        waiting += (std::size_t)fan_web_js_rtc_waiting(&s);
+      }
     }
     s.waiting.store(waiting, std::memory_order_relaxed);
     if (waiting) {
@@ -544,6 +636,20 @@ namespace {
     deliver(id);
   }
 
+  // a datagram that came, by either way. On the page's thread
+  double count_datagram(std::size_t size) {
+    double now = now_ms();
+    auto& l = link_debug;
+    std::lock_guard<std::mutex> guard(l.mutex);
+    if (l.last_datagram) {
+      l.silence.add(now - l.last_datagram);
+    }
+    l.last_datagram = now;
+    ++l.count;
+    l.bytes += size;
+    return now;
+  }
+
   // on the page's thread
   void connect_socket(void* p) {
     auto& s = *(socket_t*)p;
@@ -579,14 +685,7 @@ namespace {
       else if (e->numBytes) {
         double now = now_ms();
         if (s.url.ends_with("/udp")) {
-          auto& l = link_debug;
-          std::lock_guard<std::mutex> guard(l.mutex);
-          if (l.last_datagram) {
-            l.silence.add(now - l.last_datagram);
-          }
-          l.last_datagram = now;
-          ++l.count;
-          l.bytes += e->numBytes;
+          count_datagram(e->numBytes);
           // The relay sends only so much ahead of what is here: more would wait on the way, and all after it. Told with
           // the messages themselves, a timer comes once a second in a tab that is not seen
           s.received += e->numBytes;
@@ -608,6 +707,8 @@ namespace {
       return true;
     });
   }
+
+  std::string rtc_room;
 
   bool open_socket(net_t& n, const char* path) {
     auto s = std::make_shared<socket_t>();
@@ -1256,6 +1357,45 @@ extern "C" {
   }
 }
 
+// what the page's WebRTC says (fan_web_js_rtc_open), on the page's thread. Its socket is there: closing it takes the
+// connection out of the page's list first
+extern "C" {
+  EMSCRIPTEN_KEEPALIVE void fan_web_rtc_offer(void* p, const char* text) {
+    emscripten_websocket_send_utf8_text(((socket_t*)p)->ws, text);
+  }
+  EMSCRIPTEN_KEEPALIVE void fan_web_rtc_opened(void* p) {
+    auto& s = *(socket_t*)p;
+    s.rtc_open = true;
+    s.rtc_failed = 0;
+    std::lock_guard<std::mutex> guard(link_debug.mutex);
+    link_debug.rtc = true;
+  }
+  // back to the WebSocket, and another try later: a network that lets no udp out won't soon
+  EMSCRIPTEN_KEEPALIVE void fan_web_rtc_lost(void* p) {
+    auto& s = *(socket_t*)p;
+    fan_web_js_rtc_close(&s);
+    s.rtc_open = s.rtc_offered = false;
+    s.rtc_retry = now_ms() + (5'000 << std::min(s.rtc_failed++, 6));
+    emscripten_websocket_send_utf8_text(s.ws, "fan: stop");
+    std::lock_guard<std::mutex> guard(link_debug.mutex);
+    link_debug.rtc = false;
+  }
+  EMSCRIPTEN_KEEPALIVE char* fan_web_rtc_room(int size) {
+    rtc_room.resize((std::size_t)size);
+    return rtc_room.data();
+  }
+  EMSCRIPTEN_KEEPALIVE void fan_web_rtc_message(void* p, int size, int text) {
+    auto& s = *(socket_t*)p;
+    if (text) {
+      link_answer(s, rtc_room.c_str());
+    }
+    else if (size) {
+      double now = count_datagram((std::size_t)size);
+      to_loop({.type = event_e::message, .id = s.id, .socket = &s, .data = rtc_room, .at = now});
+    }
+  }
+}
+
 // fan::network::connection_debug: "name\tvalue\n" lines, as many as fit
 extern "C" int fan_web_connection_debug(char* out, int size) {
   auto& l = link_debug;
@@ -1269,6 +1409,7 @@ extern "C" int fan_web_connection_debug(char* out, int size) {
     std::snprintf(value, sizeof(value), format, values...);
     s += std::string(name) + "\t" + value + "\n";
   };
+  put("Stream goes over", "%s", l.rtc ? "WebRTC (UDP)" : "WebSocket (TCP)");
   if (l.relay_told) {
     put("Round trip, stream", "%.0f ms, worst %.0f", l.video.last, l.video.worst());
     put("Round trip, network", "%.0f ms, worst %.0f", l.other.last, l.other.worst());

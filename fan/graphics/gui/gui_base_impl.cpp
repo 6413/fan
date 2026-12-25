@@ -1972,6 +1972,7 @@ namespace fan::graphics::gui {
 
 #if defined(FAN_WASM)
   void init(GLFWwindow* window, WGPUDevice device, WGPUTextureFormat render_target_format) {
+    ImGui_ImplWGPU_CheckSubpixelText(device);
     init_context();
     ImGui_ImplGlfw_InitForOther(window, true);
     ImGui_ImplWGPU_InitInfo init_info;
@@ -2129,7 +2130,9 @@ namespace fan::graphics::gui {
   static bool font_subpixel = true;
   bool get_font_subpixel() { return font_subpixel; }
   bool subpixel_supported() {
-  #if defined(FAN_WASM) || !defined(IMGUI_ENABLE_FREETYPE)
+  #if defined(FAN_WASM)
+    return ImGui_ImplWGPU_HasSubpixelText();
+  #elif !defined(IMGUI_ENABLE_FREETYPE)
     return false;
   #else
     return ImGui_ImplVulkan_HasSubpixelText();
@@ -2790,6 +2793,8 @@ namespace fan::graphics::gui {
     // the backend draws the atlas the subpixel way only while it has subpixel glyphs: leaving the subpixel text
     // turned the ordinary atlas' see-through texels into white boxes around every letter
     ImGui_ImplVulkan_SetSubpixelAtlas(font_subpixel && subpixel_supported());
+  #elif defined(FAN_WASM)
+    ImGui_ImplWGPU_SetSubpixelAtlas(font_subpixel && subpixel_supported(), font_subpixel_bgr);
   #endif
 
     auto& paths = get_font_paths();
@@ -2892,6 +2897,12 @@ namespace fan::graphics::gui {
       // big letters are fine enough as they are: at most about 160 real pixels high, the atlas has to fit a texture
       f32_t density = std::clamp(160.f / font_size, 1.f, font_density);
       cfg.OversampleH = density >= 2.f ? 1 : 3;
+    #if defined(FAN_WASM)
+      // subpixel text takes each colour from its own third of a pixel. Big letters go without, the atlas has to fit
+      if (font_subpixel && subpixel_supported() && font_size * density <= 64.f) {
+        cfg.OversampleH = 3;
+      }
+    #endif
       cfg.OversampleV = 1;
       cfg.PixelSnapH = true;
       cfg.RasterizerMultiply = font_weight;

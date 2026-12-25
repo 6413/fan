@@ -28,7 +28,9 @@
     fail('Loading');
     var adapter = navigator.gpu && await navigator.gpu.requestAdapter();
     if (!adapter) return fail('WebGPU is not available in this browser');
-    Module.preinitializedWebGPUDevice = await adapter.requestDevice();
+    Module.preinitializedWebGPUDevice = await adapter.requestDevice({
+      requiredFeatures: ['dual-source-blending'].filter(name => adapter.features.has(name)) // coloured letter edges
+    });
     var s = document.createElement('script');
     s.src = 'index.js';
     document.body.appendChild(s);

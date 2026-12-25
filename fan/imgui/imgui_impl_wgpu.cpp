@@ -101,6 +101,7 @@ struct ImGui_ImplWGPU_Data
     WGPUTextureFormat       renderTargetFormat = WGPUTextureFormat_Undefined;
     WGPUTextureFormat       depthStencilFormat = WGPUTextureFormat_Undefined;
     WGPURenderPipeline      pipelineState = nullptr;
+    WGPURenderPipeline      pipelineLcd = nullptr; // fan
 
     RenderResources         renderResources;
     FrameResources*         pFrameResources = nullptr;
@@ -172,6 +173,91 @@ fn main(in: VertexOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(corrected_color, color.a);
 }
 )";
+
+// fan: the font atlas for subpixel text. The atlas is white with the coverage in alpha, a letter's texel is a third of a
+// pixel wide: the red stripe is one to the left, the blue one to the right. A shape's corners are all at one texel, no
+// stripes there. The rest is the Vulkan backend's shader
+static const char __shader_frag_lcd_wgsl[] = R"(
+enable dual_source_blending;
+struct VertexOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) color: vec4<f32>,
+    @location(1) uv: vec2<f32>,
+};
+struct Out {
+    @location(0) @blend_src(0) color: vec4<f32>,
+    @location(0) @blend_src(1) blend: vec4<f32>,
+};
+
+@group(0) @binding(1) var s: sampler;
+@group(1) @binding(0) var t: texture_2d<f32>;
+
+fn correct(a: vec3<f32>, color: vec3<f32>) -> vec3<f32> {
+    let g = vec3<f32>(1.0 / 1.8);
+    let light = clamp(dot(color, vec3<f32>(0.30, 0.59, 0.11)), 0.0, 1.0);
+    return mix(1.0 - pow(1.0 - a, g), pow(a, g), light);
+}
+
+@fragment
+fn main(in: VertexOutput) -> Out {
+    let stripe = vec2<f32>(dpdx(in.uv.x) / 3.0 * order, 0.0);
+    let grey = in.uv.x > 1.5; // u moved by 2: a text outline, no colour fringes
+    let uv = vec2<f32>(in.uv.x - select(0.0, 2.0, grey), in.uv.y);
+    let c = textureSampleLevel(t, s, uv, 0.0);
+    let left = textureSampleLevel(t, s, uv - stripe, 0.0).a;
+    let right = textureSampleLevel(t, s, uv + stripe, 0.0).a;
+    var out: Out;
+    if (stripe.x == 0.0 || min(c.r, min(c.g, c.b)) < 0.998) { // shapes, colour emoji
+        out.color = in.color * c;
+        out.blend = vec4<f32>(out.color.a);
+        return out;
+    }
+    var cov = vec3<f32>(left, c.a, right);
+    if (grey) { cov = vec3<f32>((left + c.a + right) / 3.0); }
+    cov = correct(clamp(cov, vec3<f32>(0.0), vec3<f32>(1.0)), in.color.rgb) * in.color.a;
+    let m = max(cov.r, max(cov.g, cov.b));
+    out.color = vec4<f32>(in.color.rgb, m);
+    out.blend = vec4<f32>(cov, m);
+    return out;
+}
+)";
+static bool g_ImGuiWGPUDualSource = false;
+static bool g_ImGuiWGPUSubpixelAtlas = false;
+static bool g_ImGuiWGPUBgr = false;
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+EM_JS(int, fan_wgpu_dual_source, (WGPUDevice device), {
+    return WebGPU.mgrDevice.get(device).features.has('dual-source-blending') ? 1 : 0;
+});
+// emscripten's webgpu.h has no name for the blend factors of a second colour: this pipeline is made by hand
+EM_JS(WGPURenderPipeline, fan_wgpu_lcd_pipeline, (WGPUDevice id, WGPUPipelineLayout layout, WGPUShaderModule vertex, const char* fragment,
+    int format, int depth, int samples, int bgr), {
+    const device = WebGPU.mgrDevice.get(id);
+    const desc = {
+        layout: WebGPU.mgrPipelineLayout.get(layout),
+        vertex: { module: WebGPU.mgrShaderModule.get(vertex), entryPoint: 'main', buffers: [{ arrayStride: 20, stepMode: 'vertex', attributes: [
+            { format: 'float32x2', offset: 0, shaderLocation: 0 }, { format: 'float32x2', offset: 8, shaderLocation: 1 },
+            { format: 'unorm8x4', offset: 16, shaderLocation: 2 }] }] },
+        primitive: { topology: 'triangle-list' },
+        multisample: { count: samples },
+        fragment: { module: device.createShaderModule({ code: UTF8ToString(fragment) + 'const order = ' + (bgr ? '-1.0;' : '1.0;') }), entryPoint: 'main', targets: [{
+            format: WebGPU.TextureFormat[format], blend: {
+                color: { operation: 'add', srcFactor: 'src1', dstFactor: 'one-minus-src1' },
+                alpha: { operation: 'add', srcFactor: 'one', dstFactor: 'one-minus-src1-alpha' } } }] }
+    };
+    if (depth) desc.depthStencil = { format: WebGPU.TextureFormat[depth], depthWriteEnabled: false, depthCompare: 'always' };
+    return WebGPU.mgrRenderPipeline.create(device.createRenderPipeline(desc));
+});
+#endif
+void ImGui_ImplWGPU_CheckSubpixelText(WGPUDevice device)
+{
+#ifdef __EMSCRIPTEN__
+    g_ImGuiWGPUDualSource = fan_wgpu_dual_source(device) != 0;
+#endif
+}
+bool ImGui_ImplWGPU_HasSubpixelText() { return g_ImGuiWGPUDualSource; }
+void ImGui_ImplWGPU_SetSubpixelAtlas(bool enabled, bool bgr) { g_ImGuiWGPUSubpixelAtlas = enabled; g_ImGuiWGPUBgr = bgr; ImGui::SetTextSubpixel(enabled); }
 
 static void SafeRelease(ImDrawIdx*& res)
 {
@@ -466,6 +552,9 @@ void ImGui_ImplWGPU_RenderDrawData(ImDrawData* draw_data, WGPURenderPassEncoder 
     // (Because we merged all buffers into a single one, we maintain our own offset into them)
     int global_vtx_offset = 0;
     int global_idx_offset = 0;
+    // fan: the font atlas with the subpixel pipeline, everything else with the ordinary one
+    const ImTextureID lcd_atlas = g_ImGuiWGPUSubpixelAtlas && bd->pipelineLcd ? ImGui::GetIO().Fonts->TexID : 0;
+    bool lcd_bound = false;
     ImVec2 clip_scale = draw_data->FramebufferScale;
     ImVec2 clip_off = draw_data->DisplayPos;
     for (int n = 0; n < draw_data->CmdListsCount; n++)
@@ -479,9 +568,20 @@ void ImGui_ImplWGPU_RenderDrawData(ImDrawData* draw_data, WGPURenderPassEncoder 
                 // User callback, registered via ImDrawList::AddCallback()
                 // (ImDrawCallback_ResetRenderState is a special callback value used by the user to request the renderer to reset render state.)
                 if (pcmd->UserCallback == ImDrawCallback_ResetRenderState)
+                {
                     ImGui_ImplWGPU_SetupRenderState(draw_data, pass_encoder, fr);
+                    lcd_bound = false;
+                }
                 else
+                {
+                    // fan: a callback draws with what it finds set, as before
+                    if (lcd_bound)
+                    {
+                        wgpuRenderPassEncoderSetPipeline(pass_encoder, bd->pipelineState);
+                        lcd_bound = false;
+                    }
                     pcmd->UserCallback(draw_list, pcmd);
+                }
             }
             else
             {
@@ -514,6 +614,12 @@ void ImGui_ImplWGPU_RenderDrawData(ImDrawData* draw_data, WGPURenderPassEncoder 
 
                 // Apply scissor/clipping rectangle, Draw
                 wgpuRenderPassEncoderSetScissorRect(pass_encoder, (uint32_t)clip_min.x, (uint32_t)clip_min.y, (uint32_t)(clip_max.x - clip_min.x), (uint32_t)(clip_max.y - clip_min.y));
+                const bool lcd = lcd_atlas && tex_id == lcd_atlas;
+                if (lcd != lcd_bound)
+                {
+                    wgpuRenderPassEncoderSetPipeline(pass_encoder, lcd ? bd->pipelineLcd : bd->pipelineState);
+                    lcd_bound = lcd;
+                }
                 wgpuRenderPassEncoderDrawIndexed(pass_encoder, pcmd->ElemCount, 1, pcmd->IdxOffset + global_idx_offset, pcmd->VtxOffset + global_vtx_offset, 0);
             }
         }
@@ -729,6 +835,12 @@ bool ImGui_ImplWGPU_CreateDeviceObjects()
     graphics_pipeline_desc.depthStencil = (bd->depthStencilFormat == WGPUTextureFormat_Undefined) ? nullptr :  &depth_stencil_state;
 
     bd->pipelineState = wgpuDeviceCreateRenderPipeline(bd->wgpuDevice, &graphics_pipeline_desc);
+#ifdef __EMSCRIPTEN__
+    static_assert(sizeof(ImDrawVert) == 20, "the vertex layout in fan_wgpu_lcd_pipeline");
+    if (g_ImGuiWGPUDualSource)
+        bd->pipelineLcd = fan_wgpu_lcd_pipeline(bd->wgpuDevice, graphics_pipeline_desc.layout, vertex_shader_desc.module, __shader_frag_lcd_wgsl,
+            (int)bd->renderTargetFormat, (int)bd->depthStencilFormat, (int)graphics_pipeline_desc.multisample.count, g_ImGuiWGPUBgr);
+#endif
 
     ImGui_ImplWGPU_CreateFontsTexture();
     ImGui_ImplWGPU_CreateUniformBuffer();
@@ -766,6 +878,7 @@ void ImGui_ImplWGPU_InvalidateDeviceObjects()
         return;
 
     SafeRelease(bd->pipelineState);
+    SafeRelease(bd->pipelineLcd);
     SafeRelease(bd->renderResources);
 
     ImGuiIO& io = ImGui::GetIO();
