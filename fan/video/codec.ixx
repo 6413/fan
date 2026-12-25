@@ -437,6 +437,10 @@ export namespace fan {
       // "WxH": an NVIDIA decoder gives its pictures this size, scaled on the card (the corner preview: a quarter of
       // the memory for its output and zero copy buffers). Empty: the stream's own size. Read when the decoder opens
       std::string resize_to;
+      // the stream's size the resizing decoder was made for
+      fan::vec2ui resize_from_ {};
+      // the last two packets given to it (padded), for when it is opened again
+      std::array<std::vector<std::uint8_t>, 2> resize_packets_;
 
       static std::unordered_map<std::string, std::vector<std::string>> get_hw_decoder_names() {
         return {

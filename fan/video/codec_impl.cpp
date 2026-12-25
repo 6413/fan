@@ -1214,6 +1214,10 @@ namespace fan {
         }
 
         sliced_stream_ = detected_codec == "h264" && count_h264_slices(data, size) > 1;
+        resize_from_ = {};
+        for (auto& kept : resize_packets_) {
+          kept.clear();
+        }
         current_codec_ = detected_codec;
 
         bool hw_success = false;
@@ -1236,6 +1240,46 @@ namespace fan {
       packet_->size = size;
 
       int ret = avcodec_send_packet(codec_ctx_, packet_);
+
+      // cuvid with "resize" keeps scaling by the first size when the stream's size changes: the new picture came
+      // smaller, in the corner of the old one. The decoder is opened again. It notices the size a packet late, the
+      // keyframe is gone by then: the last packets are kept and given again
+      if (using_hardware_ && !resize_to.empty() && codec_name_.find("cuvid") != std::string::npos) {
+        fan::vec2ui coded(codec_ctx_->coded_width, codec_ctx_->coded_height);
+        bool changed = ret >= 0 && resize_from_.x && resize_from_.y && coded.x && coded.y && coded != resize_from_;
+        if (ret >= 0) {
+          resize_from_ = coded;
+        }
+        if (changed) {
+          av_frame_unref(frame_);
+          av_frame_unref(hw_frame_);
+          if (codec_ctx_->hw_device_ctx) av_buffer_unref(&codec_ctx_->hw_device_ctx);
+          avcodec_free_context(&codec_ctx_);
+          codec_ = nullptr;
+          using_hardware_ = false;
+          resize_from_ = {};
+          if (!find_and_init_hw_decoder(current_codec_) && !find_and_init_sw_decoder(current_codec_)) {
+            return results;
+          }
+          for (auto& kept : resize_packets_) {
+            if (kept.size() > AV_INPUT_BUFFER_PADDING_SIZE) {
+              packet_->data = kept.data();
+              packet_->size = (int)(kept.size() - AV_INPUT_BUFFER_PADDING_SIZE);
+              avcodec_send_packet(codec_ctx_, packet_);
+            }
+          }
+          packet_->data = const_cast<std::uint8_t*>(data);
+          packet_->size = size;
+          ret = avcodec_send_packet(codec_ctx_, packet_);
+          if (ret >= 0) {
+            resize_from_ = coded;
+          }
+        }
+        std::swap(resize_packets_[0], resize_packets_[1]);
+        resize_packets_[1].assign(data, data + size);
+        resize_packets_[1].resize(size + AV_INPUT_BUFFER_PADDING_SIZE);
+      }
+
       if (ret < 0 && ret != AVERROR(EAGAIN)) {
         // the card keeps failing on this codec (no support for it): remembered, the reopen after 5 goes to the CPU
         if (++decode_failures_ >= 5 && using_hardware_) {
