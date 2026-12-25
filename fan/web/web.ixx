@@ -22,6 +22,7 @@ export import fan.types.vector;
 export import fan.types.color;
 export import fan.graphics.gui.types;
 export import fan.graphics.gui.base;
+export import fan.web.video;
 
 export namespace fan::web {
   namespace gui = fan::graphics::gui;

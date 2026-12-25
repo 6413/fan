@@ -2319,7 +2319,7 @@ namespace fan::graphics::gui {
       if (!file.empty()) {
         key += std::to_string(std::filesystem::file_size(file, ec));
         key += '|';
-        key += std::to_string(std::filesystem::last_write_time(file, ec).time_since_epoch().count());
+        key += std::to_string((long long)std::filesystem::last_write_time(file, ec).time_since_epoch().count());
       }
       key += ';';
     }

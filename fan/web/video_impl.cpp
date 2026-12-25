@@ -1,0 +1,485 @@
+module;
+
+#include <webgpu/webgpu.h>
+#include <emscripten/val.h>
+#include <emscripten/bind.h>
+#include <emscripten/em_js.h>
+
+// this emscripten keeps the browser's WebGPU objects in a table of its own, with no way to them from emscripten::val
+EM_JS_DEPS(fan_web_video, "$WebGPU,$Emval");
+EM_JS(emscripten::EM_VAL, fan_web_js_device, (WGPUDevice device), { return Emval.toHandle(WebGPU.mgrDevice.get(device)); });
+EM_JS(emscripten::EM_VAL, fan_web_js_texture, (WGPUTexture texture), { return Emval.toHandle(WebGPU.mgrTexture.get(texture)); });
+
+module fan.web.video;
+
+import std;
+
+using emscripten::val;
+
+namespace {
+  // the first byte of each NAL unit, or -1 at the end
+  struct nal_reader_t {
+    std::span<const std::uint8_t> data;
+    std::size_t at = 0;
+
+    std::span<const std::uint8_t> next() {
+      for (; at + 3 < data.size(); ++at) {
+        if (data[at] == 0 && data[at + 1] == 0 && data[at + 2] == 1) {
+          at += 3;
+          return data.subspan(at);
+        }
+      }
+      return {};
+    }
+  };
+
+  bool has_start_code(std::span<const std::uint8_t> p) {
+    return p.size() > 4 && p[0] == 0 && p[1] == 0 && (p[2] == 1 || (p[2] == 0 && p[3] == 1));
+  }
+
+  // the payload of the AV1 sequence header OBU, empty when the packet has none
+  std::span<const std::uint8_t> av1_sequence_header(std::span<const std::uint8_t> p) {
+    std::size_t at = 0;
+    while (at < p.size()) {
+      std::uint8_t head = p[at++];
+      if (head & 0x80) {
+        return {};
+      }
+      if (head & 4) {
+        ++at;
+      }
+      std::size_t length = 0;
+      if (head & 2) {
+        for (int i = 0; i < 8 && at < p.size(); ++i) {
+          std::uint8_t b = p[at++];
+          length |= (std::size_t)(b & 0x7f) << (i * 7);
+          if (!(b & 0x80)) {
+            break;
+          }
+        }
+      }
+      else {
+        length = at < p.size() ? p.size() - at : 0;
+      }
+      if (at > p.size() || length > p.size() - at) {
+        return {};
+      }
+      if (((head >> 3) & 15) == 1) {
+        return p.subspan(at, length);
+      }
+      at += length;
+    }
+    return {};
+  }
+
+  std::string h264_string(std::span<const std::uint8_t> p) {
+    nal_reader_t nals {p};
+    for (auto n = nals.next(); !n.empty(); n = nals.next()) {
+      if ((n[0] & 0x1f) == 7 && n.size() > 3) {
+        return std::format("avc1.{:02x}{:02x}{:02x}", n[1], n[2], n[3]);
+      }
+    }
+    return {};
+  }
+
+  struct hevc_info_t {
+    int profile = 0;
+    fan::vec2ui size {0, 0};
+  };
+
+  // The profile and the picture's size from the sequence parameter set
+  hevc_info_t hevc_info(std::span<const std::uint8_t> p) {
+    std::span<const std::uint8_t> nal;
+    nal_reader_t nals {p};
+    for (auto n = nals.next(); !n.empty(); n = nals.next()) {
+      if (((n[0] >> 1) & 0x3f) == 33) {
+        nal = n;
+        break;
+      }
+    }
+    // 00 00 03 stands for 00 00 inside a unit. The set is far shorter than 256 bytes up to the size
+    std::vector<std::uint8_t> bytes;
+    for (std::size_t i = 2; i < nal.size() && i < 256; ++i) {
+      if (nal[i] == 3 && i >= 4 && nal[i - 1] == 0 && nal[i - 2] == 0) {
+        continue;
+      }
+      bytes.push_back(nal[i]);
+    }
+    std::size_t at = 0;
+    auto bits = [&](int count) {
+      std::uint32_t v = 0;
+      for (; count > 0; --count, ++at) {
+        v = v << 1 | (at / 8 < bytes.size() ? bytes[at / 8] >> (7 - at % 8) & 1 : 0);
+      }
+      return v;
+    };
+    auto exp_golomb = [&] {
+      int zeros = 0;
+      while (zeros < 31 && at / 8 < bytes.size() && !bits(1)) {
+        ++zeros;
+      }
+      return (1u << zeros) - 1 + bits(zeros);
+    };
+    hevc_info_t out;
+    bits(4);
+    int layers = bits(3);
+    bits(1);
+    bits(3);
+    out.profile = bits(5);
+    at += 88;
+    std::array<std::pair<bool, bool>, 8> layer {};
+    if (layers) {
+      for (int i = 0; i < 8; ++i) {
+        layer[i].first = bits(1) && i < layers;
+        layer[i].second = bits(1) && i < layers;
+      }
+      for (auto [has_profile, has_level] : layer) {
+        at += (has_profile ? 88 : 0) + (has_level ? 8 : 0);
+      }
+    }
+    exp_golomb();
+    std::uint32_t chroma = exp_golomb();
+    if (chroma == 3) {
+      bits(1);
+    }
+    std::uint32_t w = exp_golomb(), h = exp_golomb();
+    if (bits(1)) {
+      std::uint32_t left = exp_golomb(), right = exp_golomb(), top = exp_golomb(), bottom = exp_golomb();
+      w -= (left + right) * (chroma == 1 || chroma == 2 ? 2 : 1);
+      h -= (top + bottom) * (chroma == 1 ? 2 : 1);
+    }
+    if (at / 8 < bytes.size() && w && h && w <= 16384 && h <= 16384) {
+      out.size = {w, h};
+    }
+    return out;
+  }
+
+  struct stream_t {
+    // the names to try, the likeliest first
+    std::vector<std::string> names;
+    // {0, 0}: the browser finds it out itself
+    fan::vec2ui size {0, 0};
+    bool operator==(const stream_t&) const = default;
+  };
+
+  // What a keyframe says about its stream. The browser reads the real parameters from the data, the name only has to
+  // allow them: level 5.1 covers 4K at 60 fps
+  stream_t read_stream(std::string_view codec, std::span<const std::uint8_t> p) {
+    stream_t out;
+    if (codec == "h264") {
+      if (auto name = h264_string(p); !name.empty()) {
+        out.names = {name};
+      }
+    }
+    else if (codec == "hevc") {
+      // Chromium cuts HEVC to 1280x720 when it isn't told the size
+      auto info = hevc_info(p);
+      out.size = info.size;
+      out.names = {info.profile == 2 ? "hev1.2.4.L153.B0" : info.profile == 4 ? "hev1.4.10.L153.B0" : "hev1.1.6.L153.B0"};
+    }
+    else if (codec == "av1") {
+      auto sequence = av1_sequence_header(p);
+      int profile = sequence.empty() ? 0 : sequence[0] >> 5;
+      out.names = {std::format("av01.{}.13M.08", profile), std::format("av01.{}.13M.10", profile)};
+    }
+    return out;
+  }
+
+  val global(const char* name) { return val::global(name); }
+
+  int next_id = 1;
+  std::unordered_map<int, std::weak_ptr<fan::web::video_decoder_t::state_t>> states;
+}
+
+namespace fan::web {
+  struct video_decoder_t::state_t : std::enable_shared_from_this<state_t> {
+    struct packet_t {
+      std::vector<std::uint8_t> data;
+      bool keyframe;
+    };
+
+    int id = 0;
+    std::function<void(void*)>* on_picture = nullptr;
+    // counts the decoders: an answer or an error of one that was replaced is told apart from the open one's
+    int generation = 0;
+    val decoder = val::undefined();
+    val pending = val::undefined();
+    std::string kind, codec, error;
+    std::string failed_kind;
+    stream_t stream;
+    bool configuring = false, wait_key = true, want_key = false;
+    // the packets that came while the browser was asked what it can decode
+    std::vector<packet_t> waiting;
+    f64_t timestamp = 0;
+    std::uint64_t frames = 0;
+
+    WGPUTexture texture = nullptr;
+    WGPUTextureView view = nullptr;
+    fan::vec2ui size {0, 0};
+
+    ~state_t() {
+      close();
+      free_texture();
+    }
+
+    bool open() const { return !decoder.isUndefined() && decoder["state"].as<std::string>() == "configured"; }
+
+    void drop_pending() {
+      if (!pending.isUndefined()) {
+        pending.call<void>("close");
+        pending = val::undefined();
+      }
+    }
+    void close() {
+      ++generation;
+      configuring = false;
+      waiting.clear();
+      drop_pending();
+      if (!decoder.isUndefined()) {
+        if (decoder["state"].as<std::string>() != "closed") {
+          decoder.call<void>("close");
+        }
+        decoder = val::undefined();
+      }
+      kind.clear();
+      codec.clear();
+    }
+    void free_texture() {
+      if (view) {
+        wgpuTextureViewRelease(view);
+      }
+      if (texture) {
+        wgpuTextureDestroy(texture);
+        wgpuTextureRelease(texture);
+      }
+      view = nullptr;
+      texture = nullptr;
+      size = {0, 0};
+    }
+    void need_key() {
+      wait_key = true;
+      want_key = true;
+    }
+
+    void submit(std::span<const std::uint8_t> data, bool keyframe) {
+      // a slow machine skips to the next keyframe instead of falling behind
+      if (decoder["decodeQueueSize"].as<int>() > 8) {
+        need_key();
+        return;
+      }
+      val init = val::object();
+      init.set("type", keyframe ? "key" : "delta");
+      init.set("timestamp", timestamp++);
+      // a view of the wasm memory: the chunk copies it before the call returns
+      init.set("data", emscripten::typed_memory_view(data.size(), data.data()));
+      decoder.call<void>("decode", global("EncodedVideoChunk").new_(init));
+    }
+
+    // Takes a reference of its own: the decoder can be gone when the browser answers
+    static val configure(std::shared_ptr<state_t> self, std::string kind) {
+      const int generation = self->generation;
+      val config = val::undefined();
+      std::string found;
+      for (const auto& name : self->stream.names) {
+        // the graphics card's decoder when there is one, else whatever the browser has
+        for (const char* hardware : {"prefer-hardware", "no-preference"}) {
+          val c = val::object();
+          c.set("codec", name);
+          c.set("optimizeForLatency", true);
+          if (self->stream.size.x) {
+            c.set("codedWidth", self->stream.size.x);
+            c.set("codedHeight", self->stream.size.y);
+          }
+          c.set("hardwareAcceleration", hardware);
+          val answer = co_await global("VideoDecoder").call<val>("isConfigSupported", c);
+          if (self->generation != generation) {
+            co_return val::undefined();
+          }
+          if (answer["supported"].as<bool>()) {
+            config = c;
+            found = name;
+            break;
+          }
+        }
+        if (!config.isUndefined()) {
+          break;
+        }
+      }
+      self->configuring = false;
+      if (config.isUndefined()) {
+        self->error = "this browser can't decode " + kind;
+        self->failed_kind = kind;
+        self->waiting.clear();
+        co_return val::undefined();
+      }
+      val init = val::object();
+      init.set("output", val::module_property("fan_web_video_output").call<val>("bind", val::null(), self->id, generation));
+      init.set("error", val::module_property("fan_web_video_error").call<val>("bind", val::null(), self->id, generation));
+      self->decoder = global("VideoDecoder").new_(init);
+      self->decoder.call<void>("configure", config);
+      self->kind = kind;
+      self->codec = found;
+      self->error.clear();
+      auto waiting = std::move(self->waiting);
+      self->waiting.clear();
+      for (auto& p : waiting) {
+        if (!self->wait_key) {
+          self->submit(p.data, p.keyframe);
+        }
+      }
+      co_return val::undefined();
+    }
+  };
+
+  static std::shared_ptr<video_decoder_t::state_t> find_state(int id, int generation) {
+    auto found = states.find(id);
+    auto s = found == states.end() ? nullptr : found->second.lock();
+    return s && s->generation == generation ? s : nullptr;
+  }
+
+  static void on_output(int id, int generation, val frame) {
+    auto s = find_state(id, generation);
+    if (!s) {
+      frame.call<void>("close");
+      return;
+    }
+    // only the newest picture is shown, one that was not drawn in time gives its memory back at once
+    s->drop_pending();
+    if (s->on_picture && *s->on_picture) {
+      (*s->on_picture)(frame.as_handle());
+    }
+    s->pending = frame;
+  }
+  static void on_error(int id, int generation, val e) {
+    if (auto s = find_state(id, generation)) {
+      std::string message = e["message"].as<std::string>();
+      s->close();
+      s->error = message;
+      s->need_key();
+    }
+  }
+
+  std::string detect_codec(std::span<const std::uint8_t> p) {
+    if (!has_start_code(p)) {
+      return av1_sequence_header(p).empty() ? "" : "av1";
+    }
+    nal_reader_t nals {p};
+    for (auto n = nals.next(); !n.empty(); n = nals.next()) {
+      int hevc = (n[0] >> 1) & 0x3f;
+      // VPS, SPS and PPS of HEVC: their second byte is the layer and temporal id, always 1 in a plain stream
+      if (hevc >= 32 && hevc <= 34 && !(n[0] & 0x81) && n[1] == 1) {
+        return "hevc";
+      }
+      if ((n[0] & 0x1f) == 7) {
+        return "h264";
+      }
+    }
+    return "";
+  }
+
+  video_decoder_t::video_decoder_t() : state(std::make_shared<state_t>()) {
+    state->id = next_id++;
+    state->on_picture = &on_picture;
+    states[state->id] = state;
+  }
+  video_decoder_t::~video_decoder_t() {
+    states.erase(state->id);
+    state->on_picture = nullptr;
+    state->close();
+  }
+
+  bool video_decoder_t::supported() { return !global("VideoDecoder").isUndefined(); }
+
+  void video_decoder_t::decode(std::span<const std::uint8_t> packet, bool keyframe) {
+    auto& s = *state;
+    if (packet.empty() || !supported()) {
+      return;
+    }
+    // a packet marked as a keyframe that starts no stream is played on like the others, decoding can't begin with it
+    std::string kind = keyframe ? detect_codec(packet) : std::string();
+    keyframe = !kind.empty();
+    if (keyframe) {
+      if (kind == s.failed_kind) {
+        return;
+      }
+      if (!s.configuring) {
+        auto stream = read_stream(kind, packet);
+        if (kind != s.kind || !s.open() || stream != s.stream) {
+          s.close();
+          s.configuring = true;
+          s.failed_kind.clear();
+          s.stream = std::move(stream);
+          state_t::configure(state, kind);
+        }
+      }
+      s.wait_key = false;
+    }
+    if (s.wait_key) {
+      return;
+    }
+    if (s.configuring) {
+      s.waiting.push_back({{packet.begin(), packet.end()}, keyframe});
+    }
+    else if (s.open()) {
+      s.submit(packet, keyframe);
+    }
+    else {
+      s.need_key();
+    }
+  }
+
+  bool video_decoder_t::update(WGPUDevice device) {
+    auto& s = *state;
+    if (s.pending.isUndefined()) {
+      return false;
+    }
+    val frame = s.pending;
+    s.pending = val::undefined();
+    fan::vec2ui size(frame["displayWidth"].as<std::uint32_t>(), frame["displayHeight"].as<std::uint32_t>());
+    if (size != s.size) {
+      s.free_texture();
+      WGPUTextureDescriptor desc = {};
+      desc.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst | WGPUTextureUsage_RenderAttachment;
+      desc.dimension = WGPUTextureDimension_2D;
+      desc.size = {size.x, size.y, 1};
+      desc.format = WGPUTextureFormat_RGBA8Unorm;
+      desc.mipLevelCount = 1;
+      desc.sampleCount = 1;
+      s.texture = wgpuDeviceCreateTexture(device, &desc);
+      s.view = wgpuTextureCreateView(s.texture, nullptr);
+      s.size = size;
+    }
+    val source = val::object();
+    source.set("source", frame);
+    val target = val::object();
+    target.set("texture", val::take_ownership(fan_web_js_texture(s.texture)));
+    val extent = val::array();
+    extent.call<void>("push", size.x, size.y);
+    val js_device = val::take_ownership(fan_web_js_device(device));
+    js_device["queue"].call<void>("copyExternalImageToTexture", source, target, extent);
+    frame.call<void>("close");
+    ++s.frames;
+    return true;
+  }
+
+  void video_decoder_t::reset() {
+    state->close();
+    state->free_texture();
+    state->wait_key = true;
+    state->want_key = false;
+    state->failed_kind.clear();
+    state->error.clear();
+  }
+
+  bool video_decoder_t::take_keyframe_request() { return std::exchange(state->want_key, false); }
+  WGPUTextureView video_decoder_t::view() const { return state->view; }
+  fan::vec2ui video_decoder_t::size() const { return state->size; }
+  std::uint64_t video_decoder_t::frames() const { return state->frames; }
+  std::string video_decoder_t::codec() const { return state->codec; }
+  std::string video_decoder_t::error() const { return state->error; }
+}
+
+EMSCRIPTEN_BINDINGS(fan_web_video) {
+  emscripten::function("fan_web_video_output", &fan::web::on_output);
+  emscripten::function("fan_web_video_error", &fan::web::on_error);
+}

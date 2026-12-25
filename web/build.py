@@ -106,7 +106,7 @@ with cf.ThreadPoolExecutor(jobs) as ex:
 # link
 fonts = ['Rosehand/Rosehand-Regular.ttf', 'Rosehand/Rosehand-Bold.ttf', 'JetBrainsMono/JetBrainsMono-Regular.ttf']
 link = ['em++'] + common + objs + ['-o', os.path.join(out, 'index.js'), '-sALLOW_MEMORY_GROWTH=1', '-sENVIRONMENT=web',
-  '-sEXIT_RUNTIME=0'] + sum((['--preload-file', f'{root}/fonts/{f}@/fonts/{f}'] for f in fonts), [])
+  '-sEXIT_RUNTIME=0', '-lembind'] + sum((['--preload-file', f'{root}/fonts/{f}@/fonts/{f}'] for f in fonts), [])
 if release: link += ['-sASSERTIONS=0', '-Wl,--gc-sections']
 link += shlex.split(opts.get('ldflags', ''))
 print('link'); run(link)
