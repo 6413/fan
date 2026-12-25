@@ -1,0 +1,612 @@
+module;
+
+#include <cstdint>
+#include <cstring>
+#include <uv.h>
+#undef min
+#undef max
+#include <openssl/evp.h>
+#include <openssl/sha.h>
+
+module fan.network.web_relay;
+
+import std;
+
+namespace fan::network {
+  namespace {
+    constexpr std::size_t header_max = 16 * 1024;
+    constexpr std::size_t message_max = 1 << 20;
+    // this much waiting to go out one way stops reading the other side, until it is down to low
+    constexpr std::size_t high = 1 << 20;
+    constexpr std::size_t low = 256 * 1024;
+    // a slow browser loses datagrams instead of getting them seconds late
+    constexpr std::size_t datagrams_high = 512 * 1024;
+
+    enum op_e : std::uint8_t { op_more = 0, op_text = 1, op_binary = 2, op_close = 8, op_ping = 9, op_pong = 10 };
+    enum class mode_e { http, connecting, tcp, udp };
+
+    struct conn_t;
+    void data_from_target(conn_t* c, const char* data, std::size_t size);
+  }
+
+  struct web_relay_t::state_t {
+    options_t options;
+    uv_loop_t* loop = nullptr;
+    uv_tcp_t listener;
+    uv_timer_t timer;
+    sockaddr_storage target {};
+    std::unordered_set<conn_t*> clients;
+    int open_handles = 2;
+    bool stopping = false;
+
+    void handle_closed() {
+      if (--open_handles == 0) {
+        delete this;
+      }
+    }
+  };
+
+  namespace {
+    using state_t = web_relay_t::state_t;
+
+    struct conn_t {
+      state_t* relay;
+      uv_tcp_t browser;
+      union {
+        uv_tcp_t tcp;
+        uv_udp_t udp;
+      } target;
+      uv_connect_t connect;
+      bool has_target = false;
+      bool closing = false;
+      bool ending = false; // closes when all is written
+      bool browser_paused = false;
+      bool target_paused = false;
+      int handles = 1;
+      mode_e mode = mode_e::http;
+      std::string in;
+      std::string message; // of more than one frame
+      std::string accept_key;
+      std::uint64_t heard = 0;
+      bool pinged = false;
+      char buffer[65536];
+
+      uv_stream_t* browser_stream() { return reinterpret_cast<uv_stream_t*>(&browser); }
+      uv_stream_t* target_stream() { return reinterpret_cast<uv_stream_t*>(&target.tcp); }
+    };
+
+    void handle_closed(uv_handle_t* h) {
+      auto* c = static_cast<conn_t*>(h->data);
+      if (--c->handles) {
+        return;
+      }
+      auto* relay = c->relay;
+      delete c;
+      relay->handle_closed();
+    }
+    void close(conn_t* c) {
+      if (c->closing) {
+        return;
+      }
+      c->closing = true;
+      c->relay->clients.erase(c);
+      uv_close(reinterpret_cast<uv_handle_t*>(&c->browser), handle_closed);
+      if (c->has_target) {
+        uv_close(reinterpret_cast<uv_handle_t*>(&c->target), handle_closed);
+      }
+    }
+
+    void alloc(uv_handle_t* h, std::size_t, uv_buf_t* buf) {
+      auto* c = static_cast<conn_t*>(h->data);
+      *buf = uv_buf_init(c->buffer, sizeof(c->buffer));
+    }
+    void read_browser(uv_stream_t* s, ssize_t size, const uv_buf_t* buf);
+    void read_target(uv_stream_t* s, ssize_t size, const uv_buf_t* buf) {
+      auto* c = static_cast<conn_t*>(s->data);
+      if (size > 0) {
+        data_from_target(c, buf->base, (std::size_t)size);
+      }
+      else if (size < 0) {
+        data_from_target(c, nullptr, 0);
+      }
+    }
+
+    struct write_t {
+      uv_write_t req;
+      std::string data;
+    };
+    // the connection outlives its writes: libuv calls them back before the close
+    void write(conn_t* c, uv_stream_t* to, std::string data) {
+      if (c->closing) {
+        return;
+      }
+      auto* w = new write_t;
+      w->data = std::move(data);
+      uv_buf_t buf = uv_buf_init(w->data.data(), (unsigned)w->data.size());
+      int r = uv_write(&w->req, to, &buf, 1, [](uv_write_t* req, int status) {
+        auto* c = static_cast<conn_t*>(req->handle->data);
+        uv_stream_t* to = req->handle;
+        delete reinterpret_cast<write_t*>(req);
+        if (c->closing) {
+          return;
+        }
+        if (status < 0) {
+          close(c);
+          return;
+        }
+        std::size_t waiting = uv_stream_get_write_queue_size(to);
+        if (to == c->browser_stream()) {
+          if (c->ending && waiting == 0) {
+            close(c);
+          }
+          else if (c->target_paused && waiting < low) {
+            c->target_paused = false;
+            uv_read_start(c->target_stream(), alloc, read_target);
+          }
+        }
+        else if (c->browser_paused && waiting < low) {
+          c->browser_paused = false;
+          uv_read_start(c->browser_stream(), alloc, read_browser);
+        }
+      });
+      if (r < 0) {
+        delete w;
+        close(c);
+      }
+    }
+
+    // ---- WebSocket ----
+    void send_frame(conn_t* c, op_e op, const char* data, std::size_t size) {
+      std::string frame;
+      frame.reserve(size + 10);
+      frame += (char)(0x80 | op);
+      if (size < 126) {
+        frame += (char)size;
+      }
+      else if (size < 65536) {
+        frame += (char)126;
+        frame += (char)(size >> 8);
+        frame += (char)size;
+      }
+      else {
+        frame += (char)127;
+        for (int shift = 56; shift >= 0; shift -= 8) {
+          frame += (char)((std::uint64_t)size >> shift);
+        }
+      }
+      frame.append(data, size);
+      write(c, c->browser_stream(), std::move(frame));
+    }
+    // 1000: a normal end, the page's connection reads as closed by the server
+    void end_socket(conn_t* c, std::uint16_t code) {
+      if (c->ending || c->closing) {
+        return;
+      }
+      char body[2] = {(char)(code >> 8), (char)code};
+      c->ending = true;
+      send_frame(c, op_close, body, 2);
+    }
+
+    void data_from_target(conn_t* c, const char* data, std::size_t size) {
+      if (c->ending || c->closing) {
+        return;
+      }
+      if (!data) {
+        end_socket(c, 1000);
+        return;
+      }
+      send_frame(c, op_binary, data, size);
+      if (!c->closing && c->mode == mode_e::tcp && !c->target_paused && uv_stream_get_write_queue_size(c->browser_stream()) > high) {
+        c->target_paused = true;
+        uv_read_stop(c->target_stream());
+      }
+    }
+    void message_from_browser(conn_t* c, const char* data, std::size_t size) {
+      if (c->mode == mode_e::udp) {
+        if (size <= 65507) {
+          uv_buf_t buf = uv_buf_init(const_cast<char*>(data), (unsigned)size);
+          uv_udp_try_send(&c->target.udp, &buf, 1, nullptr);
+        }
+        return;
+      }
+      write(c, c->target_stream(), std::string(data, size));
+      if (!c->closing && !c->browser_paused && uv_stream_get_write_queue_size(c->target_stream()) > high) {
+        c->browser_paused = true;
+        uv_read_stop(c->browser_stream());
+      }
+    }
+
+    void read_frames(conn_t* c) {
+      std::size_t at = 0;
+      while (!c->closing && !c->ending) {
+        auto* p = reinterpret_cast<std::uint8_t*>(c->in.data()) + at;
+        std::size_t left = c->in.size() - at;
+        if (left < 2) {
+          break;
+        }
+        bool last = p[0] & 0x80;
+        auto op = (op_e)(p[0] & 0x0f);
+        std::uint64_t size = p[1] & 0x7f;
+        std::size_t head = 2;
+        if (size == 126) {
+          if (left < 4) {
+            break;
+          }
+          size = (std::uint64_t)p[2] << 8 | p[3];
+          head = 4;
+        }
+        else if (size == 127) {
+          if (left < 10) {
+            break;
+          }
+          size = 0;
+          for (int i = 0; i < 8; ++i) {
+            size = size << 8 | p[2 + i];
+          }
+          head = 10;
+        }
+        // a browser masks everything it sends, and says nothing in the reserved bits without being asked to
+        if (!(p[1] & 0x80) || (p[0] & 0x70) || size > message_max || (op >= op_close && (size > 125 || !last))) {
+          end_socket(c, 1002);
+          break;
+        }
+        if (left < head + 4 + size) {
+          break;
+        }
+        const std::uint8_t* mask = p + head;
+        std::uint8_t* data = p + head + 4;
+        for (std::size_t i = 0; i < size; ++i) {
+          data[i] ^= mask[i & 3];
+        }
+        at += head + 4 + (std::size_t)size;
+        auto* text = reinterpret_cast<const char*>(data);
+        switch (op) {
+        case op_binary:
+        case op_text:
+          if (last) {
+            message_from_browser(c, text, (std::size_t)size);
+          }
+          else {
+            c->message.assign(text, (std::size_t)size);
+          }
+          break;
+        case op_more:
+          if (c->message.size() + size > message_max) {
+            end_socket(c, 1009);
+            break;
+          }
+          c->message.append(text, (std::size_t)size);
+          if (last) {
+            message_from_browser(c, c->message.data(), c->message.size());
+            c->message.clear();
+          }
+          break;
+        case op_ping:
+          send_frame(c, op_pong, text, (std::size_t)size);
+          break;
+        case op_pong:
+          break;
+        default:
+          end_socket(c, 1000);
+        }
+      }
+      c->in.erase(0, at);
+    }
+
+    // ---- http ----
+    std::string_view trimmed(std::string_view s) {
+      while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) {
+        s.remove_prefix(1);
+      }
+      while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) {
+        s.remove_suffix(1);
+      }
+      return s;
+    }
+    std::string lower(std::string_view s) {
+      std::string out(s);
+      for (char& ch : out) {
+        ch = ch >= 'A' && ch <= 'Z' ? (char)(ch + 32) : ch;
+      }
+      return out;
+    }
+    std::string_view mime(std::string_view name) {
+      static constexpr std::pair<std::string_view, std::string_view> types[] = {
+        {".html", "text/html; charset=utf-8"}, {".js", "text/javascript"}, {".wasm", "application/wasm"}, {".css", "text/css"},
+        {".json", "application/json"}, {".png", "image/png"}, {".webp", "image/webp"}, {".svg", "image/svg+xml"}, {".ico", "image/x-icon"}
+      };
+      for (auto& [end, type] : types) {
+        if (name.ends_with(end)) {
+          return type;
+        }
+      }
+      return "application/octet-stream";
+    }
+    void respond(conn_t* c, std::string_view status, std::string_view headers, std::string body, bool head_only) {
+      std::string out = "HTTP/1.1 ";
+      out += status;
+      out += "\r\nContent-Length: " + std::to_string(body.size()) + "\r\nX-Content-Type-Options: nosniff\r\n";
+      // the page keeps to itself: what browsers ask for before they give one shared memory, and with it threads
+      out += "Cross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: credentialless\r\nCross-Origin-Resource-Policy: same-origin\r\n";
+      out += headers;
+      out += "\r\n";
+      if (!head_only) {
+        out += body;
+      }
+      write(c, c->browser_stream(), std::move(out));
+    }
+    void refuse(conn_t* c, std::string_view status) {
+      c->ending = true;
+      respond(c, status, "Connection: close\r\n", std::string(status), false);
+    }
+
+    void serve_file(conn_t* c, std::string_view path, std::string_view known, bool head_only) {
+      path = path.substr(0, path.find_first_of("?#"));
+      std::string name(path == "/" ? "/index.html" : path);
+      // only plain names: nothing that could lead out of the folder, or to a hidden file
+      bool plain = name[0] == '/' && name.find("/.") == name.npos && name.find("//") == name.npos;
+      for (unsigned char ch : name) {
+        plain = plain && (std::isalnum(ch) || std::strchr("/._-", ch)) && ch;
+      }
+      std::error_code failed;
+      auto file = std::filesystem::path(c->relay->options.directory) / name.substr(1);
+      if (c->relay->options.directory.empty() || !plain || !std::filesystem::is_regular_file(file, failed)) {
+        respond(c, "404 Not Found", "", "not found", head_only);
+        return;
+      }
+      auto size = std::filesystem::file_size(file, failed);
+      auto changed = std::filesystem::last_write_time(file, failed).time_since_epoch().count();
+      std::string tag = "\"" + std::to_string(size) + "-" + std::to_string((long long)changed) + "\"";
+      // asked for again every time, sent again only when it changed: a new build shows at once
+      std::string headers = "Cache-Control: no-cache\r\nETag: " + tag + "\r\n";
+      if (known.find(tag) != known.npos) {
+        write(c, c->browser_stream(), "HTTP/1.1 304 Not Modified\r\n" + headers + "\r\n");
+        return;
+      }
+      std::ifstream in(file, std::ios::binary);
+      std::string body((std::size_t)size, 0);
+      if (!in.read(body.data(), (std::streamsize)size)) {
+        respond(c, "500 Internal Server Error", "", "could not read it", head_only);
+        return;
+      }
+      headers += "Content-Type: " + std::string(mime(name)) + "\r\n";
+      respond(c, "200 OK", headers, std::move(body), head_only);
+    }
+
+    void upgraded(conn_t* c, mode_e mode) {
+      std::string text = c->accept_key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+      std::uint8_t digest[SHA_DIGEST_LENGTH];
+      SHA1(reinterpret_cast<const std::uint8_t*>(text.data()), text.size(), digest);
+      char accept[32] = {};
+      EVP_EncodeBlock(reinterpret_cast<std::uint8_t*>(accept), digest, sizeof(digest));
+      c->mode = mode;
+      write(c, c->browser_stream(), std::string("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+        "Sec-WebSocket-Accept: ") + accept + "\r\n\r\n");
+      if (c->closing) {
+        return;
+      }
+      if (mode == mode_e::tcp) {
+        uv_read_start(c->target_stream(), alloc, read_target);
+      }
+      uv_read_start(c->browser_stream(), alloc, read_browser);
+      // sent along with the request already
+      read_frames(c);
+    }
+
+    void open_target(conn_t* c, bool udp) {
+      auto* address = reinterpret_cast<const sockaddr*>(&c->relay->target);
+      int r;
+      if (udp) {
+        r = uv_udp_init(c->relay->loop, &c->target.udp);
+      }
+      else {
+        r = uv_tcp_init(c->relay->loop, &c->target.tcp);
+      }
+      if (r != 0) {
+        refuse(c, "502 Bad Gateway");
+        return;
+      }
+      c->has_target = true;
+      ++c->handles;
+      reinterpret_cast<uv_handle_t*>(&c->target)->data = c;
+      if (udp) {
+        // connected: takes datagrams from the server only
+        r = uv_udp_connect(&c->target.udp, address);
+        if (r == 0) {
+          int size = 4 << 20;
+          uv_recv_buffer_size(reinterpret_cast<uv_handle_t*>(&c->target), &size);
+          r = uv_udp_recv_start(&c->target.udp, alloc, [](uv_udp_t* u, ssize_t size, const uv_buf_t* buf, const sockaddr* from, unsigned flags) {
+            auto* c = static_cast<conn_t*>(u->data);
+            if (size > 0 && from && !(flags & UV_UDP_PARTIAL) && uv_stream_get_write_queue_size(c->browser_stream()) < datagrams_high) {
+              data_from_target(c, buf->base, (std::size_t)size);
+            }
+          });
+        }
+        if (r == 0) {
+          upgraded(c, mode_e::udp);
+          return;
+        }
+        refuse(c, "502 Bad Gateway");
+        return;
+      }
+      // the page's connection opens when this one does, so "refused" is refused there too
+      c->mode = mode_e::connecting;
+      uv_read_stop(c->browser_stream());
+      uv_tcp_nodelay(&c->target.tcp, 1);
+      r = uv_tcp_connect(&c->connect, &c->target.tcp, address, [](uv_connect_t* req, int status) {
+        auto* c = static_cast<conn_t*>(req->handle->data);
+        if (c->closing) {
+          return;
+        }
+        if (status < 0) {
+          refuse(c, "502 Bad Gateway");
+          return;
+        }
+        upgraded(c, mode_e::tcp);
+      });
+      if (r != 0) {
+        refuse(c, "502 Bad Gateway");
+      }
+    }
+
+    void read_requests(conn_t* c) {
+      while (!c->closing && !c->ending && c->mode == mode_e::http) {
+        std::size_t end = c->in.find("\r\n\r\n");
+        if (std::min(end, c->in.size()) > header_max) {
+          refuse(c, "431 Request Header Fields Too Large");
+          return;
+        }
+        if (end == c->in.npos) {
+          return;
+        }
+        std::string head = c->in.substr(0, end);
+        c->in.erase(0, end + 4);
+
+        std::unordered_map<std::string, std::string> headers;
+        std::size_t line_end = head.find("\r\n");
+        std::string_view first = std::string_view(head).substr(0, line_end);
+        for (std::size_t at = line_end; at != head.npos;) {
+          at += 2;
+          std::size_t next = head.find("\r\n", at);
+          std::string_view line = std::string_view(head).substr(at, next == head.npos ? head.npos : next - at);
+          if (std::size_t colon = line.find(':'); colon != line.npos) {
+            headers[lower(line.substr(0, colon))] = trimmed(line.substr(colon + 1));
+          }
+          at = next;
+        }
+        std::size_t a = first.find(' '), b = first.rfind(' ');
+        if (a == first.npos || a == b || !first.substr(b + 1).starts_with("HTTP/1.")) {
+          refuse(c, "400 Bad Request");
+          return;
+        }
+        std::string_view method = first.substr(0, a), path = first.substr(a + 1, b - a - 1);
+        if ((method != "GET" && method != "HEAD") || headers.contains("transfer-encoding") ||
+          (headers.contains("content-length") && headers["content-length"] != "0") || path.empty() || path[0] != '/') {
+          refuse(c, "405 Method Not Allowed");
+          return;
+        }
+        if (lower(headers["upgrade"]) == "websocket") {
+          // only this page's own scripts: another site's page would come with its own address here
+          std::string_view origin = headers["origin"];
+          if (std::size_t scheme = origin.find("://"); scheme != origin.npos) {
+            origin.remove_prefix(scheme + 3);
+          }
+          if (!headers["origin"].empty() && lower(origin) != lower(headers["host"])) {
+            refuse(c, "403 Forbidden");
+            return;
+          }
+          if ((path != "/fan/tcp" && path != "/fan/udp") || headers["sec-websocket-key"].empty() || !c->relay->options.target_port) {
+            refuse(c, "404 Not Found");
+            return;
+          }
+          c->accept_key = headers["sec-websocket-key"];
+          open_target(c, path == "/fan/udp");
+          return;
+        }
+        serve_file(c, path, headers["if-none-match"], method == "HEAD");
+        if (lower(headers["connection"]) == "close") {
+          c->ending = true;
+        }
+      }
+    }
+
+    void read_browser(uv_stream_t* s, ssize_t size, const uv_buf_t* buf) {
+      auto* c = static_cast<conn_t*>(s->data);
+      if (size < 0) {
+        close(c);
+        return;
+      }
+      if (size == 0 || c->ending) {
+        return;
+      }
+      c->heard = uv_now(c->relay->loop);
+      c->pinged = false;
+      c->in.append(buf->base, (std::size_t)size);
+      if (c->mode == mode_e::http) {
+        read_requests(c);
+      }
+      else if (c->mode != mode_e::connecting) {
+        read_frames(c);
+      }
+    }
+  }
+
+  std::string web_relay_t::start(const options_t& options) {
+    stop();
+    auto* s = new state_t;
+    s->options = options;
+    s->loop = options.loop ? options.loop : uv_default_loop();
+    auto address = [](const std::string& ip, int port, sockaddr_storage& out) {
+      return uv_ip4_addr(ip.c_str(), port, reinterpret_cast<sockaddr_in*>(&out)) == 0 ||
+        uv_ip6_addr(ip.c_str(), port, reinterpret_cast<sockaddr_in6*>(&out)) == 0;
+    };
+    sockaddr_storage own {};
+    if (!address(options.ip, options.port, own) || !address(options.target_ip, options.target_port, s->target)) {
+      delete s;
+      return "not an ip address";
+    }
+    uv_tcp_init(s->loop, &s->listener);
+    uv_timer_init(s->loop, &s->timer);
+    s->listener.data = s->timer.data = s;
+    state = s;
+    int r = uv_tcp_bind(&s->listener, reinterpret_cast<sockaddr*>(&own), 0);
+    if (r == 0) {
+      r = uv_listen(reinterpret_cast<uv_stream_t*>(&s->listener), 128, [](uv_stream_t* listener, int status) {
+        auto* s = static_cast<state_t*>(listener->data);
+        if (status < 0) {
+          return;
+        }
+        auto* c = new conn_t;
+        c->relay = s;
+        uv_tcp_init(s->loop, &c->browser);
+        c->browser.data = c;
+        c->heard = uv_now(s->loop);
+        ++s->open_handles;
+        s->clients.insert(c);
+        if (uv_accept(listener, c->browser_stream()) != 0 || s->clients.size() > s->options.max_clients ||
+          uv_read_start(c->browser_stream(), alloc, read_browser) != 0) {
+          close(c);
+          return;
+        }
+        uv_tcp_nodelay(&c->browser, 1);
+      });
+    }
+    if (r != 0) {
+      stop();
+      return uv_strerror(r);
+    }
+    // a browser that is gone without a word, or never finishes asking, doesn't stay here
+    uv_timer_start(&s->timer, [](uv_timer_t* timer) {
+      auto* s = static_cast<state_t*>(timer->data);
+      std::uint64_t now = uv_now(s->loop);
+      for (auto* c : std::vector<conn_t*>(s->clients.begin(), s->clients.end())) {
+        std::uint64_t quiet = now - c->heard;
+        if (quiet > (c->mode == mode_e::tcp || c->mode == mode_e::udp ? 60'000u : 30'000u)) {
+          close(c);
+        }
+        else if ((c->mode == mode_e::tcp || c->mode == mode_e::udp) && quiet > 20'000 && !c->pinged && !c->browser_paused) {
+          c->pinged = true;
+          send_frame(c, op_ping, "", 0);
+        }
+      }
+    }, 10'000, 10'000);
+    return {};
+  }
+
+  void web_relay_t::stop() {
+    auto* s = std::exchange(state, nullptr);
+    if (!s) {
+      return;
+    }
+    for (auto* c : std::vector<conn_t*>(s->clients.begin(), s->clients.end())) {
+      close(c);
+    }
+    auto done = [](uv_handle_t* h) { static_cast<state_t*>(h->data)->handle_closed(); };
+    uv_close(reinterpret_cast<uv_handle_t*>(&s->listener), done);
+    uv_close(reinterpret_cast<uv_handle_t*>(&s->timer), done);
+  }
+
+  std::size_t web_relay_t::clients() const {
+    return state ? state->clients.size() : 0;
+  }
+}

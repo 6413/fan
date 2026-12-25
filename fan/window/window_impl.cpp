@@ -17,6 +17,8 @@ module;
   #define NOMINMAX
   #include <Windows.h>
   #include <dwmapi.h>
+  #include <shellapi.h>
+  #pragma comment(lib, "Shell32.lib")
   #pragma comment(lib, "Dwmapi.lib")
   #define GLFW_EXPOSE_NATIVE_WIN32
   #define GLFW_EXPOSE_NATIVE_WGL
@@ -29,6 +31,7 @@ module;
 #include <GLFW/glfw3native.h>
 
 #if defined(fan_platform_unix)
+  #include <stdio.h> // popen
   #include <X11/Xlib.h>
 #endif
 
@@ -1304,6 +1307,73 @@ std::string fan::window_t::get_clipboard() const {
 void fan::window_t::set_clipboard(const std::string& text) {
   glfwSetClipboardString(glfw_window, text.c_str());
 }
+
+#if defined(FAN_WEB_ENGINE)
+extern "C" void fan_web_open(const char* path);
+#endif
+void fan::open_with_system(const std::string& path) {
+#if defined(fan_platform_windows)
+  std::wstring wide(MultiByteToWideChar(CP_UTF8, 0, path.data(), (int)path.size(), nullptr, 0), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, path.data(), (int)path.size(), wide.data(), (int)wide.size());
+  ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+#elif defined(FAN_WEB_ENGINE)
+  fan_web_open(path.c_str());
+#elif !defined(FAN_WASM)
+  // single quotes around the path, a quote in it closed and escaped
+  std::string quoted = "'";
+  for (char c : path) {
+    quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
+  }
+  std::system(("xdg-open " + quoted + "' >/dev/null 2>&1 &").c_str());
+#endif
+}
+
+#if defined(FAN_WEB_ENGINE)
+extern "C" std::vector<std::uint8_t>* fan_web_take_clipboard_image();
+extern "C" void fan_web_copy_image(const char* png_path);
+
+std::vector<std::uint8_t> fan::get_clipboard_image() {
+  std::unique_ptr<std::vector<std::uint8_t>> image(fan_web_take_clipboard_image());
+  return std::move(*image);
+}
+bool fan::set_clipboard_image(const std::string& png_path) {
+  fan_web_copy_image(png_path.c_str());
+  return true;
+}
+#elif !defined(fan_platform_windows) && !defined(FAN_WASM)
+// Wayland's wl-paste and wl-copy, or xclip on X11: glfw only does text
+std::vector<std::uint8_t> fan::get_clipboard_image() {
+  for (const char* command : {"wl-paste --no-newline --type image/png 2>/dev/null", "xclip -selection clipboard -t image/png -o 2>/dev/null"}) {
+    std::FILE* pipe = popen(command, "r");
+    if (!pipe) {
+      continue;
+    }
+    std::vector<std::uint8_t> image;
+    std::uint8_t part[1 << 16];
+    for (std::size_t got; (got = std::fread(part, 1, sizeof(part), pipe)) != 0;) {
+      image.insert(image.end(), part, part + got);
+    }
+    // a clipboard without a picture is a failure and no output, something else is not a png
+    static constexpr std::uint8_t signature[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+    if (pclose(pipe) == 0 && image.size() > sizeof(signature) && std::memcmp(image.data(), signature, sizeof(signature)) == 0) {
+      return image;
+    }
+  }
+  return {};
+}
+// those programs stay in the background holding the picture (both fork by themselves), so this returns right away
+bool fan::set_clipboard_image(const std::string& png_path) {
+  // single quotes around the path, a quote in it closed and escaped
+  std::string quoted = "'";
+  for (char c : png_path) {
+    quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
+  }
+  quoted += "'";
+  std::string command = std::getenv("WAYLAND_DISPLAY") ? "wl-copy --type image/png < " + quoted + " 2>/dev/null" :
+    "xclip -selection clipboard -t image/png -i " + quoted + " 2>/dev/null";
+  return std::system(command.c_str()) == 0;
+}
+#endif
 
 fan::vec2i fan::get_primary_screen_resolution() {
   fan::init_manager_t::initialize();

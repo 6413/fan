@@ -30,5 +30,6 @@ for out, var in [('std.cppm', 'LIBCXX_MODULE_STD'), ('std.compat.cppm', 'LIBCXX_
   open(os.path.join(dst, out), 'w').write(text)
 EOF
 fi
+python3 web/std_once.py $D/std_module
 
 echo "done. build: source $D/emsdk/emsdk_env.sh && python3 web/build.py [--release]"

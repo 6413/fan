@@ -16,7 +16,16 @@
 <script>
   var Module = { canvas: document.getElementById('canvas'), print: console.log, printErr: console.error };
   function fail(text) { var m = document.getElementById('msg'); m.textContent = text; m.style.display = 'grid'; }
+  // a program with threads needs memory they share: only on https (or localhost), with the headers web_relay sends
+  Module.onAbort = what => fail('The program stopped: ' + what);
+  Module.setStatus = text => {
+    var part = text.match(/\((\d+)\/(\d+)\)/);
+    if (part) fail('Loading ' + Math.floor(100 * part[1] / part[2]) + ' %');
+  };
+  Module.onRuntimeInitialized = () => document.getElementById('msg').style.display = 'none';
   (async () => {
+    if (!window.isSecureContext) return fail('This page needs https');
+    fail('Loading');
     var adapter = navigator.gpu && await navigator.gpu.requestAdapter();
     if (!adapter) return fail('WebGPU is not available in this browser');
     Module.preinitializedWebGPUDevice = await adapter.requestDevice();

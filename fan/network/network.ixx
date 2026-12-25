@@ -7,7 +7,7 @@ module;
   #if defined(__clang__) || !defined(__GNUC__) || defined(FAN_NETWORK_ENABLE_HTTP_ON_GCC)
     #define FAN_NETWORK_HTTP_ENABLED
   #endif
-  #if defined(FAN_NETWORK_HTTP_ENABLED) && \
+  #if defined(FAN_NETWORK_HTTP_ENABLED) && !defined(FAN_WEB) && \
     (defined(__clang__) || !defined(__GNUC__) || defined(FAN_NETWORK_ENABLE_CURL_ON_GCC))
     #define FAN_NETWORK_CURL_ENABLED
     #pragma comment(lib, "libcurl.a")
@@ -1195,7 +1195,7 @@ export namespace fan {
         fan::event::task_t listen(const fan::network::listen_address_t& address);
       };
 
-#ifdef FAN_NETWORK_CURL_ENABLED
+#if defined(FAN_NETWORK_CURL_ENABLED) || defined(FAN_WEB) // in the browser: its fetch, fan/web/http_web.cpp
       struct config_t {
         bool verify_ssl = true;
         bool follow_redirects = true;
@@ -1206,6 +1206,10 @@ export namespace fan {
       struct async_request_t : std::enable_shared_from_this<async_request_t> {
         void* easy_handle = nullptr;
         void* curl_headers = nullptr;
+  #if defined(FAN_WEB)
+        std::string method = "GET";
+        std::string body;
+  #endif
         std::string url;
         config_t config;
         std::unordered_map<std::string, std::string> headers_map;

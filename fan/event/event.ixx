@@ -205,9 +205,18 @@ export namespace fan::event {
 
   template <typename cb_t, typename ...args_t>
   void thread_create(cb_t&& cb, args_t&&... args) {
-    std::jthread([cb = std::forward<cb_t>(cb), args = std::make_tuple(std::forward<args_t>(args)...)]() mutable {
+    auto run = [cb = std::forward<cb_t>(cb), args = std::make_tuple(std::forward<args_t>(args)...)]() mutable {
       std::apply(cb, args);
-    }).detach();
+    };
+  #if defined(__EMSCRIPTEN_PTHREADS__)
+    std::thread(std::move(run)).detach(); // its libc++ has no jthread
+  #elif defined(FAN_WEB)
+    // a page built without threads has the one: it runs there, on the loop's next pass
+    auto shared = std::make_shared<decltype(run)>(std::move(run));
+    post_to_main([shared] { (*shared)(); });
+  #else
+    std::jthread(std::move(run)).detach();
+  #endif
   }
 
   template <typename func_t>

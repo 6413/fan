@@ -1,0 +1,410 @@
+#if defined(FAN_WEB) && defined(FAN_AUDIO_STREAM)
+
+#include "audio_web.h"
+
+#if defined(__EMSCRIPTEN_PTHREADS__)
+
+#include <emscripten.h>
+#include <emscripten/proxying.h>
+#include <emscripten/threading.h>
+#include <emscripten/webaudio.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <thread>
+
+EM_JS_DEPS(fan_web_audio, "$emscriptenGetAudioObject,$UTF8ToString,$stringToNewUTF8");
+
+// sound may start only after the person did something on the page
+EM_JS(void, fan_web_js_audio_unlock, (int context), {
+  const audio = emscriptenGetAudioObject(context);
+  const resume = () => audio.state == 'suspended' && audio.resume();
+  for (const event of ['pointerdown', 'pointerup', 'keydown', 'touchend']) {
+    document.addEventListener(event, resume, true);
+  }
+  resume();
+});
+EM_JS(void, fan_web_js_audio_sink, (int context, const char* id), {
+  const audio = emscriptenGetAudioObject(context);
+  const wanted = UTF8ToString(id);
+  if (audio.setSinkId && (audio.sinkId || '') != wanted) {
+    audio.setSinkId(wanted).catch(() => {});
+  }
+});
+// fan has its own noise suppression, echo cancelling and gain: the browser's would work against them
+EM_JS(void, fan_web_js_mic_open, (int context, int node, int slot, int generation, const char* id), {
+  const mics = Module.fanMics ??= {};
+  const audio = emscriptenGetAudioObject(context);
+  const target = emscriptenGetAudioObject(node);
+  const wanted = UTF8ToString(id);
+  const failed = reason => {
+    const text = stringToNewUTF8(reason);
+    _fan_web_mic_failed(slot, generation, text);
+    _free(text);
+  };
+  mics[slot] = { generation };
+  if (!navigator.mediaDevices) {
+    setTimeout(() => failed('the page has to be opened over https to use a microphone'), 0);
+    return;
+  }
+  navigator.mediaDevices.getUserMedia({ audio: {
+    deviceId: wanted ? { exact: wanted } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false
+  } }).then(stream => {
+    const mic = mics[slot];
+    if (mic?.generation != generation) {
+      stream.getTracks().forEach(t => t.stop()); // closed while the person was asked
+      return;
+    }
+    mic.stream = stream;
+    mic.source = audio.createMediaStreamSource(stream);
+    mic.source.connect(target);
+    stream.getAudioTracks()[0].onended = () => mics[slot] == mic && failed('the microphone was disconnected');
+    audio.resume();
+    Module.fanAudioDevices?.refresh();
+  }).catch(e => mics[slot]?.generation == generation &&
+    failed(e.name == 'NotAllowedError' ? 'the microphone is not allowed for this page' :
+      e.name == 'NotFoundError' || e.name == 'OverconstrainedError' ? 'the microphone was not found' : e.message));
+});
+EM_JS(void, fan_web_js_shared_open, (int context, int node, int slot, int generation), {
+  const audio = emscriptenGetAudioObject(context);
+  const target = emscriptenGetAudioObject(node);
+  const mic = (Module.fanMics ??= {})[slot] = { generation };
+  mic.shared = () => {
+    mic.source?.disconnect();
+    mic.source = null;
+    const tracks = Module.fanDisplay?.getAudioTracks() ?? [];
+    if (tracks.length) {
+      mic.source = audio.createMediaStreamSource(new MediaStream(tracks));
+      mic.source.connect(target);
+      audio.resume();
+    }
+  };
+  // the screen capture calls it when a screen is shared or no more
+  Module.fanDisplayChanged = () => Object.values(Module.fanMics).forEach(m => m.shared?.());
+  mic.shared();
+});
+EM_JS(void, fan_web_js_mic_close, (int slot), {
+  const mic = Module.fanMics?.[slot];
+  if (mic) {
+    delete Module.fanMics[slot];
+    mic.source?.disconnect();
+    mic.stream?.getTracks().forEach(t => { t.onended = null; t.stop(); });
+  }
+});
+// asked for once, and again when something is plugged in. field: 0 id, 1 name
+EM_JS(char*, fan_web_js_audio_device, (int microphones, int index, int field), {
+  let all = Module.fanAudioDevices;
+  if (!all) {
+    all = Module.fanAudioDevices = { list: [], refresh: () => navigator.mediaDevices?.enumerateDevices().then(l => { all.list = l; }).catch(() => {}) };
+    navigator.mediaDevices?.addEventListener('devicechange', all.refresh);
+    all.refresh();
+  }
+  const kind = microphones ? 'audioinput' : 'audiooutput';
+  const d = all.list.filter(d => d.kind == kind && d.deviceId && d.deviceId != 'default' && d.deviceId != 'communications')[index];
+  return d ? stringToNewUTF8(field ? d.label || (microphones ? 'Microphone ' : 'Output ') + (index + 1) : d.deviceId) : 0;
+});
+
+namespace fan::web_audio {
+  constexpr std::uint32_t channels = 2;
+  constexpr std::uint32_t period = 480;
+  constexpr std::uint32_t ring_frames = 4096;
+  // this much is made ahead of the browser's audio thread
+  constexpr std::uint32_t ahead = period * 2;
+  constexpr int device_count = 8;
+
+  // one side writes, the other reads. Devices are used again and never freed: the browser's audio thread may be in
+  // one at any time, and it must not wait for a lock
+  struct device_t {
+    int slot = 0;
+    bool microphone = false;
+    bool shared = false;         // the shared screen's sound in place of a microphone
+    bool used = false;           // main thread
+    bool has_node = false;       // main thread
+    int node = 0;
+    int generation = 0;
+    std::string id;
+    play_t play = nullptr;       // under the lock
+    record_t record = nullptr;   // under the lock
+    failed_t failed = nullptr;
+    void* user = nullptr;
+    std::atomic<bool> open {false};
+    std::atomic<std::uint32_t> written {0}, read {0};
+    float ring[ring_frames * channels] {};
+  };
+
+  static device_t devices[device_count];
+  static std::mutex lock;        // callbacks are running
+  static std::atomic<std::uint32_t> signal {0};
+  static std::atomic<std::uint64_t> played {0}, missed {0}, recorded {0};
+  static EMSCRIPTEN_WEBAUDIO_T context = 0;
+  static bool worklet_ready = false;
+  alignas(16) static std::uint8_t worklet_stack[64 * 1024];
+
+  // a program's own thread opens and closes them too, the browser's objects are the page's
+  template <typename F>
+  static auto on_page(F f) {
+    using result_t = decltype(f());
+    if (emscripten_is_main_runtime_thread()) {
+      return f();
+    }
+    struct call_t {
+      F& f;
+      result_t result {};
+    } call {f};
+    emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(), [](void* p) {
+      auto& c = *(call_t*)p;
+      c.result = c.f();
+    }, &call);
+    return call.result;
+  }
+
+  static void wake() {
+    signal.fetch_add(1, std::memory_order_release);
+    __builtin_wasm_memory_atomic_notify(reinterpret_cast<int*>(&signal), 1);
+  }
+
+  // the browser's audio thread, 128 frames at a time
+  static bool process(int input_count, const AudioSampleFrame* inputs, int output_count, AudioSampleFrame* outputs, int, const AudioParamFrame*, void* user) {
+    auto& d = *(device_t*)user;
+    if (d.microphone) {
+      for (int i = 0; i < output_count; ++i) {
+        std::memset(outputs[i].data, 0, outputs[i].numberOfChannels * outputs[i].samplesPerChannel * sizeof(float));
+      }
+      if (!input_count || !inputs[0].numberOfChannels || !d.open.load(std::memory_order_acquire)) {
+        return true;
+      }
+      const auto& in = inputs[0];
+      std::uint32_t frames = in.samplesPerChannel, at = d.written.load(std::memory_order_relaxed);
+      if (ring_frames - (at - d.read.load(std::memory_order_acquire)) < frames) {
+        return true;
+      }
+      const float* left = in.data;
+      const float* right = in.numberOfChannels > 1 ? in.data + frames : in.data;
+      for (std::uint32_t i = 0; i < frames; ++i) {
+        float* to = d.ring + ((at + i) % ring_frames) * channels;
+        to[0] = left[i];
+        to[1] = right[i];
+      }
+      d.written.store(at + frames, std::memory_order_release);
+      recorded.fetch_add(frames, std::memory_order_relaxed);
+      if (at + frames - d.read.load(std::memory_order_relaxed) >= period) {
+        wake();
+      }
+      return true;
+    }
+    auto& out = outputs[0];
+    std::uint32_t frames = out.samplesPerChannel, count = 0;
+    if (d.open.load(std::memory_order_acquire)) {
+      std::uint32_t at = d.read.load(std::memory_order_relaxed);
+      std::uint32_t ready = d.written.load(std::memory_order_acquire) - at;
+      count = std::min(frames, ready);
+      for (std::uint32_t i = 0; i < count; ++i) {
+        const float* from = d.ring + ((at + i) % ring_frames) * channels;
+        for (int c = 0; c < out.numberOfChannels; ++c) {
+          out.data[c * frames + i] = from[c % channels];
+        }
+      }
+      d.read.store(at + count, std::memory_order_release);
+      played.fetch_add(frames, std::memory_order_relaxed);
+      missed.fetch_add(frames - count, std::memory_order_relaxed);
+      if (ready - count <= ahead - period) {
+        wake();
+      }
+    }
+    for (int c = 0; c < out.numberOfChannels; ++c) {
+      std::fill(out.data + c * frames + count, out.data + (c + 1) * frames, 0.f);
+    }
+    return true;
+  }
+
+  // the devices' thread: sleeps until the audio thread took or brought a period
+  static void run() {
+    float block[period * channels];
+    for (;;) {
+      std::uint32_t seen = signal.load(std::memory_order_acquire);
+      {
+        std::lock_guard<std::mutex> guard(lock);
+        for (auto& d : devices) {
+          if (!d.open.load(std::memory_order_acquire)) {
+            continue;
+          }
+          if (d.microphone) {
+            std::uint32_t at = d.read.load(std::memory_order_relaxed);
+            for (; d.written.load(std::memory_order_acquire) - at >= period; at += period) {
+              for (std::uint32_t i = 0; i < period; ++i) {
+                std::memcpy(block + i * channels, d.ring + ((at + i) % ring_frames) * channels, channels * sizeof(float));
+              }
+              d.read.store(at + period, std::memory_order_release);
+              d.record(d.user, block, period);
+            }
+            continue;
+          }
+          std::uint32_t at = d.written.load(std::memory_order_relaxed);
+          for (; at - d.read.load(std::memory_order_acquire) <= ahead - period; at += period) {
+            d.play(d.user, block, period);
+            for (std::uint32_t i = 0; i < period; ++i) {
+              std::memcpy(d.ring + ((at + i) % ring_frames) * channels, block + i * channels, channels * sizeof(float));
+            }
+            d.written.store(at + period, std::memory_order_release);
+          }
+        }
+      }
+      emscripten_futex_wait(&signal, seen, 1000);
+    }
+  }
+
+  // the browser's side of a device, once its audio thread is up
+  static void attach(device_t& d) {
+    if (!worklet_ready || !d.used) {
+      return;
+    }
+    if (!d.has_node) {
+      int output_channels[1] = {(int)channels};
+      EmscriptenAudioWorkletNodeCreateOptions options = {.numberOfInputs = d.microphone ? 1 : 0, .numberOfOutputs = 1, .outputChannelCounts = output_channels};
+      d.node = emscripten_create_wasm_audio_worklet_node(context, "fan", &options, process, &d);
+      emscripten_audio_node_connect(d.node, context, 0, 0);
+      d.has_node = true;
+    }
+    if (d.shared) {
+      fan_web_js_shared_open(context, d.node, d.slot, d.generation);
+    }
+    else if (d.microphone) {
+      fan_web_js_mic_open(context, d.node, d.slot, d.generation, d.id.c_str());
+    }
+    else {
+      fan_web_js_audio_sink(context, d.id.c_str());
+    }
+  }
+
+  static bool start_audio() {
+    if (context) {
+      return true;
+    }
+    EmscriptenWebAudioCreateAttributes attributes = {.latencyHint = "interactive", .sampleRate = 48000};
+    context = emscripten_create_audio_context(&attributes);
+    if (!context) {
+      return false;
+    }
+    fan_web_js_audio_unlock(context);
+    std::free(fan_web_js_audio_device(false, 0, 0)); // the browser answers later: the list is there when it is asked for
+    std::thread(run).detach();
+    emscripten_start_wasm_audio_worklet_thread_async(context, worklet_stack, sizeof(worklet_stack), [](EMSCRIPTEN_WEBAUDIO_T context, bool ok, void*) {
+      if (!ok) {
+        return;
+      }
+      WebAudioWorkletProcessorCreateOptions options = {.name = "fan"};
+      emscripten_create_wasm_audio_worklet_processor_async(context, &options, [](EMSCRIPTEN_WEBAUDIO_T, bool ok, void*) {
+        worklet_ready = ok;
+        for (auto& d : devices) {
+          attach(d);
+        }
+      }, nullptr);
+    }, nullptr);
+    return true;
+  }
+
+  static device_t* open_here(bool microphone, play_t play, record_t record, failed_t failed, void* user, const char* id, bool shared) {
+    if (!start_audio()) {
+      return nullptr;
+    }
+    device_t* d = nullptr;
+    // a device keeps its node, which is made for one direction
+    for (auto& other : devices) {
+      if (!other.used && (!other.has_node || other.microphone == microphone)) {
+        d = &other;
+        if (other.has_node) {
+          break;
+        }
+      }
+    }
+    if (!d) {
+      return nullptr;
+    }
+    {
+      std::lock_guard<std::mutex> guard(lock);
+      d->slot = (int)(d - devices);
+      d->microphone = microphone;
+      d->shared = shared;
+      d->used = true;
+      ++d->generation;
+      d->id = id ? id : "";
+      d->play = play;
+      d->record = record;
+      d->failed = failed;
+      d->user = user;
+      // what is left from the use before
+      d->read.store(d->written.load());
+      d->open.store(true, std::memory_order_release);
+    }
+    wake();
+    attach(*d);
+    return d;
+  }
+
+  static device_t* open(bool microphone, play_t play, record_t record, failed_t failed, void* user, const char* id, bool shared = false) {
+    return on_page([&] { return open_here(microphone, play, record, failed, user, id, shared); });
+  }
+
+  device_t* open_output(play_t play, void* user, const char* device_id) {
+    return open(false, play, nullptr, nullptr, user, device_id);
+  }
+  device_t* open_microphone(record_t record, failed_t failed, void* user, const char* device_id) {
+    return open(true, nullptr, record, failed, user, device_id);
+  }
+  device_t* open_shared_screen(record_t record, void* user) {
+    return open(true, nullptr, record, nullptr, user, "", true);
+  }
+  void close(device_t* d) {
+    on_page([&] {
+      if (d->microphone) {
+        fan_web_js_mic_close(d->slot);
+      }
+      std::lock_guard<std::mutex> guard(lock);
+      d->open.store(false, std::memory_order_release);
+      d->used = false;
+      return true;
+    });
+  }
+
+  void list(bool microphones, void* user, void (*add)(void*, const char*, const char*)) {
+    for (int i = 0;; ++i) {
+      char* id = on_page([&] { return fan_web_js_audio_device(microphones, i, 0); });
+      if (!id) {
+        return;
+      }
+      char* name = on_page([&] { return fan_web_js_audio_device(microphones, i, 1); });
+      add(user, id, name ? name : "");
+      std::free(name);
+      std::free(id);
+    }
+  }
+
+  stats_t stats() {
+    return {played.load(), missed.load(), recorded.load()};
+  }
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void fan_web_mic_failed(int slot, int generation, const char* reason) {
+  auto& d = fan::web_audio::devices[slot];
+  if (d.used && d.generation == generation && d.failed) {
+    d.failed(d.user, reason);
+  }
+}
+
+#else
+
+namespace fan::web_audio {
+  device_t* open_output(play_t, void*, const char*) { return nullptr; }
+  device_t* open_microphone(record_t, failed_t, void*, const char*) { return nullptr; }
+  device_t* open_shared_screen(record_t, void*) { return nullptr; }
+  void close(device_t*) {}
+  void list(bool, void*, void (*)(void*, const char*, const char*)) {}
+  stats_t stats() { return {}; }
+}
+
+#endif
+#endif

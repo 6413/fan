@@ -9,7 +9,7 @@ module;
   #if defined(__clang__) || !defined(__GNUC__) || defined(FAN_NETWORK_ENABLE_HTTP_ON_GCC)
     #define FAN_NETWORK_HTTP_ENABLED
   #endif
-  #if defined(FAN_NETWORK_HTTP_ENABLED) && \
+  #if defined(FAN_NETWORK_HTTP_ENABLED) && !defined(FAN_WEB) && \
     (defined(__clang__) || !defined(__GNUC__) || defined(FAN_NETWORK_ENABLE_CURL_ON_GCC))
     #define FAN_NETWORK_CURL_ENABLED
   #endif
@@ -1058,7 +1058,8 @@ namespace fan {
 
     fan::event::task_t udp_listen(const listen_address_t& address, udp_t::recv_cb_t callback) {
       udp_t udp;
-      co_await udp.listen(address, callback);
+      // a fresh socket like in tcp_listen: without the bind nothing could reach it
+      co_await udp.listen(address, callback, true);
     }
 
 #if defined(FAN_NETWORK_HTTP_ENABLED)

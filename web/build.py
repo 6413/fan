@@ -1,34 +1,67 @@
 #!/usr/bin/env python3
 # web build of fan's gui layer: em++ build of the module closure of the given roots + imgui + wgpu backend
-# usage: python3 web/build.py [app.cpp] [--release] [--out=dir] [--shell=page.html] [--ldflags="..."]
+# usage: python3 web/build.py [app.cpp ...] [--release] [--out=dir] [--shell=page.html] [--network] [--audio] [--threads] [--engine]
+#   [--title=name] [--args="what main gets"] [--modules=dir,dir] [--include=dir,dir] [--define=A,B=1] [--data=folder@/data,...] [--jobs=n] [--ldflags="..."]
+# --network: fan.event and fan.network, needs web/openssl.sh once and fan's web_relay (fan.network.web_relay) to serve the page
+# --threads: std::thread, needs the page served with the headers for shared memory (web_relay sends them)
+# --audio: fan.audio.stream, needs web/opus.sh once. Includes --threads
+# --engine: a desktop program as it is: `import fan;` with the engine, gui, settings menu and video (fan/web/engine),
+#   main and the threads it starts are real threads that may wait. C++ exceptions work. Includes --network and --audio
+# --modules: folders with the program's own modules (.ixx). --data: files it finds at that path. What it saves in /data stays
+# --args: main's arguments, for --engine. What follows a # in the page's address is one more, at the end
 import os, re, sys, shlex, shutil, subprocess, json, concurrent.futures as cf
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 opts = {a[2:].split('=')[0]: (a.split('=', 1)[1] if '=' in a else True) for a in sys.argv[1:] if a.startswith('--')}
 release = 'release' in opts
-app = os.path.abspath(args[0] if args else os.path.join(root, 'web/example/main.cpp'))
+apps = [os.path.abspath(a) for a in args] or [os.path.join(root, 'web/example/main.cpp')]
 out = os.path.abspath(opts.get('out', os.path.join(root, 'build/web' + ('_release' if release else ''))))
 std_cppm = os.environ.get('FAN_STD_CPPM', os.path.join(root, 'third_party/fan/std_module/std.cppm'))
-roots = ['fan.web']
-jobs = os.cpu_count() or 2
+engine = 'engine' in opts
+listed = lambda name: [x for x in str(opts.get(name, '')).split(',') if x]
+roots = ['fan'] if engine else ['fan.web']
+network = 'network' in opts or engine
+audio = 'audio' in opts or engine
+threads = 'threads' in opts or audio
+jobs = int(opts.get('jobs', len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count() or 2))
 
 defines = ['FAN_WEB', 'FAN_WASM', 'FAN_WINDOW', 'FAN_GUI', 'FAN_JSON', 'IMGUI_DEFINE_MATH_OPERATORS', 'IMGUI_DISABLE_SSE', 'STBI_NO_SIMD',
-  'FAN_SOURCE_DIR="/"'] + (['NDEBUG', '_DEBUG=0', 'IMGUI_DISABLE_DEMO_WINDOWS', 'IMGUI_DISABLE_DEBUG_TOOLS'] if release else ['_DEBUG=3'])
+  'FAN_SOURCE_DIR="/"'] + (['NDEBUG', '_DEBUG=0', 'IMGUI_DISABLE_DEMO_WINDOWS', 'IMGUI_DISABLE_DEBUG_TOOLS'] if release else ['_DEBUG=3']) + (['FAN_NETWORK'] if network else []) + (['FAN_AUDIO_STREAM'] if audio else []) + \
+  (['FAN_WEB_ENGINE', 'FAN_VIDEO', 'FAN_FMT'] if engine else []) + listed('define')
 inc = [root, os.path.join(root, 'fan/imgui'), os.path.join(root, 'third_party/fan/include'), os.path.join(root, 'web/include')]
+web_libs = os.path.join(root, 'third_party/fan/web')
+if network:
+  if not os.path.exists(os.path.join(web_libs, 'lib/libcrypto.a')): sys.exit('--network needs OpenSSL: run web/openssl.sh')
+if audio and not os.path.exists(os.path.join(web_libs, 'lib/libopus.a')): sys.exit('--audio needs opus: run web/opus.sh')
+if network or audio: inc.append(os.path.join(web_libs, 'include'))
+inc += [os.path.abspath(d) for d in listed('include')]
 common = ['-std=c++23', '-Wno-reserved-module-identifier', '-Wno-include-angled-in-module-purview',
-  '-Wno-deprecated-declarations', '-Wno-c++26-extensions', '-sUSE_GLFW=3', '-sUSE_WEBGPU=1'] + (['-Oz', '-flto'] if release else ['-O1', '-g2'])
-cflags = common + ['-D' + d for d in defines] + sum((['-isystem' if 'third_party' in i else '-I', i] for i in inc), [])
+  '-Wno-deprecated-declarations', '-Wno-c++26-extensions', '-sUSE_GLFW=3', '-sUSE_WEBGPU=1'] + (['-Oz', '-flto'] if release else ['-O1', '-g2']) + (['-pthread'] if threads else []) + \
+  (['-fwasm-exceptions'] if engine else [])
+# std::jthread is behind this in emscripten's library
+experimental = ['-fexperimental-library'] if engine else []
+if engine: common.remove('-sUSE_GLFW=3') # fan/web/engine/glfw_web.cpp
+cflags = common + experimental + ['-D' + d for d in defines] + sum((['-isystem' if 'third_party' in i else '-I', i] for i in inc), [])
 pcm_dir = os.path.join(out, 'pcm'); obj_dir = os.path.join(out, 'obj')
 os.makedirs(pcm_dir, exist_ok=True); os.makedirs(obj_dir, exist_ok=True)
 mod_flags = cflags + ['-fprebuilt-module-path=' + pcm_dir, '-fmodule-file=std=' + os.path.join(pcm_dir, 'std.pcm')]
 
 def run(cmd):
   r = subprocess.run(cmd, capture_output=True, text=True)
-  if r.returncode: sys.exit(f'FAILED: {" ".join(cmd)}\n{r.stderr[-6000:]}')
+  if r.returncode:
+    # em++ repeats the whole command at the end, the errors are before it
+    lines = [l for l in r.stderr.splitlines() if 'linker setting ignored' not in l and len(l) < 2000]
+    print(f'FAILED: {cmd[-1] if cmd[0] == "em++" else cmd}\n' + '\n'.join(lines)[:6000], flush=True)
+    sys.exit(1)
 
 def stale(dst, *srcs):
-  return not os.path.exists(dst) or any(os.path.getmtime(s) > os.path.getmtime(dst) for s in srcs)
+  return not os.path.exists(dst) or any(not os.path.exists(s) or os.path.getmtime(s) > os.path.getmtime(dst) for s in srcs)
+
+# the headers a file read when it was compiled, from the list the compiler wrote then
+def headers(o):
+  if not os.path.exists(o + '.d'): return [o + '.d']
+  return [h for h in open(o + '.d').read().replace('\\\n', ' ').split(': ', 1)[-1].split() if not h.endswith('.pcm')]
 
 def preprocessed_imports(path):
   r = subprocess.run(['em++', '-E', '-P', '-x', 'c++'] + cflags + [path], capture_output=True, text=True)
@@ -40,24 +73,35 @@ def preprocessed_imports(path):
 
 # module name -> interface file, module name -> impl files (regex only, cheap)
 iface, impls = {}, {}
-for d in ['fan', 'web']:
-  for r_, _, fs in os.walk(os.path.join(root, d)):
-    if 'third_party' in r_: continue
+engine_dir = os.path.join(root, 'fan/web/engine')
+# the engine's modules last: they take the place of the desktop's with the same name, sources and all
+module_dirs = [os.path.join(root, d) for d in ['fan', 'web']] + [os.path.abspath(d) for d in listed('modules')] + ([engine_dir] if engine else [])
+for d in module_dirs:
+  for r_, _, fs in os.walk(d):
+    if 'third_party' in r_ or (r_.startswith(engine_dir) and d != engine_dir): continue
     for f in fs:
       p = os.path.join(r_, f)
       if f.endswith('.ixx'):
         m = re.search(r'^\s*export\s+module\s+([\w.:]+)\s*;', open(p, errors='ignore').read(), re.M)
-        if m: iface[m.group(1)] = p
+        if m:
+          if d == engine_dir: impls.pop(m.group(1), None)
+          iface[m.group(1)] = p
       elif f.endswith('.cpp'):
         m = re.search(r'^\s*module\s+([\w.:]+)\s*;', open(p, errors='ignore').read(), re.M)
-        if m: impls.setdefault(m.group(1), []).append(p)
+        if m and d != engine_dir: impls.setdefault(m.group(1), []).append(p)
+engine_plain = [os.path.join(root, 'fan/imgui/text_editor.cpp')]
+if engine:
+  for f in sorted(os.listdir(engine_dir)):
+    p = os.path.join(engine_dir, f)
+    m = f.endswith('.cpp') and re.search(r'^\s*module\s+([\w.:]+)\s*;', open(p, errors='ignore').read(), re.M)
+    if m: impls.setdefault(m.group(1), []).append(p)
+    elif f.endswith('.cpp'): engine_plain.append(p)
 
 # closure with feature-aware imports (cached by mtime)
 cache_path = os.path.join(out, 'scan.json')
 cache = json.load(open(cache_path)) if os.path.exists(cache_path) else {}
 deps, todo = {}, list(roots)
-_, app_imps = preprocessed_imports(app)
-todo += app_imps
+for app in apps: todo += preprocessed_imports(app)[1]
 while todo:
   m = todo.pop()
   if m in deps: continue
@@ -77,14 +121,14 @@ if os.path.exists(std_cppm) and stale(pcm('std'), std_cppm):
   print('std.pcm'); run(['em++'] + cflags + ['-Wno-reserved-user-defined-literal', '--precompile', std_cppm, '-o', pcm('std')])
 if not os.path.exists(pcm('std')): sys.exit('no std.cppm: run web/setup.sh')
 run_std_obj = stale(os.path.join(obj_dir, 'std.o'), pcm('std'))
-if run_std_obj: run(['em++'] + common + ['-c', pcm('std'), '-o', os.path.join(obj_dir, 'std.o')])
+if run_std_obj: run(['em++'] + common + experimental + ['-c', pcm('std'), '-o', os.path.join(obj_dir, 'std.o')])
 
 # interfaces in dependency levels
 done, objs = set(), [os.path.join(obj_dir, 'std.o')]
 def build_iface(m):
   p = iface[m]; o = obj(p)
-  if stale(o, p, *[pcm(d) for d in deps[m]]) or not os.path.exists(pcm(m)):
-    print(m); run(['em++'] + mod_flags + ['-x', 'c++-module', p, '-c', '-fmodule-output=' + pcm(m), '-o', o])
+  if stale(o, p, pcm('std'), *headers(o), *[pcm(d) for d in deps[m]]) or not os.path.exists(pcm(m)):
+    print(m); run(['em++'] + mod_flags + ['-x', 'c++-module', p, '-c', '-fmodule-output=' + pcm(m), '-MMD', '-MF', o + '.d', '-o', o])
   return o
 with cf.ThreadPoolExecutor(jobs) as ex:
   while len(done) < len(deps):
@@ -94,12 +138,13 @@ with cf.ThreadPoolExecutor(jobs) as ex:
 
   # impls + app + plain sources
   plain = [os.path.join(root, 'fan/imgui', f) for f in ['imgui.cpp', 'imgui_draw.cpp', 'imgui_widgets.cpp', 'imgui_tables.cpp', 'imgui_impl_wgpu.cpp',
-    'imgui_impl_glfw.cpp', 'implot.cpp', 'implot_items.cpp', 'ImGuizmo.cpp']]
-  srcs = [p for m in deps for p in impls.get(m, [])] + [app]
+    'imgui_impl_glfw.cpp', 'implot.cpp', 'implot_items.cpp', 'ImGuizmo.cpp']] + ([os.path.join(root, 'fan/web/uv_web.cpp')] if network else []) + \
+    ([os.path.join(root, 'fan/web/audio_web.cpp')] if audio else []) + (engine_plain if engine else [])
+  srcs = [p for m in deps for p in impls.get(m, [])] + ([os.path.join(root, 'fan/memory/memory_profile.cpp')] if network else []) + apps
   def build_src(p, mod):
     o = obj(p)
-    if stale(o, p, *([pcm(d) for d in deps] if mod else [])):
-      print(os.path.relpath(p, root)); run(['em++'] + (mod_flags if mod else cflags) + ['-x', 'c++', p, '-c', '-o', o])
+    if stale(o, p, *headers(o), *([pcm('std')] + [pcm(d) for d in deps] if mod else [])):
+      print(os.path.relpath(p, root)); run(['em++'] + (mod_flags if mod else cflags) + ['-x', 'c++', p, '-c', '-MMD', '-MF', o + '.d', '-o', o])
     return o
   objs += list(ex.map(lambda p: build_src(p, True), srcs)) + list(ex.map(lambda p: build_src(p, False), plain))
 
@@ -107,10 +152,27 @@ with cf.ThreadPoolExecutor(jobs) as ex:
 fonts = ['Rosehand/Rosehand-Regular.ttf', 'Rosehand/Rosehand-Bold.ttf', 'JetBrainsMono/JetBrainsMono-Regular.ttf']
 link = ['em++'] + common + objs + ['-o', os.path.join(out, 'index.js'), '-sALLOW_MEMORY_GROWTH=1', '-sENVIRONMENT=web',
   '-sEXIT_RUNTIME=0', '-lembind'] + sum((['--preload-file', f'{root}/fonts/{f}@/fonts/{f}'] for f in fonts), [])
+if network: link += [os.path.join(web_libs, 'lib/libcrypto.a'), '-lwebsocket.js', '-sEXPORTED_RUNTIME_METHODS=stringToNewUTF8']
+# what a program has on windows: the 64 KB a page gets otherwise overflow into the globals without a word (opus needs more)
+link += ['-sSTACK_SIZE=1MB'] + (['-sDEFAULT_PTHREAD_STACK_SIZE=1MB'] if threads else [])
+# a few made with the page: a thread started later only runs once the page is idle
+if threads: link += [] if engine else ['-sPTHREAD_POOL_SIZE=4']
+if threads: link += ['-Wno-pthreads-mem-growth', '-sENVIRONMENT=web,worker']
+if audio: link += [os.path.join(web_libs, 'lib/libopus.a'), '-sAUDIO_WORKLET=1', '-sWASM_WORKERS=1']
+if engine:
+  data = [d.rsplit('@', 1) for d in listed('data')]
+  came = os.path.join(out, 'came.js')
+  open(came, 'w').write('Module.fanCameWithPage = ' + json.dumps([at for _, at in data]) + ';\n' +
+    'Module.arguments = ' + json.dumps(shlex.split(opts.get('args', ''))) + ';\n')
+  link += ['-sPROXY_TO_PTHREAD=1', '-sPTHREAD_POOL_SIZE=12', '-Wl,--wrap=read', '-lidbfs.js', '--pre-js', came, '--pre-js', os.path.join(root, 'web/saved.js')]
+  link += sum((['--preload-file', f'{os.path.abspath(d)}@{at}'] for d, at in data), [])
+if engine and not release: link += ['-sEXCEPTION_STACK_TRACES=1']
 if release: link += ['-sASSERTIONS=0', '-Wl,--gc-sections']
 link += shlex.split(opts.get('ldflags', ''))
 print('link'); run(link)
-shutil.copy(os.path.abspath(opts.get('shell', os.path.join(root, 'web/shell.html'))), os.path.join(out, 'index.html'))
+page = open(os.path.abspath(opts.get('shell', os.path.join(root, 'web/shell.html'))), encoding='utf8').read()
+if 'title' in opts: page = re.sub(r'<title>.*?</title>', lambda _: f'<title>{opts["title"]}</title>', page)
+open(os.path.join(out, 'index.html'), 'w', encoding='utf8').write(page)
 for f in ['index.wasm', 'index.js', 'index.data']:
   p = os.path.join(out, f)
   if os.path.exists(p): print(f'{f}: {os.path.getsize(p) / 1024:.0f} KiB')

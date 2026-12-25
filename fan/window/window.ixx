@@ -504,6 +504,15 @@ export namespace fan {
   };
 
   fan::vec2i get_primary_screen_resolution();
+  // Opens a file, a folder or a link (utf-8) with the program the system has for it. In the browser a link opens in a new
+  // tab and a file is downloaded; there are no folders to show
+  void open_with_system(const std::string& path);
+#if !defined(fan_platform_windows) && (!defined(FAN_WASM) || defined(FAN_WEB_ENGINE))
+  // A picture on the clipboard, the bytes of a png. Empty when there is none. On Linux a clipboard program is asked for
+  // it (wl-paste, xclip), in the browser it is what the last paste brought. Can take a while: not for the drawing thread
+  std::vector<std::uint8_t> get_clipboard_image();
+  bool set_clipboard_image(const std::string& png_path);
+#endif
 }
 
 #endif

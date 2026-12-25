@@ -17,6 +17,9 @@ module;
     #include <tlhelp32.h>
     #pragma comment(lib, "mmdevapi.lib")
   #endif
+  #if defined(FAN_WEB)
+    #include <fan/web/audio_web.h>
+  #else
   #define MA_NO_DECODING
   #define MA_NO_ENCODING
   #define MA_NO_GENERATION
@@ -25,6 +28,7 @@ module;
   #define MA_NO_ENGINE
   #define MINIAUDIO_IMPLEMENTATION
   #include <fan/audio/SystemAudio/backend/uni/miniaudio/lib.h>
+  #endif
 #endif
 
 module fan.audio.stream;
@@ -33,6 +37,18 @@ module fan.audio.stream;
 
 namespace fan::audio {
   namespace {
+  #if defined(FAN_WEB)
+    void destroy_device(void*& handle) {
+      if (handle) {
+        fan::web_audio::close((fan::web_audio::device_t*)std::exchange(handle, nullptr));
+      }
+    }
+    void add_devices(std::vector<loopback_device_t>& devices, bool microphones) {
+      fan::web_audio::list(microphones, &devices, [](void* user, const char* id, const char* name) {
+        ((std::vector<loopback_device_t>*)user)->push_back({id, name});
+      });
+    }
+  #else
     struct device_t {
       ma_context context;
       ma_device device;
@@ -97,6 +113,7 @@ namespace fan::audio {
     #endif
       return ma_context_init(backends, 1, nullptr, context);
     }
+  #endif
 
   #if defined(_WIN32)
     std::string wide_to_utf8(const wchar_t* s) {
@@ -297,6 +314,8 @@ namespace fan::audio {
       }
     }
     ma_context_uninit(&context);
+  #elif defined(FAN_WEB)
+    add_devices(devices, false);
   #endif
     return devices;
   }
@@ -306,7 +325,7 @@ namespace fan::audio {
   }
 
   bool loopback_capture_t::is_supported() {
-  #if defined(_WIN32) || defined(__linux__)
+  #if defined(_WIN32) || defined(__linux__) || defined(FAN_WEB)
     return true;
   #else
     return false;
@@ -415,6 +434,16 @@ namespace fan::audio {
   }
 
   bool loopback_capture_t::start_device(const std::string& device_id) {
+  #if defined(FAN_WEB)
+    // of the computer's sound a page gets only that of the screen it shares
+    device = fan::web_audio::open_shared_screen([](void* user, const float* pcm, std::uint32_t frame_count) {
+      ((loopback_capture_t*)user)->on_data(pcm, frame_count);
+    }, this);
+    if (!device) {
+      error = "this page can't record sound";
+    }
+    return device != nullptr;
+  #else
     auto* d = new device_t;
     device = d;
     auto proc = [](ma_device* dev, void*, const void* input, ma_uint32 frame_count) {
@@ -476,6 +505,7 @@ namespace fan::audio {
       return false;
     }
     return true;
+  #endif
   #endif
   }
 
@@ -560,6 +590,8 @@ namespace fan::audio {
       }
     }
     ma_context_uninit(&context);
+  #elif defined(FAN_WEB)
+    add_devices(devices, true);
   #endif
     return devices;
   }
@@ -616,6 +648,18 @@ namespace fan::audio {
       return false;
     }
     return true;
+  #elif defined(FAN_WEB)
+    device = fan::web_audio::open_microphone([](void* user, const float* pcm, std::uint32_t frame_count) {
+      ((microphone_capture_t*)user)->on_data(pcm, frame_count);
+    }, [](void* user, const char* reason) {
+      auto* self = (microphone_capture_t*)user;
+      self->stop();
+      self->error = reason;
+    }, this, device_id.c_str());
+    if (!device) {
+      error = "this page can't record sound";
+    }
+    return device != nullptr;
   #else
     error = "microphone capture is not supported on this platform";
     return false;
@@ -673,6 +717,12 @@ namespace fan::audio {
     if (device) {
       return true;
     }
+  #if defined(FAN_WEB)
+    device = fan::web_audio::open_output([](void* user, float* out, std::uint32_t frame_count) {
+      ((live_mixer_t*)user)->pull(out, frame_count);
+    }, this, device_id.c_str());
+    return device != nullptr;
+  #else
     auto* d = new device_t;
     device = d;
     auto proc = [](ma_device* dev, void* output, const void*, ma_uint32 frame_count) {
@@ -723,6 +773,7 @@ namespace fan::audio {
       return false;
     }
     return true;
+  #endif
   }
 
   void live_mixer_t::stop() {
@@ -845,6 +896,12 @@ namespace fan::audio {
       return true;
     }
     clear();
+  #if defined(FAN_WEB)
+    device = fan::web_audio::open_output([](void* user, float* out, std::uint32_t frame_count) {
+      ((live_player_t*)user)->pull(out, frame_count);
+    }, this, "");
+    return device != nullptr;
+  #else
     auto* d = new device_t;
     device = d;
     auto proc = [](ma_device* dev, void* output, const void*, ma_uint32 frame_count) {
@@ -876,6 +933,7 @@ namespace fan::audio {
     }
     std::printf("audio playback backend: %s\n", ma_get_backend_name(d->context.backend));
     return true;
+  #endif
   }
 
   void live_player_t::stop() {

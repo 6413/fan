@@ -1,0 +1,563 @@
+module;
+
+#include <emscripten.h>
+#include <emscripten/proxying.h>
+#include <emscripten/threading.h>
+#include <webgpu/webgpu.h>
+
+EM_JS_DEPS(fan_web_screen, "$UTF8ToString,$stringToNewUTF8");
+
+// id: whose capture, so what comes in late from one that was closed is dropped
+EM_JS(void, fan_web_js_capture_open, (int id, int camera, const char* device, int fps), {
+  const all = Module.fanCaptures ??= {};
+  const c = all[id] = {};
+  const device_id = UTF8ToString(device);
+  const alive = () => all[id] == c;
+  const end = failed => { if (alive()) _fan_web_capture_ended(id, failed); };
+  const picture = frame => {
+    if (!alive()) {
+      frame.close();
+      return;
+    }
+    c.frame?.close();
+    c.frame = frame;
+    _fan_web_capture_frame(id, frame.displayWidth, frame.displayHeight);
+  };
+  const media = navigator.mediaDevices;
+  if (!media || (!camera && !media.getDisplayMedia)) {
+    setTimeout(() => end(1), 0);
+    return;
+  }
+  (camera ? media.getUserMedia({ video: {
+      deviceId: device_id ? { exact: device_id } : undefined, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: fps }
+    } }) : media.getDisplayMedia({
+      video: { frameRate: { ideal: fps, max: fps } }, systemAudio: 'include', surfaceSwitching: 'include',
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true }
+    })).then(async stream => {
+    if (!alive()) {
+      stream.getTracks().forEach(t => t.stop());
+      return;
+    }
+    c.stream = stream;
+    const track = stream.getVideoTracks()[0];
+    track.onended = () => end(0);
+    if (!camera) {
+      Module.fanDisplay = stream;
+      Module.fanDisplayChanged?.();
+    }
+    if (globalThis.MediaStreamTrackProcessor) {
+      const reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        picture(value);
+      }
+      return;
+    }
+    const video = c.video = document.createElement('video');
+    video.muted = true;
+    video.srcObject = stream;
+    await video.play();
+    const next = () => {
+      if (alive()) {
+        video.videoWidth && picture(new VideoFrame(video, { timestamp: performance.now() * 1000 }));
+        video.requestVideoFrameCallback(next);
+      }
+    };
+    video.requestVideoFrameCallback(next);
+  }).catch(() => end(1));
+});
+EM_JS(void, fan_web_js_capture_close, (int id), {
+  const c = Module.fanCaptures?.[id];
+  if (!c) {
+    return;
+  }
+  delete Module.fanCaptures[id];
+  c.frame?.close();
+  c.stream?.getTracks().forEach(t => { t.onended = null; t.stop(); });
+  if (c.stream && Module.fanDisplay == c.stream) {
+    Module.fanDisplay = null;
+    Module.fanDisplayChanged?.();
+  }
+  if (c.encoder && c.encoder.state != 'closed') {
+    c.encoder.close();
+  }
+});
+// codec: 0 h264, 1 hevc, 2 av1. What the browser can't encode becomes the next best it can
+EM_JS(void, fan_web_js_encode, (int id, int keyframe, int configure, int codec, int width, int height, int bitrate, int fps, int constant, int software), {
+  const c = Module.fanCaptures?.[id];
+  if (!c?.frame) {
+    return;
+  }
+  if (configure) {
+    c.wanted = { codec, width, height, bitrate, fps, constant, software };
+    if (!c.configuring) {
+      c.configuring = (async () => {
+        while (c.wanted) {
+          const w = c.wanted;
+          c.wanted = null;
+          const h264 = ['avc1.640033', 'avc1.4d0033', 'avc1.42e033', 'avc1.42e01f'];
+          const strings = [...[[], ['hev1.1.6.L153.B0'], ['av01.0.13M.08', 'av01.0.09M.08']][w.codec], ...h264];
+          let chosen;
+          for (const hardware of w.software ? ['prefer-software'] : ['prefer-hardware', 'no-preference']) {
+            for (const string of strings) {
+              const config = { codec: string, width: w.width & ~1, height: w.height & ~1, bitrate: w.bitrate, framerate: w.fps,
+                latencyMode: 'realtime', bitrateMode: w.constant ? 'constant' : 'variable', hardwareAcceleration: hardware };
+              if (string.startsWith('avc1')) config.avc = { format: 'annexb' };
+              if (string.startsWith('hev1')) config.hevc = { format: 'annexb' };
+              // only the asked for codec is worth another round without the graphics card
+              if (hardware == 'prefer-hardware' && w.codec && string.startsWith('avc1')) continue;
+              try {
+                if ((await VideoEncoder.isConfigSupported(config)).supported) {
+                  chosen = config;
+                  break;
+                }
+              } catch {}
+            }
+            if (chosen) break;
+          }
+          if (!chosen || Module.fanCaptures[id] != c) {
+            chosen || _fan_web_encoder_failed(id);
+            continue;
+          }
+          if (!c.encoder || c.encoder.state == 'closed') {
+            c.encoder = new VideoEncoder({
+              output: chunk => {
+                const data = _malloc(chunk.byteLength);
+                chunk.copyTo(new Uint8Array(wasmMemory.buffer, data, chunk.byteLength));
+                _fan_web_encoded(id, data, chunk.byteLength, chunk.type == 'key', chunk.timestamp);
+                _free(data);
+              },
+              error: e => { console.log('video encoder: ' + e.message); _fan_web_encoder_failed(id); }
+            });
+          }
+          const same = c.config && c.config.codec == chosen.codec && c.config.width == chosen.width && c.config.height == chosen.height;
+          c.encoder.configure(chosen);
+          c.config = chosen;
+          c.key = c.key || !same;
+          const name = stringToNewUTF8(chosen.codec.startsWith('av01') ? 'av1' : chosen.codec.startsWith('hev1') ? 'hevc' : 'h264');
+          _fan_web_encoder_named(id, name);
+          _free(name);
+        }
+        c.configuring = null;
+      })();
+    }
+  }
+  if (!c.encoder || c.encoder.state != 'configured' || c.configuring) {
+    c.key = true;
+    return;
+  }
+  if (c.encoder.encodeQueueSize > 4 && !keyframe) {
+    return;
+  }
+  // the same picture again (a still screen, asked for a keyframe) needs a time of its own
+  let time = c.frame.timestamp;
+  if (c.last >= time) time = c.last + 1;
+  c.last = time;
+  const frame = new VideoFrame(c.frame, { timestamp: time });
+  c.encoder.encode(frame, { keyFrame: !!(keyframe || c.key) });
+  c.key = false;
+  frame.close();
+});
+EM_JS(char*, fan_web_js_camera, (int index, int field), {
+  let all = Module.fanCameras;
+  if (!all) {
+    all = Module.fanCameras = { list: [] };
+    const refresh = () => navigator.mediaDevices?.enumerateDevices().then(l => { all.list = l.filter(d => d.kind == 'videoinput' && d.deviceId); }).catch(() => {});
+    navigator.mediaDevices?.addEventListener('devicechange', refresh);
+    refresh();
+  }
+  const d = all.list[index];
+  return d ? stringToNewUTF8(field ? d.label || 'Camera ' + (index + 1) : d.deviceId) : 0;
+});
+
+module fan.graphics.video.screen;
+
+namespace fan::graphics {
+  // ---- encode ----
+  struct screen_encode_t::state_t {
+    std::mutex mutex;
+    std::condition_variable came;
+    int id = 0;               // 0: no capture
+    bool asked = false;       // the dialog is open, or the picture came already
+    std::uint64_t pictures = 0, taken = 0;
+    std::uint32_t width = 0, height = 0;
+    bool ended = false, failed = false;
+    bool encoder_failed = false;
+    std::vector<encode_data_t> packets;
+    std::string encoder_name;
+    // what the open encoder was set to
+    int codec = -1, configured_width = 0, configured_height = 0, bitrate = 0, fps = 0;
+    std::chrono::steady_clock::time_point last_read;
+  };
+  static std::mutex captures_mutex;
+  static std::unordered_map<int, std::weak_ptr<screen_encode_t::state_t>> captures;
+
+  static std::shared_ptr<screen_encode_t::state_t> find_capture(int id) {
+    std::lock_guard<std::mutex> guard(captures_mutex);
+    auto it = captures.find(id);
+    return it == captures.end() ? nullptr : it->second.lock();
+  }
+  void capture_event(int id, auto&& f) {
+    if (auto s = find_capture(id)) {
+      {
+        std::lock_guard<std::mutex> guard(s->mutex);
+        if (s->id != id) {
+          return;
+        }
+        f(*s);
+      }
+      s->came.notify_all();
+    }
+  }
+
+  screen_encode_t::screen_encode_t() : state(std::make_shared<state_t>()) {}
+  screen_encode_t::~screen_encode_t() {
+    close_screen();
+  }
+  bool screen_encode_t::open() {
+    config_.frame_rate = 30;
+    config_.codec = codec_config_t::H264;
+    config_.rate_control = codec_config_t::VBR;
+    config_.bitrate = 10000000;
+    config_.width = 1280;
+    config_.height = 720;
+    get_camera_devices(); // the browser answers later
+    return encoder_.open(config_);
+  }
+
+  void screen_encode_t::set_user_resolution(std::uint32_t width, std::uint32_t height) {
+    config_.width = width;
+    config_.height = height;
+    user_set_resolution = true;
+    user_width = width;
+    user_height = height;
+    update_flags |= codec_update_e::codec;
+  }
+  void screen_encode_t::set_camera(bool enabled, const std::string& device_id) {
+    std::lock_guard<std::mutex> lock(source_mutex_);
+    if (enabled == want_camera_ && (!enabled || device_id == wanted_camera_id_)) {
+      return;
+    }
+    want_camera_ = enabled;
+    wanted_camera_id_ = device_id;
+    source_changed_ = true;
+  }
+  void screen_encode_t::poll_source() {
+    if (!source_changed_.exchange(false)) {
+      return;
+    }
+    close_screen();
+    std::lock_guard<std::mutex> lock(source_mutex_);
+    camera_active_ = want_camera_;
+    camera_id_ = wanted_camera_id_;
+  }
+  void screen_encode_t::close_screen() {
+    int id;
+    {
+      std::lock_guard<std::mutex> guard(state->mutex);
+      id = std::exchange(state->id, 0);
+      state->asked = false;
+      state->packets.clear();
+      state->codec = -1;
+    }
+    capturing_ = false;
+    if (id) {
+      {
+        std::lock_guard<std::mutex> guard(captures_mutex);
+        captures.erase(id);
+      }
+      on_page([id] { fan_web_js_capture_close(id); }, false);
+      state->came.notify_all();
+    }
+  }
+  void screen_encode_t::cancel_capture_open() {
+    if (!capturing_) {
+      close_screen();
+    }
+  }
+
+  bool screen_encode_t::screen_read() {
+    poll_source();
+    auto began = std::chrono::steady_clock::now();
+    auto& s = *state;
+    std::unique_lock<std::mutex> lock(s.mutex);
+    if (!s.asked) {
+      static std::atomic<int> next_id = 1;
+      int id = next_id++;
+      s.id = id;
+      s.asked = true;
+      s.pictures = s.taken = 0;
+      s.ended = s.failed = s.encoder_failed = false;
+      {
+        std::lock_guard<std::mutex> guard(captures_mutex);
+        captures[id] = state;
+      }
+      lock.unlock();
+      on_page([id, camera = (bool)camera_active_, device = camera_id_, fps = std::max(config_.frame_rate, 1)] {
+        fan_web_js_capture_open(id, camera, device.c_str(), fps);
+      }, false);
+      lock.lock();
+    }
+    // the dialog stays open as long as the person takes, a still screen brings a picture now and then
+    s.came.wait_for(lock, std::chrono::milliseconds(100), [&] { return s.pictures != s.taken || s.ended || !s.asked; });
+    if (s.ended || !s.asked) {
+      bool gone = s.ended;
+      lock.unlock();
+      close_screen();
+      if (gone) {
+        capture_open_failed = true;
+      }
+      return false;
+    }
+    auto now = std::chrono::steady_clock::now();
+    if (s.pictures == s.taken) {
+      if (!s.pictures || (!(encode_write_flags & codec_update_e::force_keyframe) && now - s.last_read < std::chrono::milliseconds(100))) {
+        return false;
+      }
+    }
+    new_frames += s.pictures - s.taken;
+    s.taken = s.pictures;
+    s.last_read = now;
+    mdscr.Geometry.Resolution = {s.width, s.height};
+    mdscr.Geometry.LineSize = s.width * 4;
+    lock.unlock();
+    if (!capturing_.exchange(true)) {
+      resolution_manager.detect_and_set_optimal(*this);
+    }
+    screen_wait_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(now - began).count();
+    return true;
+  }
+
+  bool screen_encode_t::encode_write() {
+    auto& s = *state;
+    std::uint8_t flags = encode_write_flags.exchange(0);
+    std::uint8_t update = update_flags.exchange(0);
+    f32_t scale = encoder_.output_scale_.load(std::memory_order_relaxed);
+    int width = std::max(2, (int)(config_.width * scale) & ~1), height = std::max(2, (int)(config_.height * scale) & ~1);
+    std::unique_lock<std::mutex> lock(s.mutex);
+    if (!s.id) {
+      return false;
+    }
+    if (update) {
+      encoder_.active_bitrate_ = config_.bitrate;
+    }
+    int bitrate = encoder_.active_bitrate_ > 0 ? (int)encoder_.active_bitrate_ : config_.bitrate;
+    bool failed = std::exchange(s.encoder_failed, false);
+    bool configure = failed || (update & ~codec_update_e::scaling_quality) || s.codec != config_.codec || s.configured_width != width ||
+      s.configured_height != height || s.bitrate != bitrate || s.fps != config_.frame_rate;
+    if (configure) {
+      s.codec = config_.codec;
+      s.configured_width = width;
+      s.configured_height = height;
+      s.bitrate = bitrate;
+      s.fps = config_.frame_rate;
+      encoder_.active_bitrate_ = bitrate;
+    }
+    int id = s.id;
+    lock.unlock();
+    on_page([id, configure, keyframe = (bool)(flags & codec_update_e::force_keyframe), codec = (int)config_.codec, width, height, bitrate,
+      fps = config_.frame_rate, constant = config_.rate_control == codec_config_t::CBR, software = config_.software_only] {
+      fan_web_js_encode(id, keyframe, configure, codec, width, height, bitrate, fps, constant, software);
+    }, false);
+    lock.lock();
+    // most come out in a few ms: then this frame goes out now, not with the next one
+    s.came.wait_for(lock, std::chrono::milliseconds(std::clamp(700 / std::max(config_.frame_rate, 1), 4, 25)), [&] {
+      return !s.packets.empty() || s.encoder_failed || !s.id;
+    });
+    if (s.encoder_name != encoder_.get_codec_name()) {
+      std::lock_guard<std::mutex> guard(encoder_.name_mutex_);
+      encoder_.codec_name_ = s.encoder_name;
+    }
+    if (s.encoder_failed) {
+      encode_write_flags |= codec_update_e::force_keyframe;
+      return false;
+    }
+    return true;
+  }
+  std::size_t screen_encode_t::encode_read(std::uint8_t** data) {
+    std::lock_guard<std::mutex> guard(state->mutex);
+    if (state->packets.empty()) {
+      return 0;
+    }
+    current_packet_ = std::move(state->packets.front());
+    state->packets.erase(state->packets.begin());
+    *data = current_packet_.data.data();
+    return current_packet_.data.size();
+  }
+
+  void resolution_manager_t::detect_and_set_optimal(screen_encode_t& encoder) {
+    if (auto_detected) {
+      return;
+    }
+    auto size = encoder.mdscr.Geometry.Resolution;
+    if (!size.x || !size.y) {
+      return;
+    }
+    detected_info.screen_width = size.x;
+    detected_info.screen_height = size.y;
+    detected_info.screen_aspect = (f32_t)size.x / size.y;
+    detected_info.optimal_resolution = resolution_system_t::get_optimal_resolution(size.x, size.y);
+    detected_info.matching_aspect_resolutions = resolution_system_t::get_resolutions_by_aspect(detected_info.screen_aspect, 0.02f);
+    auto_detected = true;
+  }
+
+  std::vector<camera_device_t> get_camera_devices() {
+    std::vector<camera_device_t> devices;
+    on_page([&] {
+      for (int i = 0;; ++i) {
+        char* id = fan_web_js_camera(i, 0);
+        if (!id) {
+          break;
+        }
+        char* name = fan_web_js_camera(i, 1);
+        devices.push_back({id, name ? name : ""});
+        std::free(name);
+        std::free(id);
+      }
+    });
+    return devices;
+  }
+
+  // ---- decode ----
+  struct screen_decode_t::state_t {
+    std::optional<fan::web::video_decoder_t> video; // made, used and gone on the page's thread: the browser's objects are
+    fan::graphics::image_t image = fan::graphics::image_t::invalid(); // the thread that draws
+    std::mutex mutex;
+    std::condition_variable came;
+    std::uint64_t sent = 0, received = 0, told = 0;
+    std::uint64_t behind = 0;        // pictures the browser's decoder keeps to itself
+    fan::vec2ui size;
+    std::string codec;
+  };
+
+  screen_decode_t::screen_decode_t() : state(std::make_shared<state_t>()) {
+    // counted as they are decoded, drawn or not. The browser gives them on the page's thread
+    on_page([&] { state->video.emplace(); });
+    state->video->on_picture = [weak = std::weak_ptr<state_t>(state)](void*) {
+      if (auto s = weak.lock()) {
+        {
+          std::lock_guard<std::mutex> guard(s->mutex);
+          ++s->received;
+        }
+        s->came.notify_all();
+      }
+    };
+  }
+  screen_decode_t::~screen_decode_t() {
+    on_page([s = state] { s->video.reset(); }, false);
+  }
+  bool screen_decode_t::open() {
+    open_ = true;
+    return fan::web::video_decoder_t::supported();
+  }
+  void screen_decode_t::close() {
+    on_page([s = state] { if (s->video) s->video->reset(); }, false);
+    std::lock_guard<std::mutex> guard(state->mutex);
+    state->sent = state->received = state->told = state->behind = 0;
+  }
+
+  screen_decode_t::decode_data_t screen_decode_t::decode(void* data, std::uintptr_t length, fan::graphics::shape_t&) {
+    if (update_flags.exchange(0) & codec_update_e::codec) {
+      close();
+      reload_codec_cb();
+    }
+    decode_data_t result;
+    auto& s = *state;
+    std::span<const std::uint8_t> packet((const std::uint8_t*)data, length);
+    bool keyframe = !fan::web::detect_codec(packet).empty();
+    std::unique_lock<std::mutex> lock(s.mutex);
+    std::uint64_t before = s.received;
+    ++s.sent;
+    lock.unlock();
+    on_page([s = state, copy = std::vector<std::uint8_t>(packet.begin(), packet.end()), keyframe] {
+      s->video->decode(copy, keyframe);
+      std::string codec = s->video->codec();
+      std::lock_guard<std::mutex> guard(s->mutex);
+      s->codec = std::move(codec);
+      if (s->video->size().x) {
+        s->size = s->video->size();
+      }
+    }, false);
+    lock.lock();
+    // a keyframe can take the browser a while: it opens the decoder first
+    bool in_time = s.came.wait_for(lock, std::chrono::milliseconds(keyframe && !s.received ? 500 : 60), [&] {
+      return s.received + s.behind >= s.sent;
+    });
+    if (!in_time) {
+      if (s.received == before && s.received == s.told) {
+        s.behind = std::min<std::uint64_t>(s.sent - s.received, 1000000);
+      }
+      else {
+        s.behind = s.sent - s.received;
+      }
+    }
+    decoder_.codec_name_ = s.codec;
+    if (s.received != s.told) {
+      s.told = s.received;
+      result.type = 1;
+      result.gpu_slot = 0;
+      result.gpu_frame_id = s.received;
+      result.image_size = decoded_size = s.size.x ? s.size : fan::vec2ui(1, 1);
+      result.stride[0] = result.image_size;
+      result.pixel_format = image_format_e::nv12;
+    }
+    return result;
+  }
+
+  bool screen_decode_t::show_gpu_frame(const decode_data_t&, fan::graphics::shape_t& shape) {
+    auto& s = *state;
+    void* view = nullptr;
+    fan::vec2ui size;
+    // the newest decoded picture into its texture
+    on_page([&] {
+      s.video->update((WGPUDevice)web_device());
+      view = s.video->view();
+      size = s.video->size();
+    });
+    if (!view) {
+      return false;
+    }
+    if (!s.image.valid()) {
+      s.image = ctx()->image_create(ctx());
+    }
+    if (image_get_handle(s.image) != (std::uint64_t)(std::uintptr_t)view) {
+      web_borrow_view(s.image, view, size);
+    }
+    {
+      std::lock_guard<std::mutex> guard(s.mutex);
+      s.size = decoded_size = size;
+    }
+    shape.set_image(s.image);
+    return true;
+  }
+}
+
+extern "C" {
+  EMSCRIPTEN_KEEPALIVE void fan_web_capture_frame(int id, int width, int height) {
+    fan::graphics::capture_event(id, [&](auto& s) {
+      ++s.pictures;
+      s.width = width;
+      s.height = height;
+    });
+  }
+  EMSCRIPTEN_KEEPALIVE void fan_web_capture_ended(int id, int failed) {
+    fan::graphics::capture_event(id, [&](auto& s) {
+      s.ended = true;
+      s.failed = failed;
+    });
+  }
+  EMSCRIPTEN_KEEPALIVE void fan_web_encoded(int id, const unsigned char* data, int size, int keyframe, double timestamp) {
+    fan::graphics::capture_event(id, [&](auto& s) {
+      s.packets.push_back({std::vector<std::uint8_t>(data, data + size), (bool)keyframe, (std::int64_t)timestamp});
+    });
+  }
+  EMSCRIPTEN_KEEPALIVE void fan_web_encoder_failed(int id) {
+    fan::graphics::capture_event(id, [](auto& s) { s.encoder_failed = true; });
+  }
+  EMSCRIPTEN_KEEPALIVE void fan_web_encoder_named(int id, const char* name) {
+    fan::graphics::capture_event(id, [&](auto& s) { s.encoder_name = name; });
+  }
+}

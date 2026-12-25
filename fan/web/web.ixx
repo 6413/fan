@@ -12,6 +12,10 @@ module;
 EM_JS(int, fan_web_parent_width, (const char* sel), { return document.querySelector(UTF8ToString(sel)).parentElement.clientWidth; });
 EM_JS(int, fan_web_parent_height, (const char* sel), { return document.querySelector(UTF8ToString(sel)).parentElement.clientHeight; });
 
+#if defined(FAN_NETWORK)
+  extern "C" void fan_web_set_relay(const char* address); // uv_web.cpp
+#endif
+
 export module fan.web;
 
 import std;
@@ -23,9 +27,26 @@ export import fan.types.color;
 export import fan.graphics.gui.types;
 export import fan.graphics.gui.base;
 export import fan.web.video;
+#if defined(FAN_NETWORK)
+  export import fan.event.types;
+  export import fan.event;
+  export import fan.network;
+  export import fan.network.crypto;
+#endif
+#if defined(FAN_AUDIO_STREAM)
+  export import fan.audio.stream;
+#endif
 
 export namespace fan::web {
   namespace gui = fan::graphics::gui;
+
+#if defined(FAN_NETWORK)
+  // fan.network reaches its server through the relay at the page's own address. For a page that is somewhere else:
+  // "wss://host/fan", before the first connection
+  void set_relay(const std::string& address) {
+    fan_web_set_relay(address.c_str());
+  }
+#endif
 
   struct engine_t {
     struct properties_t {
@@ -56,6 +77,9 @@ export namespace fan::web {
       gui::init(window, device, format);
       gui::init_fonts();
       resize();
+    #if defined(FAN_NETWORK)
+      fan::event::init_dispatcher();
+    #endif
     }
     ~engine_t() {
       gui::shutdown_graphics_context();
@@ -74,6 +98,9 @@ export namespace fan::web {
       delta_time = now - time;
       time = now;
       glfwPollEvents();
+    #if defined(FAN_NETWORK)
+      fan::event::process();
+    #endif
       resize();
       gui::new_frame();
       frame_cb();

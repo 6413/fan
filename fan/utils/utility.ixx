@@ -15,6 +15,13 @@ namespace raii_build {
 
 export namespace fan {
 
+  // whether other programs can be started here (std::system, popen, an updater): not from a browser page
+#if defined(FAN_WASM)
+  inline constexpr bool can_start_programs = false;
+#else
+  inline constexpr bool can_start_programs = true;
+#endif
+
   // An optional server feature is asked for until the answer shows up in the state. The caller supplies what counts
   // as done and whether this tick may send; no transport or app state is kept here.
   template <typename Key, typename Request>
