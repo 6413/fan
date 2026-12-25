@@ -58,11 +58,12 @@ EM_JS(void, fan_web_js_audio_unlock, (int context), {
 EM_JS(void, fan_web_js_audio_sink, (int context, const char* id), {
   const audio = emscriptenGetAudioObject(context);
   const wanted = UTF8ToString(id);
-  if (audio.setSinkId && (audio.sinkId || '') != wanted) {
-    const log = Module.fanAudioLog ??= [];
-    audio.setSinkId(wanted).then(() => log.push([performance.now(), 'output changed to ' + (wanted ? 'the picked one' : 'the default')]))
+  const log = Module.fanAudioLog ??= [];
+  // The browser knows the outputs by their id only once the page has a microphone: a picked one is refused until then,
+  // so it is asked for again when one opens
+  const set = Module.fanSetSink = () => audio.setSinkId && (audio.sinkId || '') != wanted && audio.setSinkId(wanted).then(() => log.push([performance.now(), 'output changed to ' + (wanted ? 'the picked one' : 'the default')]))
       .catch(e => log.push([performance.now(), 'output not changed: ' + e.message]));
-  }
+  set();
 });
 // fan has its own noise suppression, echo cancelling and gain: the browser's would work against them
 EM_JS(void, fan_web_js_mic_open, (int context, int node, int slot, int generation, const char* id), {
@@ -101,6 +102,7 @@ EM_JS(void, fan_web_js_mic_open, (int context, int node, int slot, int generatio
       mics[slot] == mic && failed('the microphone was disconnected');
     };
     audio.resume();
+    Module.fanSetSink?.();
     Module.fanAudioDevices?.refresh();
   }).catch(e => mics[slot]?.generation == generation &&
     failed(e.name == 'NotAllowedError' ? 'the microphone is not allowed for this page' :

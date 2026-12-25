@@ -69,6 +69,9 @@ EM_JS(void, fan_web_js_rtc_open, (void* id), {
   channel.binaryType = 'arraybuffer';
   channel.onopen = () => { if (live()) _fan_web_rtc_opened(id); };
   channel.onclose = lost;
+  // the program holds its large packets back while much waits: it has to hear when that went out
+  channel.bufferedAmountLowThreshold = 24 * 1024;
+  channel.onbufferedamountlow = () => { if (live()) _fan_web_rtc_drained(id); };
   channel.onmessage = e => {
     if (!live()) return;
     const text = typeof e.data == 'string';
@@ -124,14 +127,19 @@ namespace {
   constexpr std::size_t write_low = 1 << 20;
   // more waiting than this and datagrams are dropped, as a full socket buffer would
   constexpr std::size_t datagram_backlog = 1 << 20;
+  // Large ones are dropped long before that: they are what fills it, video for one. Small ones, a voice or a ping, still
+  // go. All of them were dropped alike, and a voice was gone while its speaker shared a screen
+  constexpr std::size_t datagram_backlog_large = 256 * 1024;
+  constexpr std::size_t datagram_small = 700;
   constexpr std::size_t datagram_queue = 4096;
   constexpr std::size_t write_chunk = 256 * 1024;
 
   std::string relay FAN_FIRST;
 
   // the browser's side of a socket, on the page's thread
-  struct socket_t {
+  struct socket_t : std::enable_shared_from_this<socket_t> {
     EMSCRIPTEN_WEBSOCKET_T ws = 0;
+    bool looks_again = false; // measure
     int id = 0;
     std::string url;
     std::atomic<std::size_t> waiting {0}; // bytes not out yet
@@ -398,6 +406,18 @@ namespace {
     if (waiting) {
       std::lock_guard<std::mutex> guard(link_debug.mutex);
       link_debug.unsent.add(waiting / 1024.0);
+    }
+    // A WebSocket doesn't say when it went out, WebRTC does (fan_web_rtc_drained). Who waits for it sends nothing that
+    // would measure it again
+    if (waiting && !s.rtc_open && !s.looks_again) {
+      s.looks_again = true;
+      emscripten_set_timeout([](void* p) {
+        std::unique_ptr<std::weak_ptr<socket_t>> socket((std::weak_ptr<socket_t>*)p);
+        if (auto s = socket->lock()) {
+          s->looks_again = false;
+          measure(*s);
+        }
+      }, 5, new std::weak_ptr<socket_t>(s.weak_from_this()));
     }
   }
 
@@ -1154,7 +1174,7 @@ extern "C" {
       open_socket(*n, "/udp");
     }
     if (n->open) {
-      if (backlog(*n) < datagram_backlog) {
+      if (backlog(*n) < (packet.size() <= datagram_small ? datagram_backlog : datagram_backlog_large)) {
         to_socket(n->ws, std::move(packet));
       }
       else {
@@ -1387,6 +1407,9 @@ extern "C" {
   EMSCRIPTEN_KEEPALIVE void fan_web_rtc_offer(void* p, const char* text) {
     emscripten_websocket_send_utf8_text(((socket_t*)p)->ws, text);
   }
+  EMSCRIPTEN_KEEPALIVE void fan_web_rtc_drained(void* p) {
+    measure(*(socket_t*)p);
+  }
   EMSCRIPTEN_KEEPALIVE void fan_web_rtc_opened(void* p) {
     auto& s = *(socket_t*)p;
     s.rtc_open = true;
@@ -1418,6 +1441,12 @@ extern "C" {
       to_loop({.type = event_e::message, .id = s.id, .socket = &s, .data = rtc_room, .at = now});
     }
   }
+}
+
+// fan::network::udp_t::unsent_bytes
+extern "C" std::size_t fan_web_udp_unsent(const uv_udp_t* u) {
+  auto* n = net_of(u);
+  return n ? backlog(*n) : 0;
 }
 
 // fan::network::connection_debug: "name\tvalue\n" lines, as many as fit

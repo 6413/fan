@@ -609,6 +609,11 @@ export namespace fan {
 
       fan::event::error_code_t bind(const std::string& ip, int port, unsigned int flags = 0) noexcept;
 
+      // What was given to send and is not out yet. A sender of much waits while this grows: on a line slower than what
+      // is sent everything after it is late, and lost in the end. On the desktop the system takes a packet at once and
+      // drops by itself, this stays about 0 there
+      std::size_t unsent_bytes() const;
+
       udp_send_t send(const std::string& data, const std::string& ip, int port) {
         return udp_send_t{ *this, data, ip, port };
       }

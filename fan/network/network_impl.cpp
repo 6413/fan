@@ -27,6 +27,7 @@ import std;
 #if defined(FAN_NETWORK)
 #if defined(FAN_WEB)
 extern "C" int fan_web_connection_debug(char* out, int size); // fan/web/uv_web.cpp
+extern "C" std::size_t fan_web_udp_unsent(const uv_udp_t* socket);
 #endif
 namespace fan {
   namespace network {
@@ -1038,6 +1039,14 @@ namespace fan {
         }
       }
       co_return;
+    }
+
+    std::size_t udp_t::unsent_bytes() const {
+    #if defined(FAN_WEB)
+      return fan_web_udp_unsent(socket.get());
+    #else
+      return uv_udp_get_send_queue_size(socket.get());
+    #endif
     }
 
     socket_address_t udp_t::get_sockname() const {
