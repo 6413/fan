@@ -559,6 +559,7 @@ namespace fan {
       get_client_handler().client_list[nr_val] = this;
       get_client_handler().client_list[nr_val]->nr = nr_val;
       uv_tcp_init((uv_loop_t*)fan::event::get_loop(), socket.get());
+      uv_tcp_nodelay(socket.get(), 1); // small messages go at once, they waited for the answer to the one before
     }
 
     void tcp_t::enable_secure(const crypto::x25519_key_t& send_key, const crypto::x25519_key_t& recv_key) {
@@ -573,6 +574,7 @@ namespace fan {
       secure = std::make_shared<crypto::secure_stream_t>();
       socket = std::shared_ptr<uv_tcp_t>(new uv_tcp_t, tcp_deleter_t{});
       uv_tcp_init((uv_loop_t*)fan::event::get_loop(), socket.get());
+      uv_tcp_nodelay(socket.get(), 1); // small messages go at once, they waited for the answer to the one before
     }
 
     tcp_t::~tcp_t() {

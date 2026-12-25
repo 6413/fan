@@ -23,11 +23,14 @@ namespace fan::network {
     // this much waiting to go out one way stops reading the other side, until it is down to low
     constexpr std::size_t high = 1 << 20;
     constexpr std::size_t low = 256 * 1024;
-    // a slow browser loses datagrams instead of getting them seconds late
+    // a slow browser loses datagrams instead of getting them seconds late (one that does not tell what has arrived)
     constexpr std::size_t datagrams_high = 512 * 1024;
-    // Datagrams on their way to the page, counted by what it says has arrived: at most this many seconds of what the
-    // line carries, at least a large keyframe. Without it a line a little slower than the stream filled the system's
-    // and the proxy's buffers with megabytes, everything came over a second late
+    // Datagrams on their way to the page, counted by what it says has arrived. A lost packet stops a tcp connection for up
+    // to a quarter second, then all of it comes at once: nothing is thrown away for that. Only when they have come late
+    // for longer than this the line is slower than the stream, and from then until they are in time again at most this
+    // many seconds of what the line carries are on the way, at least a large keyframe. Without it a line a little slower
+    // than the stream filled the system's and the proxy's buffers with megabytes, everything came over a second late
+    constexpr std::uint64_t late_ms = 150, late_long_ms = 400;
     constexpr double ahead_seconds = 0.2;
     constexpr double ahead_min = 320 * 1024, ahead_max = 2 << 20;
 
@@ -87,7 +90,10 @@ namespace fan::network {
       std::uint64_t arrived = 0; // bytes, by the page
       std::uint64_t arrived_then = 0, arrived_at = 0;
       double line = 0; // bytes a second that arrive
-      std::uint64_t counts = 0; // since when the page tells
+      bool counts = false; // the page tells
+      std::deque<std::pair<std::uint64_t, std::uint64_t>> on_way; // `sent` after a datagram, and when it was sent
+      std::uint64_t trip = 0;       // the shortest time one took to get there and be told, ms
+      std::uint64_t late_since = 0; // 0: they come in time
       char buffer[65536];
 
       uv_stream_t* browser_stream() { return reinterpret_cast<uv_stream_t*>(&browser); }
@@ -217,6 +223,12 @@ namespace fan::network {
       send_frame(c, op_binary, data, size);
       if (!c->closing) {
         c->sent += size;
+        if (c->counts) {
+          std::uint64_t now = uv_now(c->relay->loop);
+          if (c->on_way.empty() || now - c->on_way.back().second >= 5) {
+            c->on_way.push_back({c->sent, now});
+          }
+        }
         c->queue_peak = std::max(c->queue_peak, uv_stream_get_write_queue_size(c->browser_stream()));
       }
       if (!c->closing && c->mode == mode_e::tcp && !c->target_paused && uv_stream_get_write_queue_size(c->browser_stream()) > high) {
@@ -282,8 +294,13 @@ namespace fan::network {
       }
       std::uint64_t now = uv_now(c->relay->loop);
       c->arrived = bytes;
+      while (!c->on_way.empty() && c->on_way.front().first <= bytes) {
+        std::uint64_t took = now - c->on_way.front().second;
+        c->trip = c->trip ? std::min(c->trip, std::max<std::uint64_t>(took, 1)) : std::max<std::uint64_t>(took, 1);
+        c->on_way.pop_front();
+      }
       if (!c->counts) {
-        c->counts = now + 1;
+        c->counts = true;
         c->arrived_then = bytes;
         c->arrived_at = now;
       }
@@ -296,15 +313,19 @@ namespace fan::network {
     }
     // small ones (sound, answers) get through where a picture's packets don't
     bool room_for(conn_t* c, std::size_t size) {
-      if (uv_stream_get_write_queue_size(c->browser_stream()) >= datagrams_high) {
-        return false;
+      if (!c->counts) {
+        return uv_stream_get_write_queue_size(c->browser_stream()) < datagrams_high;
       }
-      double most = std::clamp(c->line * ahead_seconds, ahead_min, ahead_max);
-      // the connection only gets up to speed in the first seconds, and the stream starts with a keyframe
-      if (uv_now(c->relay->loop) - c->counts < 3000) {
-        most = std::max<double>(most, 1 << 20);
+      std::uint64_t now = uv_now(c->relay->loop);
+      if (c->on_way.empty() || now - c->on_way.front().second <= c->trip + late_ms) {
+        c->late_since = 0;
       }
-      return !c->counts || c->sent - c->arrived < most * (size < 600 ? 2 : 1);
+      else if (!c->late_since) {
+        c->late_since = now;
+      }
+      double most = c->late_since && now - c->late_since > late_long_ms ?
+        std::clamp(c->line * ahead_seconds, ahead_min, ahead_max) : ahead_max;
+      return c->sent - c->arrived < most * (size < 600 ? 2 : 1);
     }
     void message_from_browser(conn_t* c, const char* data, std::size_t size) {
       if (c->mode == mode_e::udp) {
