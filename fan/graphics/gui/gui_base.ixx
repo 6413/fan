@@ -2281,6 +2281,23 @@ export namespace fan::graphics::gui {
   inline bool danger_button(const char* label, fan::vec2 size = 0) {
     return filled_button(label, fan::color(0.45f, 0.035f, 0.035f, 1.f), size);
   }
+  // ---- dialogs ----------------------------------------------------------------------------------------------------
+  // A question or a small form in the middle of the window, everything behind it dark. open_dialog(id) once, then each
+  // frame, in the same window: if (begin_dialog(...)) { fields; switch (dialog_buttons(...)); end_dialog(); }
+  // close_current_popup() closes it. width 0: a usual one, never wider than the window
+  void open_dialog(str_view_t id);
+  bool begin_dialog(str_view_t id, icon_e icon, const std::string& title, const std::string& text = {}, bool danger = false, f32_t width = 0.f);
+  void end_dialog();
+  enum class dialog_answer_e { none, yes, no };
+  // the two buttons at its bottom right. Enter is yes (not with danger, that one is clicked), Esc is no. no can be null
+  dialog_answer_e dialog_buttons(const char* yes, const char* no, bool can_yes = true, bool danger = false);
+
+  // ---- notices ----------------------------------------------------------------------------------------------------
+  // A line that comes down at the top of the window for a moment: what was done, or why it was not. From any thread.
+  // The same one again stays longer instead of coming twice. English text is translated when it is drawn
+  enum class notice_e { info, done, problem };
+  void notify(const std::string& text, notice_e kind = notice_e::info, const std::string& detail = {});
+
   inline void tab_underline(fan::vec2 min, fan::vec2 max) {
     f32_t inset = std::min(gui::get_font_size() * 0.35f, (max.x - min.x) * 0.25f);
     f32_t thick = std::max(2.f, std::round(gui::get_font_size() * 0.1f));

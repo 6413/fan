@@ -9,12 +9,13 @@
 #   main and the threads it starts are real threads that may wait. C++ exceptions work. Includes --network and --audio
 # --modules: folders with the program's own modules (.ixx). --data: files it finds at that path. What it saves in /data stays
 # --args: main's arguments, for --engine. What follows a # in the page's address is one more, at the end
-import os, re, sys, shlex, shutil, subprocess, json, concurrent.futures as cf
+import os, re, sys, time, shlex, shutil, subprocess, json, concurrent.futures as cf
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 opts = {a[2:].split('=')[0]: (a.split('=', 1)[1] if '=' in a else True) for a in sys.argv[1:] if a.startswith('--')}
 release = 'release' in opts
+began = time.time()
 apps = [os.path.abspath(a) for a in args] or [os.path.join(root, 'web/example/main.cpp')]
 out = os.path.abspath(opts.get('out', os.path.join(root, 'build/web' + ('_release' if release else ''))))
 std_cppm = os.environ.get('FAN_STD_CPPM', os.path.join(root, 'third_party/fan/std_module/std.cppm'))
@@ -97,24 +98,42 @@ if engine:
     if m: impls.setdefault(m.group(1), []).append(p)
     elif f.endswith('.cpp'): engine_plain.append(p)
 
-# closure with feature-aware imports (cached by mtime)
-cache_path = os.path.join(out, 'scan.json')
+obj = lambda p: os.path.join(obj_dir, os.path.relpath(p, root).replace('/', '_') + '.o')
+
+# what each file imports, kept until it or a header it reads changes
+cache_path = os.path.join(out, 'scan2.json')
 cache = json.load(open(cache_path)) if os.path.exists(cache_path) else {}
-deps, todo = {}, list(roots)
-for app in apps: todo += preprocessed_imports(app)[1]
-while todo:
-  m = todo.pop()
-  if m in deps: continue
-  if m not in iface: sys.exit(f'module not found: {m}')
-  for p in [iface[m]] + impls.get(m, []):
-    key = f'{p}:{os.path.getmtime(p)}'
-    if key not in cache: cache[key] = sorted(preprocessed_imports(p)[1] - {m})
-    todo += cache[key]
-  deps[m] = set(cache[f'{iface[m]}:{os.path.getmtime(iface[m])}'])
-json.dump(cache, open(cache_path, 'w'))
+def stamp(p):
+  return repr(cflags) + ''.join(f'{f}:{os.path.getmtime(f) if os.path.exists(f) else 0};' for f in [p] + headers(obj(p)))
+for m in impls: impls[m].sort()
+imports = {}
+def scan(p):
+  if p not in imports:
+    now = stamp(p)
+    imports[p] = cache[p][1] if p in cache and cache[p][0] == now else sorted(preprocessed_imports(p)[1])
+memory_profile = [os.path.join(root, 'fan/memory/memory_profile.cpp')] if network else []
+deps, wanted = {}, set(roots)
+with cf.ThreadPoolExecutor(jobs) as ex:
+  list(ex.map(scan, apps + memory_profile))
+  for app in apps: wanted |= set(imports[app])
+  while wanted:
+    for m in wanted:
+      if m not in iface: sys.exit(f'module not found: {m}')
+    list(ex.map(scan, [p for m in wanted for p in [iface[m]] + impls.get(m, [])]))
+    # always in the same order: the same sources make the same page, byte for byte
+    for m in sorted(wanted): deps[m] = set(imports[iface[m]]) - {m}
+    wanted = {i for m in wanted for p in [iface[m]] + impls.get(m, []) for i in imports[p]} - set(deps)
+# all modules a file reads, also those its imports import. Another module's change does not touch it
+def modules_of(p, own=None):
+  found, todo = set(), list(imports[p]) + ([own] if own else [])
+  while todo:
+    m = todo.pop()
+    if m not in found and m in deps:
+      found.add(m); todo += deps[m]
+  return found
+print(f'imports known after {time.time() - began:.0f} s')
 
 pcm = lambda m: os.path.join(pcm_dir, m.replace(':', '-') + '.pcm')
-obj = lambda p: os.path.join(obj_dir, os.path.relpath(p, root).replace('/', '_') + '.o')
 
 # std module
 if os.path.exists(std_cppm) and stale(pcm('std'), std_cppm):
@@ -140,13 +159,17 @@ with cf.ThreadPoolExecutor(jobs) as ex:
   plain = [os.path.join(root, 'fan/imgui', f) for f in ['imgui.cpp', 'imgui_draw.cpp', 'imgui_widgets.cpp', 'imgui_tables.cpp', 'imgui_impl_wgpu.cpp',
     'imgui_impl_glfw.cpp', 'implot.cpp', 'implot_items.cpp', 'ImGuizmo.cpp']] + ([os.path.join(root, 'fan/web/uv_web.cpp')] if network else []) + \
     ([os.path.join(root, 'fan/web/audio_web.cpp')] if audio else []) + (engine_plain if engine else [])
-  srcs = [p for m in deps for p in impls.get(m, [])] + ([os.path.join(root, 'fan/memory/memory_profile.cpp')] if network else []) + apps
-  def build_src(p, mod):
+  srcs = [(p, m) for m in deps for p in impls.get(m, [])] + [(p, None) for p in memory_profile + apps]
+  def build_src(p, mod, own=None):
     o = obj(p)
-    if stale(o, p, *headers(o), *([pcm('std')] + [pcm(d) for d in deps] if mod else [])):
+    if stale(o, p, *headers(o), *([pcm('std')] + [pcm(d) for d in modules_of(p, own)] if mod else [])):
       print(os.path.relpath(p, root)); run(['em++'] + (mod_flags if mod else cflags) + ['-x', 'c++', p, '-c', '-MMD', '-MF', o + '.d', '-o', o])
     return o
-  objs += list(ex.map(lambda p: build_src(p, True), srcs)) + list(ex.map(lambda p: build_src(p, False), plain))
+  objs += list(ex.map(lambda s: build_src(s[0], True, s[1]), srcs)) + list(ex.map(lambda p: build_src(p, False), plain))
+
+# with the headers as the compiler listed them now
+json.dump({p: [stamp(p), i] for p, i in imports.items()}, open(cache_path, 'w'))
+print(f'compiled after {time.time() - began:.0f} s')
 
 # link
 fonts = ['Rosehand/Rosehand-Regular.ttf', 'Rosehand/Rosehand-Bold.ttf', 'JetBrainsMono/JetBrainsMono-Regular.ttf'] + (['twemoji/twemoji.ttf'] if engine else [])
@@ -170,6 +193,7 @@ if engine and not release: link += ['-sEXCEPTION_STACK_TRACES=1']
 if release: link += ['-sASSERTIONS=0', '-Wl,--gc-sections']
 link += shlex.split(opts.get('ldflags', ''))
 print('link'); run(link)
+print(f'linked after {time.time() - began:.0f} s')
 page = open(os.path.abspath(opts.get('shell', os.path.join(root, 'web/shell.html'))), encoding='utf8').read()
 if 'title' in opts: page = re.sub(r'<title>.*?</title>', lambda _: f'<title>{opts["title"]}</title>', page)
 open(os.path.join(out, 'index.html'), 'w', encoding='utf8').write(page)

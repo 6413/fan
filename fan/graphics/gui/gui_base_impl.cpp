@@ -1919,6 +1919,221 @@ namespace fan::graphics::gui {
     return ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
   }
 
+  // how far a dialog that is open has come up, by its id
+  static std::unordered_map<ImGuiID, f32_t> dialogs_shown;
+
+  void open_dialog(str_view_t id) {
+    open_popup(id);
+  }
+
+  bool begin_dialog(str_view_t id, icon_e icon, const std::string& title, const std::string& text, bool danger, f32_t width) {
+    ImGuiID key = get_id(id);
+    if (!is_popup_open(id)) {
+      dialogs_shown.erase(key);
+      return false;
+    }
+    ImGuiStyle& style = ImGui::GetStyle();
+    // read when the frame is drawn, a pushed colour is gone by then
+    style.Colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0.f, 0.f, 0.f, 0.55f);
+    f32_t font = get_font_size();
+    fan::vec2 display = get_io().DisplaySize;
+    width = std::min(width > 0.f ? width : std::max(380.f, font * 23.f), display.x - font * 2.f);
+    f32_t shown = approach(dialogs_shown[key], 1.f, 16.f);
+    set_next_window_pos(fan::vec2(display.x * 0.5f, display.y * 0.46f + (1.f - shown) * font * 0.9f), cond_always, fan::vec2(0.5f, 0.5f));
+    set_next_window_size(fan::vec2(width, 0.f));
+    ImVec4 back = style.Colors[ImGuiCol_PopupBg];
+    back.w = std::max(back.w, 0.98f);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, back);
+    push_style_var(style_var_window_padding, fan::vec2(font * 1.25f, font * 1.15f));
+    push_style_var(style_var_window_rounding, std::round(font * 0.75f)); // a modal popup has a window's corners
+    bool open = begin_popup_modal(id, window_flags_no_title_bar | window_flags_no_resize | window_flags_no_move | window_flags_no_saved_settings);
+    pop_style_var(2);
+    ImGui::PopStyleColor();
+    if (!open) {
+      return false;
+    }
+    push_style_var(style_var_item_spacing, fan::vec2(font * 0.6f, font * 0.5f));
+    push_style_var(style_var_frame_padding, fan::vec2(font * 0.7f, font * 0.42f));
+    // the icon in a round patch, the title beside its middle
+    f32_t disc = std::round(font * 2.2f);
+    fan::vec2 at = get_cursor_screen_pos();
+    std::uint32_t ink = danger ? pack_color(screen_color(0xff7a7a)) : widget_palette.accent_text;
+    auto* list = get_window_draw_list();
+    fan::vec2 middle = icon_center(at + fan::vec2(disc * 0.5f), disc * 0.5f);
+    list->AddCircleFilled(middle, disc * 0.5f, with_style_alpha(faded(ink, 0.15f)), 0);
+    draw_icon(list, icon, middle, disc * 0.5f, with_style_alpha(ink));
+    {
+      text_scale_t big(1.2f, font::bold);
+      f32_t room = get_content_region_avail().x - disc - font * 0.8f;
+      auto lines = wrap_to_width(title, room);
+      f32_t line_height = get_text_line_height() * 1.15f;
+      f32_t height = std::max(disc, line_height * (f32_t)lines.size());
+      f32_t y = at.y + (height - line_height * (f32_t)lines.size()) * 0.5f;
+      for (const auto& line : lines) {
+        list->AddText(fan::vec2(at.x + disc + font * 0.8f, std::round(y)), get_color_u32(col_text), line.c_str());
+        y += line_height;
+      }
+      dummy(fan::vec2(disc, height));
+    }
+    if (!text.empty()) {
+      text_wrapped_disabled(text);
+    }
+    dummy(fan::vec2(0.f, font * 0.1f));
+    return true;
+  }
+
+  void end_dialog() {
+    pop_style_var(2);
+    end_popup();
+  }
+
+  dialog_answer_e dialog_buttons(const char* yes, const char* no, bool can_yes, bool danger) {
+    auto answer = dialog_answer_e::none;
+    f32_t font = get_font_size();
+    f32_t gap = get_style().ItemSpacing.x;
+    f32_t room = get_content_region_avail().x;
+    auto wide = [&](const char* label) {
+      return label ? std::max(calc_text_size(label, nullptr, true).x + get_style().FramePadding.x * 2.f + font * 0.6f, font * 6.f) : 0.f;
+    };
+    f32_t yes_width = wide(yes), no_width = wide(no);
+    dummy(fan::vec2(0.f, font * 0.15f));
+    // long words in a narrow window: under each other
+    bool stacked = no && yes_width + no_width + gap > room;
+    auto no_button = [&] {
+      if (no && button(no, fan::vec2(stacked ? room : no_width, 0.f))) {
+        answer = dialog_answer_e::no;
+      }
+    };
+    if (!stacked) {
+      set_cursor_pos_x(get_cursor_pos_x() + std::max(0.f, room - yes_width - (no ? no_width + gap : 0.f)));
+      no_button();
+      if (no) {
+        same_line();
+      }
+    }
+    begin_disabled(!can_yes);
+    if (danger ? danger_button(yes, fan::vec2(stacked ? room : yes_width, 0.f)) : primary_button(yes, fan::vec2(stacked ? room : yes_width, 0.f))) {
+      answer = dialog_answer_e::yes;
+    }
+    end_disabled();
+    if (stacked) {
+      no_button();
+    }
+    // not the press that opened it, and not one that works the button the keyboard is on
+    ImGuiContext& g = *GImGui;
+    if (!ImGui::IsWindowAppearing() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows | ImGuiFocusedFlags_NoPopupHierarchy)) {
+      bool enter = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+      if (enter && can_yes && !danger && (!g.NavCursorVisible || g.IO.WantTextInput)) {
+        answer = dialog_answer_e::yes;
+      }
+      if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        answer = dialog_answer_e::no;
+      }
+    }
+    return answer;
+  }
+
+  struct notice_t {
+    std::string text;
+    std::string detail;
+    notice_e kind;
+    f64_t left;        // seconds it still stays
+    f32_t shown = 0.f; // 0 to 1, comes and goes
+    f32_t y = -1.f;    // where it is, it moves up when one above it goes
+  };
+  static std::mutex notices_mutex;
+  static std::vector<notice_t> notices;
+
+  void notify(const std::string& text, notice_e kind, const std::string& detail) {
+    if (text.empty()) {
+      return;
+    }
+    // a problem and longer words take longer to read
+    f64_t stay = (kind == notice_e::problem ? 5.0 : 2.4) + (f64_t)(text.size() + detail.size()) * 0.02;
+    std::lock_guard<std::mutex> lock(notices_mutex);
+    for (auto& n : notices) {
+      if (n.text == text && n.kind == kind) {
+        n.detail = detail;
+        n.left = stay;
+        return;
+      }
+    }
+    // the oldest makes room
+    if (notices.size() >= 4) {
+      notices.erase(notices.begin());
+    }
+    notices.push_back({text, detail, kind, stay});
+  }
+
+  static void draw_notices() {
+    std::lock_guard<std::mutex> lock(notices_mutex);
+    if (notices.empty()) {
+      return;
+    }
+    fan::vec2 display = get_io().DisplaySize;
+    f32_t font = get_font_size();
+    if (display.x < font * 8.f || display.y < font * 6.f) {
+      return; // minimized, or a tiny window
+    }
+    f64_t passed = std::min((f64_t)get_io().DeltaTime, 0.1);
+    auto* list = get_foreground_draw_list();
+    f32_t y = std::round(font * 3.4f);
+    f32_t pad = std::round(font * 0.7f), mark = std::round(font * 1.35f), gap = std::round(font * 0.65f);
+    f32_t line_height = std::round(get_text_line_height() * 1.2f);
+    for (auto& n : notices) {
+      n.left -= passed;
+      f32_t k = approach(n.shown, n.left > 0.0 ? 1.f : 0.f, 12.f, 0.01f);
+      f32_t room = std::min(display.x - font * 2.f, font * 34.f) - pad * 2.f - mark - gap;
+      auto lines = wrap_to_width(fan::tr(n.text), room);
+      auto more = n.detail.empty() ? std::vector<std::string>{} : wrap_to_width(fan::tr(n.detail), room);
+      f32_t widest = 0.f;
+      for (const auto& all : {lines, more}) {
+        for (const auto& line : all) {
+          widest = std::max(widest, calc_text_size(line).x);
+        }
+      }
+      fan::vec2 size(std::ceil(std::min(widest, room)) + pad * 2.f + mark + gap,
+        std::max(mark, line_height * (f32_t)(lines.size() + more.size())) + pad * 1.3f);
+      if (n.y < 0.f) {
+        n.y = y - font * 1.2f;
+      }
+      fan::vec2 at(std::round((display.x - size.x) * 0.5f), std::round(approach(n.y, y, 14.f, 0.5f)));
+      f32_t round = std::min(font * 0.8f, size.y * 0.5f);
+      std::uint32_t ink = n.kind == notice_e::done ? pack_color(screen_color(0x5fdc8c)) :
+        n.kind == notice_e::problem ? pack_color(screen_color(0xff7a7a)) : widget_palette.accent_text;
+      // a soft shadow, the card, its edge
+      for (int i = 3; i > 0; --i) {
+        list->AddRectFilled(at - (f32_t)i + fan::vec2(0.f, 2.f), at + size + (f32_t)i + fan::vec2(0.f, 2.f), faded(0x30000000u, k), round + i);
+      }
+      list->AddRectFilled(at, at + size, faded(pack_color(screen_color(0x1d1f25, 0.97f)), k), round);
+      list->AddRect(at, at + size, faded(0x26ffffffu, k), round, 0, 1.f);
+      fan::vec2 c(std::round(at.x + pad + mark * 0.5f), std::round(at.y + size.y * 0.5f));
+      f32_t r = mark * 0.5f, thick = std::max(1.6f, font * 0.11f);
+      list->AddCircleFilled(c, r, faded(ink, 0.18f * k), 0);
+      if (n.kind == notice_e::done) {
+        ImVec2 tick[] = {c + fan::vec2(-r * 0.42f, r * 0.02f), c + fan::vec2(-r * 0.1f, r * 0.34f), c + fan::vec2(r * 0.44f, -r * 0.32f)};
+        ((ImDrawList*)list)->AddPolyline(tick, 3, faded(ink, k), 0, thick);
+      }
+      else {
+        // ! for a problem, i for the rest
+        f32_t up = n.kind == notice_e::problem ? -1.f : 1.f;
+        list->AddLine(c + fan::vec2(0.f, r * 0.5f * up), c + fan::vec2(0.f, -r * 0.08f * up), faded(ink, k), thick);
+        list->AddCircleFilled(c + fan::vec2(0.f, -r * 0.44f * up), thick * 0.65f, faded(ink, k), 8);
+      }
+      fan::vec2 text_at(at.x + pad + mark + gap, std::round(at.y + (size.y - line_height * (f32_t)(lines.size() + more.size())) * 0.5f + (line_height - get_text_line_height()) * 0.5f));
+      for (const auto& line : lines) {
+        list->AddText(text_at, faded(0xffffffffu, k), line.c_str());
+        text_at.y += line_height;
+      }
+      for (const auto& line : more) {
+        list->AddText(text_at, faded(pack_color(screen_color(0xa9adb8)), k), line.c_str());
+        text_at.y += line_height;
+      }
+      y += (size.y + font * 0.45f) * (n.left > 0.0 ? 1.f : k);
+    }
+    std::erase_if(notices, [](const notice_t& n) { return n.left <= 0.0 && n.shown <= 0.f; });
+  }
+
   void begin_disabled(bool disabled) { ImGui::BeginDisabled(disabled); }
   void end_disabled() { ImGui::EndDisabled(); }
 
@@ -3490,11 +3705,23 @@ namespace fan::graphics::gui {
       }
     }
     ImGui::NewFrame();
+    {
+      // a dialog whose window or panel is not drawn anymore: nobody sees it, and it kept the mouse from everything else
+      auto& g = *ImGui::GetCurrentContext();
+      for (int i = 0; i < g.OpenPopupStack.Size; ++i) {
+        ImGuiWindow* w = g.OpenPopupStack[i].Window;
+        if (w && (w->Flags & ImGuiWindowFlags_Modal) && w->LastFrameActive + 3 < g.FrameCount && g.OpenPopupStack[i].OpenFrameCount + 3 < g.FrameCount) {
+          ImGui::ClosePopupToLevel(i, false);
+          break;
+        }
+      }
+    }
     force_want_io_for_frame() = false;
     detail::want_io_ignore_list().clear();
   }
 
   void end_frame() {
+    draw_notices();
     ImGui::EndFrame();
     // two items with the same id (the red "conflicting ID" box): the window they are in goes to the log once per id,
     // so a report says where to fix it
