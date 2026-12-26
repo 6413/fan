@@ -24,19 +24,27 @@ namespace fan {
     return log;
   }
 
-  void write_error_to_disk(const std::string& msg) {
-    auto& log = get_error_log();
-    auto now = std::chrono::system_clock::now();
-    // NOTE: use std::format chrono (no <ctime> / localtime_r) to stay
-    // compatible with `import std;` + GCC -freflection (see gcc_bug.txt).
-    std::string ts;
+  // the computer's own time on Windows, so the lines fit those of the program's other logs. UTC elsewhere, and says so
+  static std::string log_time() {
     try {
-      ts = std::format("{:%Y-%m-%d %H:%M:%S}",
-        std::chrono::floor<std::chrono::seconds>(now));
+    #if defined(_WIN32)
+      SYSTEMTIME t;
+      GetLocalTime(&t);
+      return std::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    #else
+      // NOTE: use std::format chrono (no <ctime> / localtime_r) to stay
+      // compatible with `import std;` + GCC -freflection (see gcc_bug.txt).
+      return std::format("{:%Y-%m-%d %H:%M:%S} UTC", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
+    #endif
     }
     catch (...) {
-      ts = "unknown-time";
+      return "unknown-time";
     }
+  }
+
+  void write_error_to_disk(const std::string& msg) {
+    auto& log = get_error_log();
+    std::string ts = log_time();
     std::string new_entry = ts + " - " + msg + '\n';
 
     std::lock_guard<std::mutex> lock(log.mtx);
@@ -108,13 +116,7 @@ namespace fan {
       auto& log = get_error_log();
       bool locked = log.mtx.try_lock();
       try {
-        std::string ts;
-        try {
-          ts = std::format("{:%Y-%m-%d %H:%M:%S}", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
-        }
-        catch (...) {
-          ts = "unknown-time";
-        }
+        std::string ts = log_time();
         std::ifstream in(log.filename, std::ios::binary);
         std::string existing((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         in.close();

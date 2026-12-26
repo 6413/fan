@@ -741,7 +741,9 @@ namespace fan {
         data->status = 0;
         return;
       }
-      if (sent != UV_EAGAIN && sent != UV_ENOSYS) {
+      // ENOBUFS is Windows' other word for a busy socket (libuv makes it EAGAIN on the others): the send failed, and with it
+      // everything its caller had left to do
+      if (sent != UV_EAGAIN && sent != UV_ENOSYS && sent != UV_ENOBUFS) {
         data->status = sent;
         return;
       }
