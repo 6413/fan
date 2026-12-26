@@ -428,7 +428,7 @@ static void ImGui_ImplWGPU_SetupRenderState(ImDrawData* draw_data, WGPURenderPas
         case WGPUTextureFormat_ETC2RGB8UnormSrgb:
         case WGPUTextureFormat_ETC2RGBA8UnormSrgb:
         case WGPUTextureFormat_RGBA8UnormSrgb:
-            gamma = 2.2f;
+            gamma = 1.0f; // fan: the gui's colours are linear already, as with the Vulkan backend
             break;
         default:
             gamma = 1.0f;
@@ -613,7 +613,13 @@ void ImGui_ImplWGPU_RenderDrawData(ImDrawData* draw_data, WGPURenderPassEncoder 
                     continue;
 
                 // Apply scissor/clipping rectangle, Draw
-                wgpuRenderPassEncoderSetScissorRect(pass_encoder, (uint32_t)clip_min.x, (uint32_t)clip_min.y, (uint32_t)(clip_max.x - clip_min.x), (uint32_t)(clip_max.y - clip_min.y));
+                // fan: the size is between the edges as rounded. Rounded by itself, a clip that began at a part of a pixel (a
+                // zoomed page) ended one row before the next one began: a line through the window
+                const uint32_t clip_x = (uint32_t)(clip_min.x + 0.5f), clip_y = (uint32_t)(clip_min.y + 0.5f);
+                const uint32_t clip_right = (uint32_t)(clip_max.x + 0.5f), clip_bottom = (uint32_t)(clip_max.y + 0.5f);
+                if (clip_right <= clip_x || clip_bottom <= clip_y)
+                    continue;
+                wgpuRenderPassEncoderSetScissorRect(pass_encoder, clip_x, clip_y, clip_right - clip_x, clip_bottom - clip_y);
                 const bool lcd = lcd_atlas && tex_id == lcd_atlas;
                 if (lcd != lcd_bound)
                 {

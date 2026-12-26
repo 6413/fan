@@ -14,6 +14,16 @@ module;
 #include <GLFW/glfw3.h>
 
 EM_JS(int, fan_web_js_hidden, (), { return document.hidden ? 1 : 0; });
+// The canvas drawn through sRGB, as the desktop's window: the gui's colours are linear and are blended as light. A
+// canvas has no such format of its own, only a view of it, and emscripten's swap chain can't ask for one
+EM_JS(void, fan_web_js_canvas_srgb, (WGPUSwapChain chain, WGPUDevice device), {
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  WebGPU.mgrSwapChain.get(chain).configure({ device: WebGPU.mgrDevice.get(device), format, viewFormats: [format + '-srgb'], alphaMode: 'opaque' });
+});
+EM_JS(WGPUTextureView, fan_web_js_canvas_view, (WGPUSwapChain chain), {
+  const texture = WebGPU.mgrSwapChain.get(chain).getCurrentTexture();
+  return WebGPU.mgrTextureView.create(texture.createView({ format: texture.format + '-srgb' }));
+});
 
 module fan.graphics.loco;
 
@@ -74,13 +84,14 @@ struct loco_t::page_t {
       desc.height = size.y;
       desc.presentMode = WGPUPresentMode_Fifo;
       swap_chain = wgpuDeviceCreateSwapChain(device, surface, &desc);
+      fan_web_js_canvas_srgb(swap_chain, device);
     }
     WGPURenderPassColorAttachment color = {};
     color.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
     color.loadOp = WGPULoadOp_Clear;
     color.storeOp = WGPUStoreOp_Store;
     color.clearValue = {clear_color.r, clear_color.g, clear_color.b, clear_color.a};
-    color.view = wgpuSwapChainGetCurrentTextureView(swap_chain);
+    color.view = fan_web_js_canvas_view(swap_chain);
     WGPURenderPassDescriptor pass_desc = {};
     pass_desc.colorAttachmentCount = 1;
     pass_desc.colorAttachments = &color;
@@ -151,7 +162,8 @@ loco_t::loco_t(const properties_t& p) :
   fan::graphics::icons.pause = image_load("icons/pause.png");
   fan::graphics::icons.settings = image_load("icons/settings.png");
 
-  fan::graphics::on_page([&] { ::gui::init(window, page->device, page->format); });
+  fan::graphics::on_page([&] { ::gui::init(window, page->device,
+    page->format == WGPUTextureFormat_RGBA8Unorm ? WGPUTextureFormat_RGBA8UnormSrgb : WGPUTextureFormat_BGRA8UnormSrgb); });
   ::gui::init_fonts();
   gui.gui_initialized = true;
   gui.console.open();

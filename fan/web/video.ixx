@@ -34,7 +34,8 @@ export namespace fan::web {
     // the number of the packet the newest picture is of, right already in on_picture
     std::uint64_t picture_number() const;
     // puts the newest decoded picture into the texture, true when there was a new one. Call once a frame
-    bool update(WGPUDevice device);
+    // srgb: its view gives linear colour, for a canvas drawn through sRGB
+    bool update(WGPUDevice device, bool srgb = false);
     // forgets the stream and its picture, the next one starts with a keyframe
     void reset();
 

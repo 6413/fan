@@ -640,7 +640,7 @@ namespace fan::graphics {
     fan::vec2ui size;
     // the newest decoded picture into its texture
     on_page([&] {
-      s.video->update((WGPUDevice)web_device());
+      s.video->update((WGPUDevice)web_device(), true);
       view = s.video->view();
       size = s.video->size();
     });

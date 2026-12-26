@@ -22,6 +22,25 @@ export namespace fan {
   inline constexpr bool can_start_programs = true;
 #endif
 
+  // A program on a page is updated by the server it came from: opened again it is the new one. program_on_server says
+  // which one is there now (any text, another one after an update; empty: no answer). It waits for the server, not for
+  // the thread that draws. Elsewhere both do nothing
+#if defined(FAN_WASM)
+  extern "C" char* fan_web_program_on_server();
+  extern "C" void fan_web_open_again();
+  extern "C" void free(void*);
+  inline std::string program_on_server() {
+    char* text = fan_web_program_on_server();
+    std::string found = text ? text : "";
+    free(text);
+    return found;
+  }
+  inline void open_program_again() { fan_web_open_again(); }
+#else
+  inline std::string program_on_server() { return {}; }
+  inline void open_program_again() {}
+#endif
+
   // An optional server feature is asked for until the answer shows up in the state. The caller supplies what counts
   // as done and whether this tick may send; no transport or app state is kept here.
   template <typename Key, typename Request>

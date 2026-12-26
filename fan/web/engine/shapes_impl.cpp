@@ -52,6 +52,7 @@ namespace fan::graphics {
     WGPUTexture texture = nullptr;
     WGPUTextureView view = nullptr;
     bool owned = false;
+    bool srgb = false; // the pixels are as they look, turned to linear when read
     fan::vec2ui size = 0;
   };
 
@@ -99,12 +100,12 @@ namespace fan::graphics {
     return out;
   }
 
-  static void upload(image_nr_t nr, const std::vector<std::uint8_t>& rgba, const fan::vec2ui& size) {
+  static void upload(image_nr_t nr, const std::vector<std::uint8_t>& rgba, const fan::vec2ui& size, bool srgb) {
     auto& image = web_of(nr);
     if (!size.x || !size.y) {
       return;
     }
-    if (image.size != size || !image.owned) {
+    if (image.size != size || !image.owned || image.srgb != srgb) {
       release(image);
     }
     on_page([&] {
@@ -113,12 +114,13 @@ namespace fan::graphics {
         desc.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
         desc.dimension = WGPUTextureDimension_2D;
         desc.size = {size.x, size.y, 1};
-        desc.format = WGPUTextureFormat_RGBA8Unorm;
+        desc.format = srgb ? WGPUTextureFormat_RGBA8UnormSrgb : WGPUTextureFormat_RGBA8Unorm;
         desc.mipLevelCount = 1;
         desc.sampleCount = 1;
         image.texture = wgpuDeviceCreateTexture(device, &desc);
         image.view = wgpuTextureCreateView(image.texture, nullptr);
         image.owned = true;
+        image.srgb = srgb;
         image.size = size;
       }
       WGPUImageCopyTexture to = {};
@@ -139,7 +141,9 @@ namespace fan::graphics {
     int channels = info.channels > 0 ? info.channels : 4;
     data_of(nr).image_settings = p;
     bool bgr = p.format == image_format_e::bgra || p.format == image_format_e::bgr_unorm;
-    upload(nr, to_rgba(info.data, (std::size_t)info.size.x * info.size.y, channels, bgr), fan::vec2ui(info.size.x, info.size.y));
+    // as the desktop picks it: a picture with no format asked for is sRGB, a mask is not
+    bool srgb = p.format == image_format_e::r8g8b8a8_srgb || (p.format == image_load_properties_defaults::format && channels > 1);
+    upload(nr, to_rgba(info.data, (std::size_t)info.size.x * info.size.y, channels, bgr), fan::vec2ui(info.size.x, info.size.y), srgb);
   }
   static image_nr_t load_info(const fan::image::info_t& info, const image_load_properties_t& p) {
     auto nr = new_image();
@@ -153,7 +157,7 @@ namespace fan::graphics {
     }
     auto nr = new_image();
     data_of(nr).image_settings = p;
-    upload(nr, rgba, size);
+    upload(nr, rgba, size, p.format == image_format_e::r8g8b8a8_srgb);
     return nr;
   }
   static image_nr_t missing_texture() {
@@ -412,7 +416,7 @@ namespace fan::graphics {
     if (!own.valid()) {
       own = new_image();
     }
-    upload(own, rgba, s);
+    upload(own, rgba, s, true);
     image = own;
   }
 }

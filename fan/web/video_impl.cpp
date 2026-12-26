@@ -459,7 +459,7 @@ namespace fan::web {
     return false;
   }
 
-  bool video_decoder_t::update(WGPUDevice device) {
+  bool video_decoder_t::update(WGPUDevice device, bool srgb) {
     auto& s = *state;
     if (s.pending.isUndefined()) {
       return false;
@@ -476,8 +476,17 @@ namespace fan::web {
       desc.format = WGPUTextureFormat_RGBA8Unorm;
       desc.mipLevelCount = 1;
       desc.sampleCount = 1;
+      WGPUTextureFormat linear = WGPUTextureFormat_RGBA8UnormSrgb;
+      desc.viewFormatCount = 1;
+      desc.viewFormats = &linear;
       s.texture = wgpuDeviceCreateTexture(device, &desc);
-      s.view = wgpuTextureCreateView(s.texture, nullptr);
+      WGPUTextureViewDescriptor view = {};
+      view.format = srgb ? linear : desc.format;
+      view.dimension = WGPUTextureViewDimension_2D;
+      view.mipLevelCount = 1;
+      view.arrayLayerCount = 1;
+      view.aspect = WGPUTextureAspect_All;
+      s.view = wgpuTextureCreateView(s.texture, &view);
       s.size = size;
     }
     val source = val::object();
