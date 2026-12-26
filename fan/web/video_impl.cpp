@@ -481,13 +481,18 @@ namespace fan::web {
 
     WGPUTexture texture = nullptr;
     WGPUTextureView view = nullptr;
+    // the one before, of another size: drawn until there is a picture in the new one. A frame that draws a destroyed
+    // texture is lost as a whole
+    WGPUTexture old_texture = nullptr;
+    WGPUTextureView old_view = nullptr;
+    std::uint64_t old_until = 0;
     fan::vec2ui size {0, 0};
     // a picture is in the texture
     bool ready = false;
 
     ~state_t() {
       close();
-      free_texture();
+      let_go_of_texture();
     }
 
     bool open() const { return !decoder.isUndefined() && decoder["state"].as<std::string>() == "configured"; }
@@ -512,14 +517,38 @@ namespace fan::web {
       kind.clear();
       codec.clear();
     }
-    void free_texture() {
+    void free_old() {
+      if (old_view) {
+        wgpuTextureViewRelease(old_view);
+      }
+      if (old_texture) {
+        wgpuTextureDestroy(old_texture);
+        wgpuTextureRelease(old_texture);
+      }
+      old_view = nullptr;
+      old_texture = nullptr;
+    }
+    // what is drawn stays as it is
+    void end_picture() {
       fan_web_js_picture_end(id);
       ready = false;
+    }
+    void replace_texture() {
+      end_picture();
+      free_old();
+      old_view = std::exchange(view, nullptr);
+      old_texture = std::exchange(texture, nullptr);
+      old_until = frames + 2; // the second picture in the new one: the first is being drawn by then
+      size = {0, 0};
+    }
+    // whoever still draws it keeps it alive, it goes with the last of them
+    void let_go_of_texture() {
+      end_picture();
+      free_old();
       if (view) {
         wgpuTextureViewRelease(view);
       }
       if (texture) {
-        wgpuTextureDestroy(texture);
         wgpuTextureRelease(texture);
       }
       view = nullptr;
@@ -727,6 +756,9 @@ namespace fan::web {
       bool done = fan_web_js_picture_done(s.id);
       s.ready |= done;
       s.frames += done;
+      if (s.old_texture && s.frames >= s.old_until) {
+        s.free_old();
+      }
       if (done && s.texture) {
         fan_web_js_watch_open();
         fan_web_js_picture_watch(s.id, device, s.texture);
@@ -740,7 +772,7 @@ namespace fan::web {
     val frame = s.pending;
     fan::vec2ui size(frame["displayWidth"].as<std::uint32_t>(), frame["displayHeight"].as<std::uint32_t>());
     if (size != s.size) {
-      s.free_texture();
+      s.replace_texture();
       WGPUTextureDescriptor desc = {};
       desc.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst | WGPUTextureUsage_RenderAttachment;
       desc.dimension = WGPUTextureDimension_2D;
@@ -774,7 +806,7 @@ namespace fan::web {
 
   void video_decoder_t::reset() {
     state->close();
-    state->free_texture();
+    state->end_picture(); // the texture stays: it is drawn until the next picture, which goes into the same one
     state->wait_key = true;
     state->want_key = false;
     state->failed_kind.clear();

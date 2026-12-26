@@ -19,8 +19,6 @@ EM_JS(char*, fan_web_js_program_on_server, (), {
   } catch { return 0; }
 });
 extern "C" char* fan_web_program_on_server() { return fan_web_js_program_on_server(); }
-EM_JS(char*, fan_web_js_program_host, (), { return stringToNewUTF8(location.hostname); });
-extern "C" char* fan_web_program_host() { return fan_web_js_program_host(); }
 extern "C" void fan_web_open_again() { MAIN_THREAD_ASYNC_EM_ASM({ location.reload(); }); }
 
 // emscripten's read of an empty pipe never waits, it says "try again" also to who didn't ask for that: a thread that

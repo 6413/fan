@@ -28,8 +28,6 @@ export namespace fan {
       // as on Windows: whether an HDR screen is shared, and how bright it comes out
       std::atomic<bool> hdr_active {false};
       std::atomic<f32_t> hdr_exposure {1.f};
-      // the browser got the HDR screen cut off at 80 nits, only a program outside of it gets all of it
-      std::atomic<bool> hdr_cut_off {false};
     };
 
     struct camera_device_t {

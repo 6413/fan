@@ -27,7 +27,9 @@ EM_JS(void, fan_web_js_capture_open, (int id, int camera, const char* device, in
     if (!camera && !c.bright) {
       // Windows gives an HDR screen in 8 bit with 80 nits as white (fan_web_js_capture_light), and the picture doesn't
       // say so. A page only knows it of the screen it is on: that is kept by size, for when it is on another one than
-      // the shared. One it never was on counts as the page's own. A tab is drawn by the browser itself and is right
+      // the shared. One it never was on counts as the page's own. A tab is drawn by the browser itself and is right, and so is a window
+      // shared by itself (measured: with the screen's own white). Only one that is in HDR itself, a game with Auto HDR, is
+      // cut off like a screen, and nothing here tells it from the others
       const here = hdr_here.matches;
       const seen = frame.displayWidth + 'x' + frame.displayHeight + here;
       if (c.seen != seen) {
@@ -44,13 +46,35 @@ EM_JS(void, fan_web_js_capture_open, (int id, int camera, const char* device, in
         const surface = c.stream?.getVideoTracks()[0]?.getSettings().displaySurface;
         const near = (a, b) => Math.abs(a / b - 1) < 0.01;
         const same = surface == 'monitor' && Object.keys(known).find(k => near(frame.displayWidth, k.split('x')[0]) && near(frame.displayHeight, k.split('x')[1]));
-        c.bright = navigator.userAgent.includes('Windows') && (surface == 'window' || surface == 'monitor') && (same ? known[same] : here);
+        c.bright = navigator.userAgent.includes('Windows') && surface == 'monitor' && (same ? known[same] : here);
         c.hdr = here || c.bright;
       }
     }
     _fan_web_capture_frame(id, frame.displayWidth, frame.displayHeight, c.bright ? 2 : c.hdr ? 1 : 0);
   };
   c.again = () => c.frame && picture(c.frame.clone());
+  // Chrome on Windows waits too long between two pictures of a screen: asked for 60 a second it brought 32, asked for 120
+  // 56 (measured, a 4K screen). So it is asked for more, and what comes too early is left out here. The last one waits
+  // for its turn: when the screen stands still after it, no other comes
+  const ask = !camera && navigator.userAgent.includes('Windows') && navigator.userAgent.includes('Chrome/') ? Math.max(fps, Math.min(fps * 2, 120)) : fps;
+  let due = 0, early = null, timer = 0;
+  const came = frame => {
+    early?.close();
+    early = null;
+    const now = performance.now();
+    if (ask == fps || !alive() || now >= due - 2) {
+      due = Math.max(due + 1000 / fps, now);
+      picture(frame);
+      return;
+    }
+    early = frame;
+    timer ||= setTimeout(() => {
+      timer = 0;
+      const last = early;
+      early = null;
+      last && came(last);
+    }, due - now);
+  };
   const media = navigator.mediaDevices;
   if (!media || (!camera && !media.getDisplayMedia)) {
     setTimeout(() => end(1), 0);
@@ -59,7 +83,7 @@ EM_JS(void, fan_web_js_capture_open, (int id, int camera, const char* device, in
   (camera ? media.getUserMedia({ video: {
       deviceId: device_id ? { exact: device_id } : undefined, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: fps }
     } }) : media.getDisplayMedia({
-      video: { frameRate: { ideal: fps, max: fps } }, systemAudio: 'include', surfaceSwitching: 'include',
+      video: { frameRate: { ideal: ask, max: ask } }, systemAudio: 'include', surfaceSwitching: 'include',
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true }
     })).then(async stream => {
     if (!alive()) {
@@ -80,7 +104,7 @@ EM_JS(void, fan_web_js_capture_open, (int id, int camera, const char* device, in
         if (done) {
           break;
         }
-        picture(value);
+        came(value);
       }
       return;
     }
@@ -90,7 +114,7 @@ EM_JS(void, fan_web_js_capture_open, (int id, int camera, const char* device, in
     await video.play();
     const next = () => {
       if (alive()) {
-        video.videoWidth && picture(new VideoFrame(video, { timestamp: performance.now() * 1000 }));
+        video.videoWidth && came(new VideoFrame(video, { timestamp: performance.now() * 1000 }));
         video.requestVideoFrameCallback(next);
       }
     };
@@ -116,8 +140,9 @@ EM_JS(void, fan_web_js_capture_close, (int id), {
 // How bright the shared picture comes out. The browser asks the system for an 8 bit picture of an HDR screen too, and
 // Windows makes 80 nits white in that (measured) while white on the screen is about 200: all of it comes out 2.5 times
 // too bright, and what was over 80 nits is lost, all of it is the same white. Taking back the whole 2.5 left a hole between
-// that white and the rest: dark parts too dark next to glaring ones. So the dark is taken back to about 1.4 times the
-// true light and goes up to white without a jump. A picture that came right is only changed by the setting
+// that white and the rest, and leaving the white full made it glare next to the dark (both tried). In a game's menu 2.5% of
+// the picture was cut off, most of that not white at all on the screen: so all of it is lowered alike, a little less in the
+// bright, and what was cut off ends at a light grey. A picture that came right is only changed by the setting
 EM_JS(void, fan_web_js_capture_light, (int id, float light), {
   const c = Module.fanCaptures?.[id];
   if (!c) {
@@ -143,11 +168,11 @@ EM_JS(void, fan_web_js_capture_light, (int id, float light), {
       gl.attachShader(program, shader);
     };
     add(gl.VERTEX_SHADER, 'attribute vec2 at; varying vec2 uv; void main() { uv = vec2(at.x, 1.0 - at.y); gl_Position = vec4(at * 2.0 - 1.0, 0.0, 1.0); }');
-    add(gl.FRAGMENT_SHADER, 'precision highp float; varying vec2 uv; uniform sampler2D picture; uniform float curve; uniform float scale; ' +
+    add(gl.FRAGMENT_SHADER, 'precision highp float; varying vec2 uv; uniform sampler2D picture; uniform float curve; uniform float scale; uniform float rise; ' +
       'void main() { vec3 c = texture2D(picture, uv).rgb; ' +
       'if (scale > 0.0) { ' +
       'vec3 l = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); ' +
-      'l = scale * l + (1.0 - scale) * l * l * l; ' +
+      'l = scale * l + rise * l * l * l * l; ' +
       'c = mix(l * 12.92, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, l)); ' +
       '} else { c = pow(c, vec3(curve)); } ' +
       'gl_FragColor = vec4(c, 1.0); }');
@@ -172,6 +197,7 @@ EM_JS(void, fan_web_js_capture_light, (int id, float light), {
     c.gl = gl;
     c.curve = gl.getUniformLocation(program, 'curve');
     c.scale = gl.getUniformLocation(program, 'scale');
+    c.rise = gl.getUniformLocation(program, 'rise');
   }
   c.correct = (frame, timestamp, width, height) => {
     const gl = c.gl;
@@ -188,7 +214,9 @@ EM_JS(void, fan_web_js_capture_light, (int id, float light), {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
     // about what the same setting does to the middle tones in the Windows app
     gl.uniform1f(c.curve, Math.pow(c.light, -0.55));
-    gl.uniform1f(c.scale, c.bright ? Math.min(0.55 * c.light, 1) : 0);
+    const scale = Math.min(0.66 * c.light, 1);
+    gl.uniform1f(c.scale, c.bright ? scale : 0);
+    gl.uniform1f(c.rise, Math.min(0.12 * c.light, 1 - scale));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return new VideoFrame(gl.canvas, { timestamp, alpha: 'discard' });
   };
@@ -391,7 +419,6 @@ namespace fan::graphics {
       state->codec = -1;
     }
     capturing_ = false;
-    mdscr.hdr_cut_off = false;
     if (id) {
       {
         std::lock_guard<std::mutex> guard(captures_mutex);
@@ -462,7 +489,6 @@ namespace fan::graphics {
     mdscr.Geometry.Resolution = {s.width, s.height};
     mdscr.Geometry.LineSize = s.width * 4;
     mdscr.hdr_active = s.hdr || s.light != 1.f;
-    mdscr.hdr_cut_off = s.bright;
     lock.unlock();
     if (!capturing_.exchange(true)) {
       resolution_manager.detect_and_set_optimal(*this);

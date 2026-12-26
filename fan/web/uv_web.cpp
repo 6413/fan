@@ -202,6 +202,7 @@ namespace {
     std::uint64_t relay_dropped = 0;
     bool relay_told = false;
     std::uint64_t way_sent = 0, way_lost = 0; // datagrams of the WebRTC connection, from the server to here
+    std::string page_lines; // of fan_web_js_page_debug, which only the page's thread can ask
     // the page's thread only
     std::vector<socket_t*> sockets;
     double tick = 0, second = 0;
@@ -284,6 +285,10 @@ namespace {
     l.second_bytes = l.bytes;
     for (auto* m : {&l.silence, &l.page, &l.handover, &l.unread, &l.unsent, &l.video, &l.other}) {
       m->roll();
+    }
+    if (char* page = fan_web_js_page_debug()) {
+      l.page_lines = page;
+      std::free(page);
     }
     ++l.probe;
     for (auto* s : l.sockets) {
@@ -1498,11 +1503,7 @@ extern "C" int fan_web_connection_debug(char* out, int size) {
   put("Sent from here", "%llu packets over WebRTC, %llu over WebSocket, %llu had no connection", (unsigned long long)sent_rtc.load(),
     (unsigned long long)sent_ws.load(), (unsigned long long)sent_nowhere.load());
   put("Stream reconnects", "%llu", (unsigned long long)l.reconnects);
-  if (emscripten_is_main_runtime_thread()) {
-    char* page = fan_web_js_page_debug();
-    s += page;
-    std::free(page);
-  }
+  s += l.page_lines;
   int n = std::min((int)s.size(), size - 1);
   std::memcpy(out, s.data(), n);
   out[n] = 0;

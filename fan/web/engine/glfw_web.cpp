@@ -249,20 +249,7 @@ EM_JS(void, fan_web_js_copy_image, (const char* path), {
 EM_JS(void, fan_web_js_open, (const char* path), {
   const s = UTF8ToString(path);
   const a = document.createElement('a');
-  // a link to another program: the browser asks whether to open it. Firefox shows an error page in place of this one when
-  // there is none, not from a frame
-  if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^(https?|mailto|javascript|data|blob|file):/i.test(s)) {
-    if (navigator.userAgent.includes('Firefox')) {
-      const frame = document.createElement('iframe');
-      frame.style.display = 'none';
-      document.body.append(frame);
-      frame.contentWindow.location.href = s;
-      setTimeout(() => frame.remove(), 60000);
-      return;
-    }
-    a.href = s;
-  }
-  else if (/^(https?|mailto):/i.test(s)) {
+  if (/^(https?|mailto):/i.test(s)) {
     a.href = s;
     a.target = '_blank';
     a.rel = 'noopener noreferrer';

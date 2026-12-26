@@ -28,7 +28,6 @@ export namespace fan {
 #if defined(FAN_WASM)
   extern "C" char* fan_web_program_on_server();
   extern "C" void fan_web_open_again();
-  extern "C" char* fan_web_program_host();
   extern "C" void free(void*);
   inline std::string program_on_server() {
     char* text = fan_web_program_on_server();
@@ -37,15 +36,7 @@ export namespace fan {
     return found;
   }
   inline void open_program_again() { fan_web_open_again(); }
-  // the computer the page came from, empty elsewhere
-  inline std::string program_host() {
-    char* text = fan_web_program_host();
-    std::string host = text ? text : "";
-    free(text);
-    return host;
-  }
 #else
-  inline std::string program_host() { return {}; }
   inline std::string program_on_server() { return {}; }
   inline void open_program_again() {}
 #endif
