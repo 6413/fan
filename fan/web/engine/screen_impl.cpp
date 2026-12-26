@@ -24,8 +24,17 @@ EM_JS(void, fan_web_js_capture_open, (int id, int camera, const char* device, in
     c.raw = frame;
     c.frame = c.correct ? c.correct(frame) : frame;
     // the picture doesn't say so itself, only the screen this page is on does
-    c.hdr ||= !camera && matchMedia('(dynamic-range: high)').matches;
-    _fan_web_capture_frame(id, frame.displayWidth, frame.displayHeight, c.hdr ? 1 : 0);
+    if (!camera && !c.bright && matchMedia('(dynamic-range: high)').matches) {
+      c.hdr = true;
+      // Windows gives an HDR screen in 8 bit with 80 nits as white (fan_web_js_capture_light). A tab is drawn by the
+      // browser itself and is right, and so is another screen that is not in HDR: this one is told by its size
+      const surface = c.stream?.getVideoTracks()[0]?.getSettings().displaySurface;
+      const same = scale => Math.abs(frame.displayWidth / (screen.width * scale) - 1) < 0.03 &&
+        Math.abs(frame.displayHeight / (screen.height * scale) - 1) < 0.03;
+      c.bright = navigator.userAgent.includes('Windows') && (surface == 'window' ||
+        (surface == 'monitor' && (same(devicePixelRatio) || same(devicePixelRatio * innerWidth / outerWidth))));
+    }
+    _fan_web_capture_frame(id, frame.displayWidth, frame.displayHeight, c.bright ? 2 : c.hdr ? 1 : 0);
   };
   c.again = () => c.raw && picture(c.raw.clone());
   const media = navigator.mediaDevices;
@@ -91,15 +100,17 @@ EM_JS(void, fan_web_js_capture_close, (int id), {
     c.encoder.close();
   }
 });
-// How bright the shared picture comes out, 1 leaves it alone. The browser asks the system for an 8 bit picture of an HDR
-// screen too, and what was over white is lost in that. So this is a curve and not a factor: white stays white
+// How bright the shared picture comes out. The browser asks the system for an 8 bit picture of an HDR screen too, and
+// Windows makes 80 nits white in that (measured) while white on the screen is about 200: all of it comes out 2.5 times
+// too bright, and what was over 80 nits is lost. That is taken back here, and white stays white. The page can't ask for
+// the screen's own white, 200 is near what Windows starts with. A picture that came right is only changed by the setting
 EM_JS(void, fan_web_js_capture_light, (int id, float light), {
   const c = Module.fanCaptures?.[id];
-  if (!c || (c.light ?? 1) == light) {
+  if (!c) {
     return;
   }
   c.light = light;
-  if (light == 1) {
+  if (light == 1 && !c.bright) {
     c.correct = null;
     c.again();
     return;
@@ -118,8 +129,14 @@ EM_JS(void, fan_web_js_capture_light, (int id, float light), {
       gl.attachShader(program, shader);
     };
     add(gl.VERTEX_SHADER, 'attribute vec2 at; varying vec2 uv; void main() { uv = vec2(at.x, 1.0 - at.y); gl_Position = vec4(at * 2.0 - 1.0, 0.0, 1.0); }');
-    add(gl.FRAGMENT_SHADER, 'precision highp float; varying vec2 uv; uniform sampler2D picture; uniform float curve; ' +
-      'void main() { gl_FragColor = vec4(pow(texture2D(picture, uv).rgb, vec3(curve)), 1.0); }');
+    add(gl.FRAGMENT_SHADER, 'precision highp float; varying vec2 uv; uniform sampler2D picture; uniform float curve; uniform float scale; ' +
+      'void main() { vec3 c = texture2D(picture, uv).rgb; ' +
+      'if (scale > 0.0) { ' +
+      'vec3 l = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); ' +
+      'l = scale * l + (1.0 - scale) * pow(l, vec3(6.0)); ' +
+      'c = mix(l * 12.92, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, l)); ' +
+      '} else { c = pow(c, vec3(curve)); } ' +
+      'gl_FragColor = vec4(c, 1.0); }');
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
       console.log('HDR light: ' + gl.getProgramInfoLog(program));
@@ -140,6 +157,7 @@ EM_JS(void, fan_web_js_capture_light, (int id, float light), {
     }
     c.gl = gl;
     c.curve = gl.getUniformLocation(program, 'curve');
+    c.scale = gl.getUniformLocation(program, 'scale');
   }
   c.correct = frame => {
     const gl = c.gl;
@@ -156,6 +174,7 @@ EM_JS(void, fan_web_js_capture_light, (int id, float light), {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
     // about what the same setting does to the middle tones in the Windows app
     gl.uniform1f(c.curve, Math.pow(c.light, -0.55));
+    gl.uniform1f(c.scale, c.bright ? 80 / 200 * c.light : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return new VideoFrame(gl.canvas, { timestamp: frame.timestamp, alpha: 'discard' });
   };
@@ -261,6 +280,8 @@ namespace fan::graphics {
     std::uint64_t pictures = 0, taken = 0;
     std::uint32_t width = 0, height = 0;
     bool hdr = false;         // of an HDR screen, as far as the page can tell
+    bool bright = false;       // the picture of an HDR screen came too bright
+    bool light_bright = false; // what the page was last told the light for
     f32_t light = 1.f;
     bool ended = false, failed = false;
     bool encoder_failed = false;
@@ -369,7 +390,7 @@ namespace fan::graphics {
       s.asked = true;
       s.pictures = s.taken = 0;
       s.light = 1.f;
-      s.hdr = false;
+      s.hdr = s.bright = s.light_bright = false;
       s.ended = s.failed = s.encoder_failed = false;
       {
         std::lock_guard<std::mutex> guard(captures_mutex);
@@ -381,8 +402,9 @@ namespace fan::graphics {
       }, false);
       lock.lock();
     }
-    if (f32_t light = camera_active_ ? 1.f : std::clamp(mdscr.hdr_exposure.load(), 0.2f, 2.f); s.pictures && light != s.light) {
+    if (f32_t light = camera_active_ ? 1.f : std::clamp(mdscr.hdr_exposure.load(), 0.2f, 2.f); s.pictures && (light != s.light || s.bright != s.light_bright)) {
       s.light = light;
+      s.light_bright = s.bright;
       int id = s.id;
       lock.unlock();
       on_page([id, light] { fan_web_js_capture_light(id, light); }, false);
@@ -667,7 +689,8 @@ extern "C" {
   EMSCRIPTEN_KEEPALIVE void fan_web_capture_frame(int id, int width, int height, int hdr) {
     fan::graphics::capture_event(id, [&](auto& s) {
       ++s.pictures;
-      s.hdr = hdr;
+      s.hdr = hdr != 0;
+      s.bright = hdr == 2;
       s.width = width;
       s.height = height;
     });
