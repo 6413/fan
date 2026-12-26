@@ -64,9 +64,9 @@ index c24ecd2..c42e25e 100644
  
 +/*
 + * After a loss less may be on the way, as with tcp: a video that nothing sends
-+ * again came too late for it. Always this much may be.
++ * again came too late for it. Always this much may be: 40 Mbit/s at 100 ms.
 + */
-+#define FAN_LEAST_WINDOW(w) ((w) > 262144u ? (w) : 262144u)
++#define FAN_LEAST_WINDOW(w) ((w) > 524288u ? (w) : 524288u)
 +
  #define SCTP_MAX_GAPS_INARRAY 4
  struct sack_track {

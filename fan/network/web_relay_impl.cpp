@@ -39,9 +39,15 @@ namespace fan::network {
     constexpr std::size_t rtc_high = 64 * 1024;
     // Datagrams for a channel go out evenly. A small rented server stands still for a tenth of a second now and then:
     // all that came meanwhile, half a megabyte, went out at once then and was more than the browser's socket holds.
-    // This many bytes in a ms, or three times what the stream has when that is more. What has waited too long is dropped
+    // This many bytes in a ms, or three times what the stream has when that is more.
+    // What waits is late, not lost: the page's own upload or a hiccup holds it up for a moment, then it is caught up.
+    // Dropped for that, the picture broke though the line had lost nothing. Only when it has waited longer than
+    // rtc_wait for longer than late_long the line is slower than the stream: from then on what waits longer than
+    // rtc_wait_slow goes, until a second went by without any
     constexpr double rtc_pace = 10'000, rtc_burst = 48 * 1024;
     constexpr std::uint64_t rtc_wait_ns = 150'000'000;
+    constexpr std::uint64_t rtc_wait_slow_ns = 50'000'000, rtc_slow_ns = 1'000'000'000;
+    constexpr std::size_t rtc_most = 4 << 20;
     constexpr double ahead_min = 320 * 1024, ahead_max = 2 << 20;
 
     enum op_e : std::uint8_t { op_more = 0, op_text = 1, op_binary = 2, op_close = 8, op_ping = 9, op_pong = 10 };
@@ -124,6 +130,8 @@ namespace fan::network {
       int channel = -1; // open: the datagrams go here
       std::deque<std::pair<std::uint64_t, std::string>> rtc_queue; // since when, ns
       std::size_t rtc_waiting = 0; // bytes in it
+      std::uint64_t rtc_late_since = 0; // ns, 0: nothing waits too long
+      std::uint64_t rtc_slow_at = 0; // ns, when something last waited too long on a line slower than the stream. 0: it is not
       double rtc_room = 0;         // bytes that may go now
       std::uint64_t rtc_room_at = 0;
       double rtc_rate = 0;         // bytes in a ms that come
@@ -395,7 +403,20 @@ namespace fan::network {
       };
       while (!c->rtc_queue.empty()) {
         auto& [since, data] = c->rtc_queue.front();
-        if (c->channel < 0 || now - since > rtc_wait_ns) {
+        if (c->rtc_slow_at && now - c->rtc_slow_at > rtc_slow_ns) {
+          c->rtc_slow_at = 0;
+        }
+        bool late = now - since > (c->rtc_slow_at ? rtc_wait_slow_ns : rtc_wait_ns);
+        if (!late) {
+          c->rtc_late_since = 0;
+        }
+        else if (!c->rtc_late_since) {
+          c->rtc_late_since = now;
+        }
+        if (late && (c->rtc_slow_at || now - c->rtc_late_since > late_long_ms * 1'000'000)) {
+          c->rtc_slow_at = now;
+        }
+        if (c->channel < 0 || c->rtc_waiting > rtc_most || (late && c->rtc_slow_at)) {
           ++c->dropped;
           pop();
           continue;
@@ -412,6 +433,7 @@ namespace fan::network {
         c->rtc_room -= (double)data.size();
         pop();
       }
+      c->rtc_late_since = 0;
       return true;
     }
     void rtc_turn(uv_timer_t* timer) {
