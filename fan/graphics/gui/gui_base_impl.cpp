@@ -3805,6 +3805,28 @@ namespace fan::graphics::gui {
     return fonts_made();
   }
 
+  std::uint32_t drawn_letters() {
+    const ImDrawData* data = ImGui::GetDrawData();
+    if (!data || !data->Valid) {
+      return 0;
+    }
+    const ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+    ImVec2 white = atlas->TexUvWhitePixel; // plain shapes use this one spot of it
+    std::size_t corners = 0;
+    for (const ImDrawList* list : data->CmdLists) {
+      for (const ImDrawCmd& cmd : list->CmdBuffer) {
+        if (cmd.UserCallback || cmd.GetTexID() != atlas->TexID) {
+          continue;
+        }
+        for (unsigned int i = 0; i < cmd.ElemCount; ++i) {
+          const ImVec2& uv = list->VtxBuffer[(int)(cmd.VtxOffset + list->IdxBuffer[(int)(cmd.IdxOffset + i)])].uv;
+          corners += uv.x != white.x || uv.y != white.y;
+        }
+      }
+    }
+    return (std::uint32_t)(corners / 6);
+  }
+
   bool has_glyph(std::uint32_t codepoint) {
     ImFont* font = ImGui::GetFont();
     return font && font->FindGlyphNoFallback((ImWchar)codepoint) != nullptr;
