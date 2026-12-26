@@ -2298,6 +2298,25 @@ export namespace fan::graphics::gui {
   enum class notice_e { info, done, problem };
   void notify(const std::string& text, notice_e kind = notice_e::info, const std::string& detail = {});
 
+  // a card in the lower right corner that stays until it is answered: if (begin_corner_card(...)) { buttons;
+  // end_corner_card(); }. left 0 to 1 is a line along its bottom that runs out, for a countdown. Below 0: none
+  bool begin_corner_card(str_view_t id, icon_e icon, const std::string& title, const std::string& text = {}, f32_t left = -1.f);
+  void end_corner_card();
+
+  // ---- small parts ------------------------------------------------------------------------------------------------
+  // an icon in a soft round patch
+  void draw_icon_patch(gui::draw_list_t* list, icon_e icon, fan::vec2 middle, f32_t size, std::uint32_t ink);
+  // What a list or a view shows while it has nothing: an icon, what is so, what to do about it and a button for that,
+  // in the middle of the room that is left. True when the button was pressed
+  bool empty_state(icon_e icon, const std::string& title, const std::string& text = {}, const char* button = nullptr);
+  // keys as they look on a keyboard, "Ctrl + M" is two of them
+  f32_t key_caps_width(const std::string& keys);
+  void key_caps(const std::string& keys);
+  // a dot with a ring that spreads from it now and then: this is live
+  void draw_live_dot(gui::draw_list_t* list, fan::vec2 middle, f32_t radius, std::uint32_t color);
+  // a round button over a list, its middle at the bottom at `bottom`, with an arrow down: to the newest
+  bool jump_down_button(const char* id, const std::string& text, fan::vec2 bottom, bool accent);
+
   inline void tab_underline(fan::vec2 min, fan::vec2 max) {
     f32_t inset = std::min(gui::get_font_size() * 0.35f, (max.x - min.x) * 0.25f);
     f32_t thick = std::max(2.f, std::round(gui::get_font_size() * 0.1f));

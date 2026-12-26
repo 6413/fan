@@ -1926,6 +1926,31 @@ namespace fan::graphics::gui {
     open_popup(id);
   }
 
+  void draw_icon_patch(gui::draw_list_t* list, icon_e icon, fan::vec2 middle, f32_t size, std::uint32_t ink) {
+    middle = icon_center(middle, size * 0.5f);
+    list->AddCircleFilled(middle, size * 0.5f, with_style_alpha(faded(ink, 0.15f)), 0);
+    draw_icon(list, icon, middle, size * 0.5f, with_style_alpha(ink));
+  }
+
+  // the icon in a round patch, the title beside its middle
+  static void card_header(icon_e icon, const std::string& title, std::uint32_t ink, f32_t times) {
+    f32_t font = get_font_size();
+    f32_t disc = std::round(font * 2.2f);
+    fan::vec2 at = get_cursor_screen_pos();
+    auto* list = get_window_draw_list();
+    draw_icon_patch(list, icon, at + fan::vec2(disc * 0.5f), disc, ink);
+    text_scale_t big(times, font::bold);
+    auto lines = wrap_to_width(title, get_content_region_avail().x - disc - font * 0.8f);
+    f32_t line_height = get_text_line_height() * 1.15f;
+    f32_t height = std::max(disc, line_height * (f32_t)lines.size());
+    f32_t y = at.y + (height - line_height * (f32_t)lines.size()) * 0.5f;
+    for (const auto& line : lines) {
+      list->AddText(fan::vec2(at.x + disc + font * 0.8f, std::round(y)), get_color_u32(col_text), line.c_str());
+      y += line_height;
+    }
+    dummy(fan::vec2(disc, height));
+  }
+
   bool begin_dialog(str_view_t id, icon_e icon, const std::string& title, const std::string& text, bool danger, f32_t width) {
     ImGuiID key = get_id(id);
     if (!is_popup_open(id)) {
@@ -1954,27 +1979,7 @@ namespace fan::graphics::gui {
     }
     push_style_var(style_var_item_spacing, fan::vec2(font * 0.6f, font * 0.5f));
     push_style_var(style_var_frame_padding, fan::vec2(font * 0.7f, font * 0.42f));
-    // the icon in a round patch, the title beside its middle
-    f32_t disc = std::round(font * 2.2f);
-    fan::vec2 at = get_cursor_screen_pos();
-    std::uint32_t ink = danger ? pack_color(screen_color(0xff7a7a)) : widget_palette.accent_text;
-    auto* list = get_window_draw_list();
-    fan::vec2 middle = icon_center(at + fan::vec2(disc * 0.5f), disc * 0.5f);
-    list->AddCircleFilled(middle, disc * 0.5f, with_style_alpha(faded(ink, 0.15f)), 0);
-    draw_icon(list, icon, middle, disc * 0.5f, with_style_alpha(ink));
-    {
-      text_scale_t big(1.2f, font::bold);
-      f32_t room = get_content_region_avail().x - disc - font * 0.8f;
-      auto lines = wrap_to_width(title, room);
-      f32_t line_height = get_text_line_height() * 1.15f;
-      f32_t height = std::max(disc, line_height * (f32_t)lines.size());
-      f32_t y = at.y + (height - line_height * (f32_t)lines.size()) * 0.5f;
-      for (const auto& line : lines) {
-        list->AddText(fan::vec2(at.x + disc + font * 0.8f, std::round(y)), get_color_u32(col_text), line.c_str());
-        y += line_height;
-      }
-      dummy(fan::vec2(disc, height));
-    }
+    card_header(icon, title, danger ? pack_color(screen_color(0xff7a7a)) : widget_palette.accent_text, 1.2f);
     if (!text.empty()) {
       text_wrapped_disabled(text);
     }
@@ -2031,6 +2036,165 @@ namespace fan::graphics::gui {
       }
     }
     return answer;
+  }
+
+  bool begin_corner_card(str_view_t id, icon_e icon, const std::string& title, const std::string& text, f32_t left) {
+    f32_t font = get_font_size();
+    fan::vec2 display = get_io().DisplaySize;
+    f32_t& shown = dialogs_shown[ImHashStr(id)];
+    f32_t k = approach(shown, 1.f, 12.f);
+    f32_t round = std::round(font * 0.75f);
+    f32_t width = std::min(font * 19.f, display.x - font * 2.f);
+    set_next_window_pos(fan::vec2(display.x - font + (1.f - k) * font * 2.f, display.y - font), cond_always, fan::vec2(1.f, 1.f));
+    set_next_window_size(fan::vec2(width, 0.f));
+    ImVec4 back = ImGui::GetStyle().Colors[ImGuiCol_PopupBg];
+    back.w = std::max(back.w, 0.98f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, back);
+    push_style_var(style_var_window_padding, fan::vec2(font, font));
+    push_style_var(style_var_window_rounding, round);
+    // above the panels and what they show, and it takes the keyboard from nothing
+    bool open = begin(id, nullptr, window_flags_no_title_bar | window_flags_no_resize | window_flags_no_move |
+      window_flags_no_saved_settings | window_flags_no_docking | window_flags_no_focus_on_appearing |
+      window_flags_no_collapse | window_flags_topmost);
+    pop_style_var(2);
+    ImGui::PopStyleColor();
+    if (!open) {
+      end();
+      return false;
+    }
+    if (ImGui::IsWindowAppearing()) {
+      shown = 0.f;
+    }
+    if (left >= 0.f) {
+      // inside the round corners
+      fan::vec2 at = get_window_pos(), size = get_window_size();
+      f32_t from = at.x + round, room = size.x - round * 2.f, y = at.y + size.y - 3.f;
+      get_window_draw_list()->AddRectFilled(fan::vec2(from, y), fan::vec2(from + room * std::clamp(left, 0.f, 1.f), y + 2.f),
+        with_style_alpha(widget_palette.accent_hover), 1.f);
+    }
+    push_style_var(style_var_item_spacing, fan::vec2(font * 0.6f, font * 0.5f));
+    push_style_var(style_var_frame_padding, fan::vec2(font * 0.7f, font * 0.42f));
+    card_header(icon, title, widget_palette.accent_text, 1.05f);
+    if (!text.empty()) {
+      text_wrapped_disabled(text);
+    }
+    return true;
+  }
+
+  void end_corner_card() {
+    pop_style_var(2);
+    end();
+  }
+
+  bool empty_state(icon_e icon, const std::string& title, const std::string& text, const char* label) {
+    f32_t font = get_font_size();
+    f32_t patch = std::round(font * 3.2f), gap = font * 0.6f;
+    f32_t line = get_text_line_height_with_spacing();
+    fan::vec2 room = get_content_region_avail();
+    f32_t height = (f32_t)(wrap_to_window(title).size() + 1) * line + (text.empty() ? 0.f : (f32_t)wrap_to_window(text).size() * line) +
+      (label ? get_frame_height() + gap : 0.f);
+    // no room for the picture: the words matter more
+    bool picture = height + patch + gap <= room.y;
+    if (picture) {
+      height += patch + gap;
+    }
+    set_cursor_pos_y(get_cursor_pos_y() + std::max(0.f, (room.y - height) * 0.45f));
+    if (picture) {
+      draw_icon_patch(get_window_draw_list(), icon, fan::vec2(get_window_pos().x + get_window_size().x * 0.5f, get_cursor_screen_pos().y + patch * 0.5f),
+        patch, widget_palette.accent_text);
+      dummy(fan::vec2(1.f, patch + gap - get_style().ItemSpacing.y));
+    }
+    {
+      text_scale_t big(1.1f, font::bold);
+      text_centered_wrapped(title);
+    }
+    if (!text.empty()) {
+      text_centered_disabled(text);
+    }
+    if (!label) {
+      return false;
+    }
+    dummy(fan::vec2(1.f, std::max(0.f, gap - get_style().ItemSpacing.y)));
+    f32_t width = calc_text_size(label, nullptr, true).x + get_style().FramePadding.x * 2.f + font;
+    set_cursor_pos_x(std::max(get_cursor_pos_x(), (get_window_size().x - width) * 0.5f));
+    return primary_button(label, fan::vec2(width, 0.f));
+  }
+
+  static std::vector<std::string> split_keys(const std::string& keys) {
+    std::vector<std::string> out;
+    for (std::size_t at = 0; at <= keys.size();) {
+      std::size_t end = std::min(keys.find(" + ", at), keys.size());
+      out.push_back(keys.substr(at, end - at));
+      at = end + 3;
+    }
+    return out;
+  }
+  static f32_t key_cap_width(const std::string& key) {
+    f32_t font = get_font_size();
+    return std::round(std::max(calc_text_size(key).x + font * 0.9f, font * 1.5f));
+  }
+  f32_t key_caps_width(const std::string& keys) {
+    f32_t width = 0.f;
+    for (const auto& key : split_keys(keys)) {
+      width += (width > 0.f ? std::round(get_font_size() * 0.3f) : 0.f) + key_cap_width(key);
+    }
+    return width;
+  }
+  void key_caps(const std::string& keys) {
+    f32_t font = get_font_size();
+    fan::vec2 at = get_cursor_screen_pos(), size(key_caps_width(keys), std::round(font * 1.5f));
+    auto* list = get_window_draw_list();
+    f32_t x = at.x, round = font * 0.3f;
+    for (const auto& key : split_keys(keys)) {
+      f32_t width = key_cap_width(key);
+      // the lower edge thicker, like a key seen from the front
+      list->AddRectFilled(fan::vec2(x, at.y), fan::vec2(x + width, at.y + size.y), with_style_alpha(0x1affffffu), round);
+      list->AddRectFilled(fan::vec2(x + 1.f, at.y + 1.f), fan::vec2(x + width - 1.f, at.y + size.y - 3.f), with_style_alpha(pack_color(screen_color(0x2c303a))), round);
+      fan::vec2 text = calc_text_size(key);
+      list->AddText(fan::vec2(std::round(x + (width - text.x) * 0.5f), std::round(at.y + (size.y - 2.f - text.y) * 0.5f)), get_color_u32(col_text), key.c_str());
+      x += width + std::round(font * 0.3f);
+    }
+    dummy(size);
+  }
+
+  void draw_live_dot(gui::draw_list_t* list, fan::vec2 middle, f32_t radius, std::uint32_t color) {
+    if (get_animation_speed() > 0.f) {
+      f32_t k = std::min(1.f, (f32_t)std::fmod(ImGui::GetTime(), 2.0) / 1.3f);
+      f32_t out = 1.f - (1.f - k) * (1.f - k);
+      list->AddCircleFilled(middle, radius * (1.f + out * 1.4f), with_style_alpha(faded(color, (1.f - k) * 0.5f)), 0);
+    }
+    list->AddCircleFilled(middle, radius, with_style_alpha(color), 0);
+  }
+
+  bool jump_down_button(const char* id, const std::string& text, fan::vec2 bottom, bool accent) {
+    f32_t font = get_font_size();
+    fan::vec2 words = calc_text_size(text);
+    f32_t arrow = font * 0.7f, pad = font * 0.9f, height = std::round(font * 2.f);
+    fan::vec2 size(std::ceil(words.x + arrow + font * 0.5f + pad * 2.f), height);
+    fan::vec2 at(std::round(bottom.x - size.x * 0.5f), std::round(bottom.y - size.y));
+    set_cursor_screen_pos(at);
+    bool clicked = invisible_button(id, size);
+    bool hovered = is_item_hovered();
+    f32_t hot = slide_to(id, hovered ? 1.f : 0.f);
+    if (hovered) {
+      set_mouse_cursor(mouse_cursor_hand);
+    }
+    auto* list = get_window_draw_list();
+    f32_t round = height * 0.5f;
+    for (int i = 3; i > 0; --i) {
+      list->AddRectFilled(at - (f32_t)i + fan::vec2(0.f, 2.f), at + size + (f32_t)i + fan::vec2(0.f, 2.f), with_style_alpha(0x30000000u), round + i);
+    }
+    std::uint32_t fill = accent ? pack_color(accent_fill()) : pack_color(screen_color(0x2a2d36));
+    list->AddRectFilled(at, at + size, with_style_alpha(mix_color(fill, 0xffffffffu, hot * 0.05f)), round);
+    list->AddRect(at, at + size, with_style_alpha(0x26ffffffu), round, 0, 1.f);
+    std::uint32_t ink = get_color_u32(col_text);
+    fan::vec2 c(at.x + pad + arrow * 0.5f, at.y + height * 0.5f + hot * font * 0.08f);
+    f32_t h = arrow * 0.5f, thick = std::max(1.5f, font * 0.1f);
+    ImVec2 head[] = {c + fan::vec2(-h * 0.8f, h * 0.1f), c + fan::vec2(0.f, h * 0.9f), c + fan::vec2(h * 0.8f, h * 0.1f)};
+    list->AddLine(c + fan::vec2(0.f, -h * 0.9f), c + fan::vec2(0.f, h * 0.8f), ink, thick);
+    ((ImDrawList*)list)->AddPolyline(head, 3, ink, 0, thick);
+    list->AddText(fan::vec2(at.x + pad + arrow + font * 0.5f, std::round(at.y + (height - words.y) * 0.5f)), ink, text.c_str());
+    return clicked;
   }
 
   struct notice_t {
