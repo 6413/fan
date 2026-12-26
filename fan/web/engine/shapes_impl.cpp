@@ -6,6 +6,23 @@ module;
 #include <emscripten/threading.h>
 #include <webgpu/webgpu.h>
 
+// Runs f(p) on the page's thread and goes on when it throws, noted for the debug panel (fan_web_js_page_debug): the
+// thread that waited for it never got its answer and the page stood still for good. Caught here and not in C++, where
+// catch (...) lets an error of the browser's through
+EM_JS_DEPS(fan_web_try, "$getWasmTableEntry,$UTF8ToString");
+EM_JS(int, fan_web_js_try, (const char* what, void* f, void* p), {
+  try {
+    getWasmTableEntry(f)(p);
+    return 1;
+  } catch (e) {
+    if (e == 'unwind') throw e;
+    Module['fanThrew'] = (Module['fanThrew'] || 0) + 1;
+    Module['fanThrewLast'] = UTF8ToString(what) + ': ' + String(e).slice(0, 200);
+    if (Module['fanThrew'] <= 5) console.error('went on after an error in ' + Module['fanThrewLast'], e);
+    return 0;
+  }
+});
+
 module fan.graphics.shapes;
 
 import fan.types.color;
@@ -18,6 +35,9 @@ import fan.graphics.image_load;
 import fan.print.error;
 
 namespace fan::graphics {
+  bool page_try(const char* what, void (*f)(void*), void* p) {
+    return fan_web_js_try(what, (void*)f, p);
+  }
   void on_page(std::function<void()> f, bool wait) {
     if (emscripten_is_main_runtime_thread()) {
       f();
@@ -26,7 +46,7 @@ namespace fan::graphics {
     auto* call = new std::function<void()>(std::move(f));
     auto run = [](void* p) {
       std::unique_ptr<std::function<void()>> call((std::function<void()>*)p);
-      (*call)();
+      page_try("the page's work", [](void* c) { (*(std::function<void()>*)c)(); }, call.get());
     };
     if (wait) {
       emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(), run, call);

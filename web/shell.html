@@ -36,6 +36,30 @@
     fail('The browser lost the graphics card. Click to start the page again' + (Module.fanDisplay ? ', your share ends then' : ''));
     document.getElementById('msg').onclick = () => location.reload();
   }
+  // The program can stand still with the page around it alive: no new frame for ten seconds in a page that is seen. Why
+  // is kept for the debug panel, and a click starts it again. A file dialog holds the frames too, the note goes with it
+  var lastError = '';
+  addEventListener('error', e => lastError = String(e.message || e.type));
+  addEventListener('unhandledrejection', e => lastError = String(e.reason));
+  var frames = 0, still = 0, noted = false;
+  setInterval(() => {
+    var now = Module.fanFrames || 0;
+    still = document.hidden || !now || now != frames ? 0 : still + 1;
+    frames = now;
+    if (still == 10) {
+      noted = true;
+      var why = 'after ' + now + ' frames. Last error: ' + (lastError || 'none') + '. In the program: ' + (Module.fanThrewLast || 'none') +
+        '. Graphics: ' + (Module.fanGpuError || 'none') + '. Shares its screen: ' + (Module.fanDisplay ? 'yes' : 'no');
+      try { sessionStorage.fanStopped = JSON.stringify(JSON.parse(sessionStorage.fanStopped || '[]').slice(-2).concat({ at: Date.now(), why })); } catch {}
+      console.error('the page stands still ' + why);
+      fail('The page stands still. Click to start it again' + (Module.fanDisplay ? ', your share ends then' : ''));
+      document.getElementById('msg').onclick = () => location.reload();
+    } else if (noted && !still && now) {
+      noted = false;
+      document.getElementById('msg').style.display = 'none';
+      document.getElementById('msg').onclick = null;
+    }
+  }, 1000);
   (async () => {
     if (!window.isSecureContext) return fail('This page needs https');
     fail('Loading');

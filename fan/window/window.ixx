@@ -404,6 +404,8 @@ export namespace fan {
     void set_error_callback(GLFWerrorfun callback);
 
     void show();
+    // back from being minimized and in front of the other programs
+    void bring_to_front();
     // false: showing the window (the engine does it at the first frame) doesn't take the focus from another program
     void set_focus_on_show(bool focus);
     // the window has the keyboard focus (false while another program is in front)
@@ -514,6 +516,13 @@ export namespace fan {
   // Opens a file, a folder or a link (utf-8) with the program the system has for it. In the browser a link opens in a new
   // tab and a file is downloaded; there are no folders to show
   void open_with_system(const std::string& path);
+  // Links "<scheme>:..." open this program from now on, for this user: it is started with the link as its argument, or
+  // hands it to the one that runs. Windows, elsewhere false. title: what the browser asks with
+  bool register_link_scheme(const std::string& scheme, const std::string& title);
+  // Between two starts of one program (id): the second gives its text to the first and can end. False: none runs.
+  // receive_from_started is for the thread that polls the window's events, fn is called there. Windows
+  bool hand_to_running(const std::string& id, const std::string& text);
+  void receive_from_started(const std::string& id, std::function<void(std::string)> fn);
 #if !defined(fan_platform_windows) && (!defined(FAN_WASM) || defined(FAN_WEB_ENGINE))
   // A picture on the clipboard, the bytes of a png. Empty when there is none. On Linux a clipboard program is asked for
   // it (wl-paste, xclip), in the browser it is what the last paste brought. Can take a while: not for the drawing thread

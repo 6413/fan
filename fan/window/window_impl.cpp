@@ -19,6 +19,7 @@ module;
   #include <dwmapi.h>
   #include <shellapi.h>
   #pragma comment(lib, "Shell32.lib")
+  #pragma comment(lib, "Advapi32.lib")
   #pragma comment(lib, "Dwmapi.lib")
   #define GLFW_EXPOSE_NATIVE_WIN32
   #define GLFW_EXPOSE_NATIVE_WGL
@@ -1108,6 +1109,14 @@ namespace fan {
   void window_t::show() {
     glfwShowWindow(*this);
   }
+  void window_t::bring_to_front() {
+    if (is_minimized()) {
+      glfwRestoreWindow(glfw_window);
+    }
+  #if !defined(FAN_WASM)
+    glfwFocusWindow(glfw_window);
+  #endif
+  }
 
   bool window_t::is_focused() {
     return glfwGetWindowAttrib(*this, GLFW_FOCUSED) == GLFW_TRUE;
@@ -1327,6 +1336,75 @@ void fan::open_with_system(const std::string& path) {
   std::system(("xdg-open " + quoted + "' >/dev/null 2>&1 &").c_str());
 #endif
 }
+
+#if defined(fan_platform_windows)
+static std::wstring wide_text(const std::string& text) {
+  std::wstring wide(MultiByteToWideChar(CP_UTF8, 0, text.data(), (int)text.size(), nullptr, 0), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, text.data(), (int)text.size(), wide.data(), (int)wide.size());
+  return wide;
+}
+bool fan::register_link_scheme(const std::string& scheme, const std::string& title) {
+  std::wstring exe(32768, L'\0');
+  exe.resize(GetModuleFileNameW(nullptr, exe.data(), (DWORD)exe.size()));
+  if (exe.empty() || scheme.empty()) {
+    return false;
+  }
+  std::wstring key = L"Software\\Classes\\" + wide_text(scheme);
+  auto set = [](const std::wstring& at, const wchar_t* name, const std::wstring& value) {
+    std::wstring now(value.size() + 2, L'\0');
+    DWORD size = (DWORD)(now.size() * sizeof(wchar_t));
+    if (RegGetValueW(HKEY_CURRENT_USER, at.c_str(), name, RRF_RT_REG_SZ, nullptr, now.data(), &size) == ERROR_SUCCESS && value == now.c_str()) {
+      return true;
+    }
+    return RegSetKeyValueW(HKEY_CURRENT_USER, at.c_str(), name, REG_SZ, value.c_str(), (DWORD)((value.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+  };
+  return set(key, nullptr, L"URL:" + wide_text(title)) && set(key, L"URL Protocol", L"") &&
+    set(key + L"\\shell\\open\\command", nullptr, L"\"" + exe + L"\" \"%1\"");
+}
+
+// a window nobody sees takes the text: it comes with the thread's other messages, nothing has to look for it
+static constexpr ULONG_PTR started_text = 0x66616e31;
+static std::function<void(std::string)> started_fn;
+static LRESULT CALLBACK started_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
+  if (message == WM_COPYDATA) {
+    auto* data = (const COPYDATASTRUCT*)l;
+    if (!data || data->dwData != started_text || data->cbData > 65536 || !started_fn) {
+      return FALSE;
+    }
+    started_fn(std::string((const char*)data->lpData, data->cbData));
+    return TRUE;
+  }
+  return DefWindowProcW(window, message, w, l);
+}
+void fan::receive_from_started(const std::string& id, std::function<void(std::string)> fn) {
+  started_fn = std::move(fn);
+  std::wstring name = L"fan_started_" + wide_text(id);
+  WNDCLASSW type {};
+  type.lpfnWndProc = started_proc;
+  type.hInstance = GetModuleHandleW(nullptr);
+  type.lpszClassName = name.c_str();
+  if (RegisterClassW(&type)) {
+    CreateWindowExW(0, name.c_str(), L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, type.hInstance, nullptr);
+  }
+}
+bool fan::hand_to_running(const std::string& id, const std::string& text) {
+  HWND window = FindWindowExW(HWND_MESSAGE, nullptr, (L"fan_started_" + wide_text(id)).c_str(), nullptr);
+  if (!window) {
+    return false;
+  }
+  // only the program the person just started may come to the front: that right is passed on
+  DWORD process = 0;
+  GetWindowThreadProcessId(window, &process);
+  AllowSetForegroundWindow(process);
+  COPYDATASTRUCT data {started_text, (DWORD)text.size(), (void*)text.data()};
+  DWORD_PTR taken = FALSE;
+  return SendMessageTimeoutW(window, WM_COPYDATA, 0, (LPARAM)&data, SMTO_ABORTIFHUNG, 3000, &taken) && taken;
+}
+#else
+bool fan::register_link_scheme(const std::string&, const std::string&) { return false; }
+void fan::receive_from_started(const std::string&, std::function<void(std::string)>) {}
+bool fan::hand_to_running(const std::string&, const std::string&) { return false; }
+#endif
 
 #if defined(FAN_WEB_ENGINE)
 extern "C" std::vector<std::uint8_t>* fan_web_take_clipboard_image();

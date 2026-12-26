@@ -17,7 +17,19 @@ EM_JS(int, fan_web_js_picture_unsafe, (), {
 // Looks for pictures that flash: 16x9 dots of each one are read back, a moment later. One counts when most of it gets
 // brighter or darker at once and is back as before within a few pictures. A cut to something else stays as it is then
 EM_JS(void, fan_web_js_watch_open, (), {
+ // only looks: whatever goes wrong in it turns it off, the picture goes on
  Module.fanWatch ??= (my, device, target) => {
+  if (Module.fanWatchOff) {
+    return;
+  }
+  try {
+    look(my, device, target);
+  } catch (e) {
+    Module.fanWatchOff = String(e).slice(0, 200);
+    console.error('looking for flashes stopped: ' + Module.fanWatchOff);
+  }
+ };
+ const look = (my, device, target) => {
   let w = my.watch;
   if (w?.device != device) {
     const module = device.createShaderModule({ code: `
@@ -116,7 +128,7 @@ EM_JS(char*, fan_web_js_picture_flashes, (int id), {
   const text = w => w.flashes + (w.flashes ? ' (the last ' + Math.round((performance.now() - w.at) / 1000) + ' s ago: ' + w.text + ')' : '');
   // the finished page is watched too: none in either is one the browser or the screen makes
   const page = Module.fanPageWatched?.watch;
-  return stringToNewUTF8(text(w) + (page ? ', on the finished page ' + text(page) : '') +
+  return stringToNewUTF8((Module.fanWatchOff ? 'no longer looked for (' + Module.fanWatchOff + '), ' : "") + text(w) + (page ? ', on the finished page ' + text(page) : '') +
     '. Brightness now ' + Math.round(w.now / 2.55) + '%, ' + (matchMedia('(dynamic-range: high)').matches ? 'HDR' : 'SDR') + ' screen');
 });
 // A decoded picture into a texture, closes it. Returns how:

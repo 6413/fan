@@ -22,6 +22,7 @@ EM_JS(void, fan_web_js_canvas_srgb, (WGPUSwapChain chain, WGPUDevice device), {
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
 });
 EM_JS(WGPUTextureView, fan_web_js_canvas_view, (WGPUSwapChain chain), {
+  Module['fanFrames'] = (Module['fanFrames'] || 0) + 1; // web/shell.html looks whether they go on
   const texture = WebGPU.mgrSwapChain.get(chain).getCurrentTexture();
   return WebGPU.mgrTextureView.create(texture.createView({ format: texture.format + '-srgb' }));
 });
@@ -117,7 +118,8 @@ struct loco_t::page_t {
       return;
     }
     if (drawn) {
-      draw();
+      // one frame that failed is skipped. Not answered, the drawing thread waited for it for good
+      fan::graphics::page_try("drawing a frame", [](void* p) { ((page_t*)p)->draw(); }, this);
     }
     else {
       ::gui::end_frame();

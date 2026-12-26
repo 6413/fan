@@ -12,6 +12,8 @@ EM_JS(void, fan_web_js_capture_open, (int id, int camera, const char* device, in
   const all = Module.fanCaptures ??= {};
   const c = all[id] = {};
   const device_id = UTF8ToString(device);
+  c.count = { came: 0, sent: 0, full: 0, slowest: 0, at: performance.now() };
+  const hdr_here = matchMedia('(dynamic-range: high)');
   const alive = () => all[id] == c;
   const end = failed => { if (alive()) _fan_web_capture_ended(id, failed); };
   const picture = frame => {
@@ -20,23 +22,35 @@ EM_JS(void, fan_web_js_capture_open, (int id, int camera, const char* device, in
       return;
     }
     c.frame?.close();
-    c.raw?.close();
-    c.raw = frame;
-    c.frame = c.correct ? c.correct(frame) : frame;
-    // the picture doesn't say so itself, only the screen this page is on does
-    if (!camera && !c.bright && matchMedia('(dynamic-range: high)').matches) {
-      c.hdr = true;
-      // Windows gives an HDR screen in 8 bit with 80 nits as white (fan_web_js_capture_light). A tab is drawn by the
-      // browser itself and is right, and so is another screen that is not in HDR: this one is told by its size
-      const surface = c.stream?.getVideoTracks()[0]?.getSettings().displaySurface;
-      const same = scale => Math.abs(frame.displayWidth / (screen.width * scale) - 1) < 0.03 &&
-        Math.abs(frame.displayHeight / (screen.height * scale) - 1) < 0.03;
-      c.bright = navigator.userAgent.includes('Windows') && (surface == 'window' ||
-        (surface == 'monitor' && (same(devicePixelRatio) || same(devicePixelRatio * innerWidth / outerWidth))));
+    c.frame = frame; // corrected when it is sent, at the size it is sent in (fan_web_js_encode)
+    ++c.count.came;
+    if (!camera && !c.bright) {
+      // Windows gives an HDR screen in 8 bit with 80 nits as white (fan_web_js_capture_light), and the picture doesn't
+      // say so. A page only knows it of the screen it is on: that is kept by size, for when it is on another one than
+      // the shared. One it never was on counts as the page's own. A tab is drawn by the browser itself and is right
+      const here = hdr_here.matches;
+      const seen = frame.displayWidth + 'x' + frame.displayHeight + here;
+      if (c.seen != seen) {
+        c.seen = seen;
+        let known = {};
+        try {
+          known = JSON.parse(localStorage.fanScreens || '{}');
+          // with the page zoomed the screen's size comes out wrong
+          if (Math.abs(innerWidth / outerWidth - 1) < 0.02) {
+            known[Math.round(screen.width * devicePixelRatio) + 'x' + Math.round(screen.height * devicePixelRatio)] = here;
+            localStorage.fanScreens = JSON.stringify(known);
+          }
+        } catch {}
+        const surface = c.stream?.getVideoTracks()[0]?.getSettings().displaySurface;
+        const near = (a, b) => Math.abs(a / b - 1) < 0.01;
+        const same = surface == 'monitor' && Object.keys(known).find(k => near(frame.displayWidth, k.split('x')[0]) && near(frame.displayHeight, k.split('x')[1]));
+        c.bright = navigator.userAgent.includes('Windows') && (surface == 'window' || surface == 'monitor') && (same ? known[same] : here);
+        c.hdr = here || c.bright;
+      }
     }
     _fan_web_capture_frame(id, frame.displayWidth, frame.displayHeight, c.bright ? 2 : c.hdr ? 1 : 0);
   };
-  c.again = () => c.raw && picture(c.raw.clone());
+  c.again = () => c.frame && picture(c.frame.clone());
   const media = navigator.mediaDevices;
   if (!media || (!camera && !media.getDisplayMedia)) {
     setTimeout(() => end(1), 0);
@@ -90,7 +104,6 @@ EM_JS(void, fan_web_js_capture_close, (int id), {
   }
   delete Module.fanCaptures[id];
   c.frame?.close();
-  c.raw?.close();
   c.stream?.getTracks().forEach(t => { t.onended = null; t.stop(); });
   if (c.stream && Module.fanDisplay == c.stream) {
     Module.fanDisplay = null;
@@ -102,8 +115,9 @@ EM_JS(void, fan_web_js_capture_close, (int id), {
 });
 // How bright the shared picture comes out. The browser asks the system for an 8 bit picture of an HDR screen too, and
 // Windows makes 80 nits white in that (measured) while white on the screen is about 200: all of it comes out 2.5 times
-// too bright, and what was over 80 nits is lost. That is taken back here, and white stays white. The page can't ask for
-// the screen's own white, 200 is near what Windows starts with. A picture that came right is only changed by the setting
+// too bright, and what was over 80 nits is lost, all of it is the same white. Taking back the whole 2.5 left a hole between
+// that white and the rest: dark parts too dark next to glaring ones. So the dark is taken back to about 1.4 times the
+// true light and goes up to white without a jump. A picture that came right is only changed by the setting
 EM_JS(void, fan_web_js_capture_light, (int id, float light), {
   const c = Module.fanCaptures?.[id];
   if (!c) {
@@ -133,7 +147,7 @@ EM_JS(void, fan_web_js_capture_light, (int id, float light), {
       'void main() { vec3 c = texture2D(picture, uv).rgb; ' +
       'if (scale > 0.0) { ' +
       'vec3 l = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); ' +
-      'l = scale * l + (1.0 - scale) * pow(l, vec3(6.0)); ' +
+      'l = scale * l + (1.0 - scale) * l * l * l; ' +
       'c = mix(l * 12.92, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, l)); ' +
       '} else { c = pow(c, vec3(curve)); } ' +
       'gl_FragColor = vec4(c, 1.0); }');
@@ -153,19 +167,19 @@ EM_JS(void, fan_web_js_capture_light, (int id, float light), {
       gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE);
     }
     for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) {
-      gl.texParameteri(gl.TEXTURE_2D, filter, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, filter, gl.LINEAR);
     }
     c.gl = gl;
     c.curve = gl.getUniformLocation(program, 'curve');
     c.scale = gl.getUniformLocation(program, 'scale');
   }
-  c.correct = frame => {
+  c.correct = (frame, timestamp, width, height) => {
     const gl = c.gl;
     if (gl.isContextLost()) {
-      return frame;
+      return new VideoFrame(frame, { timestamp });
     }
-    const w = frame.displayWidth;
-    const h = frame.displayHeight;
+    const w = Math.min(frame.displayWidth, width);
+    const h = Math.min(frame.displayHeight, height);
     if (gl.canvas.width != w || gl.canvas.height != h) {
       gl.canvas.width = w;
       gl.canvas.height = h;
@@ -174,9 +188,9 @@ EM_JS(void, fan_web_js_capture_light, (int id, float light), {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
     // about what the same setting does to the middle tones in the Windows app
     gl.uniform1f(c.curve, Math.pow(c.light, -0.55));
-    gl.uniform1f(c.scale, c.bright ? 80 / 200 * c.light : 0);
+    gl.uniform1f(c.scale, c.bright ? Math.min(0.55 * c.light, 1) : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    return new VideoFrame(gl.canvas, { timestamp: frame.timestamp, alpha: 'discard' });
+    return new VideoFrame(gl.canvas, { timestamp, alpha: 'discard' });
   };
   c.again();
 });
@@ -245,16 +259,30 @@ EM_JS(void, fan_web_js_encode, (int id, int keyframe, int configure, int codec, 
     return;
   }
   if (c.encoder.encodeQueueSize > 4 && !keyframe) {
+    ++c.count.full;
     return;
   }
   // the same picture again (a still screen, asked for a keyframe) needs a time of its own
   let time = c.frame.timestamp;
   if (c.last >= time) time = c.last + 1;
   c.last = time;
-  const frame = new VideoFrame(c.frame, { timestamp: time });
+  const began = performance.now();
+  const frame = c.correct ? c.correct(c.frame, time, c.config.width, c.config.height) : new VideoFrame(c.frame, { timestamp: time });
   c.encoder.encode(frame, { keyFrame: !!(keyframe || c.key) });
   c.key = false;
   frame.close();
+  // for the debug panel (fan_web_js_page_debug)
+  const n = c.count;
+  const now = performance.now();
+  ++n.sent;
+  n.slowest = Math.max(n.slowest, now - began);
+  if (now - n.at > 1000) {
+    const each = x => Math.round(x * 1000 / (now - n.at));
+    Module['fanShare'] = { at: now, text: c.frame.displayWidth + 'x' + c.frame.displayHeight + ' to ' + c.config.width + 'x' + c.config.height + ', ' +
+      each(n.came) + ' pictures/s came, ' + each(n.sent) + ' sent, ' + each(n.full) + ' left out (encoder behind), slowest ' + n.slowest.toFixed(1) +
+      ' ms, brightness ' + (c.bright ? 'of an HDR screen, corrected' : c.correct ? 'by the setting' : 'as it came') };
+    c.count = { came: 0, sent: 0, full: 0, slowest: 0, at: now };
+  }
 });
 EM_JS(char*, fan_web_js_camera, (int index, int field), {
   let all = Module.fanCameras;
@@ -363,6 +391,7 @@ namespace fan::graphics {
       state->codec = -1;
     }
     capturing_ = false;
+    mdscr.hdr_cut_off = false;
     if (id) {
       {
         std::lock_guard<std::mutex> guard(captures_mutex);
@@ -433,6 +462,7 @@ namespace fan::graphics {
     mdscr.Geometry.Resolution = {s.width, s.height};
     mdscr.Geometry.LineSize = s.width * 4;
     mdscr.hdr_active = s.hdr || s.light != 1.f;
+    mdscr.hdr_cut_off = s.bright;
     lock.unlock();
     if (!capturing_.exchange(true)) {
       resolution_manager.detect_and_set_optimal(*this);

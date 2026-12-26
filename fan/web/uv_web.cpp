@@ -47,7 +47,14 @@ EM_JS(char*, fan_web_js_relay, (), {
 // what went wrong with the page's drawing (web/shell.html keeps it): "name\tvalue\n" lines
 EM_JS(char*, fan_web_js_page_debug, (), {
   let text = 'Graphics errors\t' + (Module['fanGpuErrors'] ? Module['fanGpuErrors'] + ', last ' + Module['fanGpuError'].replace(/\s+/g, ' ') : 'none') + '\n';
+  if (Module['fanShare'] && performance.now() - Module['fanShare'].at < 5000) {
+    text += 'Own share\t' + Module['fanShare'].text + '\n';
+  }
+  text += 'Errors gone past\t' + (Module['fanThrew'] ? Module['fanThrew'] + ', last in ' + Module['fanThrewLast'].replace(/\s+/g, ' ') : 'none') + '\n';
   try {
+    for (const l of JSON.parse(sessionStorage.fanStopped || '[]')) {
+      text += 'Page stood still\t' + Math.round((Date.now() - l.at) / 1000) + ' s ago: ' + l.why.replace(/\s+/g, ' ').slice(0, 300) + '\n';
+    }
     for (const l of JSON.parse(sessionStorage.fanLost || '[]').slice(-3)) {
       text += 'Graphics card lost\t' + Math.round((Date.now() - l.at) / 1000) + ' s ago: ' + l.why.replace(/\s+/g, ' ').slice(0, 200) + '\n';
     }

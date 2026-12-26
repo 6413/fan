@@ -14,6 +14,8 @@ import fan.graphics.common_context;
 export namespace fan::graphics {
   // the browser's objects are on the page's thread: f runs there. wait: until it has
   void on_page(std::function<void()> f, bool wait = true);
+  // f(p) on the page's thread, false when it threw (noted for the debug panel, the page goes on)
+  bool page_try(const char* what, void (*f)(void*), void* p);
 
   void* web_device();
   void web_open(void* device);
