@@ -138,14 +138,21 @@ EM_JS(void, fan_web_js_mic_close, (int slot), {
 EM_JS(char*, fan_web_js_audio_device, (int microphones, int index, int field), {
   let all = Module.fanAudioDevices;
   if (!all) {
-    all = Module.fanAudioDevices = { list: [], refresh: () => navigator.mediaDevices?.enumerateDevices().then(l => { all.list = l; }).catch(() => {}) };
+    all = Module.fanAudioDevices = { list: [], refresh: () => navigator.mediaDevices?.enumerateDevices().then(l => {
+      all.list = l;
+      Module.fanDevicesVersion = (Module.fanDevicesVersion ?? 0) + 1;
+      Module.fanSetSink?.(); // a picked output that was refused, or is plugged in again
+    }).catch(() => {}) };
     navigator.mediaDevices?.addEventListener('devicechange', all.refresh);
+    // allowed in the address bar, without a microphone opened. Not every browser can be asked
+    navigator.permissions?.query({ name: 'microphone' }).then(p => { p.onchange = all.refresh; }).catch(() => {});
     all.refresh();
   }
   const kind = microphones ? 'audioinput' : 'audiooutput';
   const d = all.list.filter(d => d.kind == kind && d.deviceId && d.deviceId != 'default' && d.deviceId != 'communications')[index];
   return d ? stringToNewUTF8(field ? d.label || (microphones ? 'Microphone ' : 'Output ') + (index + 1) : d.deviceId) : 0;
 });
+EM_JS(int, fan_web_js_devices_version, (), { return Module.fanDevicesVersion ?? 0; });
 
 namespace fan::web_audio {
   constexpr std::uint32_t channels = 2;
@@ -198,6 +205,7 @@ namespace fan::web_audio {
   static std::atomic<std::uint64_t> played {0}, missed {0}, recorded {0};
   static EMSCRIPTEN_WEBAUDIO_T context = 0;
   static bool worklet_ready = false;
+  static std::string default_output;      // main thread
   alignas(16) static std::uint8_t worklet_stack[64 * 1024];
 
   // a program's own thread opens and closes them too, the browser's objects are the page's
@@ -367,7 +375,7 @@ namespace fan::web_audio {
   // The page has one output for everything it plays. The one somebody picked stays while its device is open, also when
   // another opens that doesn't care and says ""
   static void pick_sink() {
-    const char* id = "";
+    const char* id = default_output.c_str();
     for (auto& d : devices) {
       if (d.used && !d.microphone && !d.id.empty()) {
         id = d.id.c_str();
@@ -510,6 +518,20 @@ namespace fan::web_audio {
     }
   }
 
+  std::uint32_t list_version() {
+    return (std::uint32_t)on_page([] { return fan_web_js_devices_version(); });
+  }
+
+  void set_default_output(const char* device_id) {
+    on_page([&] {
+      default_output = device_id;
+      if (context) {
+        pick_sink();
+      }
+      return true;
+    });
+  }
+
   stats_t stats() {
     return {played.load(), missed.load(), recorded.load()};
   }
@@ -554,6 +576,8 @@ namespace fan::web_audio {
   device_t* open_microphone(record_t, failed_t, void*, const char*) { return nullptr; }
   device_t* open_shared_screen(record_t, void*) { return nullptr; }
   void close(device_t*) {}
+  std::uint32_t list_version() { return 0; }
+  void set_default_output(const char*) {}
   void list(bool, void*, void (*)(void*, const char*, const char*)) {}
   stats_t stats() { return {}; }
   char* debug() { return nullptr; }

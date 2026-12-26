@@ -241,7 +241,7 @@ EM_JS(char*, fan_web_js_camera, (int index, int field), {
   let all = Module.fanCameras;
   if (!all) {
     all = Module.fanCameras = { list: [] };
-    const refresh = () => navigator.mediaDevices?.enumerateDevices().then(l => { all.list = l.filter(d => d.kind == 'videoinput' && d.deviceId); }).catch(() => {});
+    const refresh = () => navigator.mediaDevices?.enumerateDevices().then(l => { all.list = l.filter(d => d.kind == 'videoinput' && d.deviceId); Module.fanDevicesVersion = (Module.fanDevicesVersion ?? 0) + 1; }).catch(() => {});
     navigator.mediaDevices?.addEventListener('devicechange', refresh);
     refresh();
   }

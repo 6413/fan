@@ -564,6 +564,22 @@ namespace fan::audio {
     pending.erase(pending.begin(), pending.begin() + offset);
   }
 
+  std::uint32_t devices_version() {
+  #if defined(FAN_WEB)
+    return fan::web_audio::list_version();
+  #else
+    return 0;
+  #endif
+  }
+
+  void set_page_output(const std::string& device_id) {
+  #if defined(FAN_WEB)
+    fan::web_audio::set_default_output(device_id.c_str());
+  #else
+    (void)device_id;
+  #endif
+  }
+
   std::vector<microphone_device_t> get_microphone_devices() {
     std::vector<microphone_device_t> devices = {{"", "Default microphone"}};
   #if defined(_WIN32) || defined(__linux__)

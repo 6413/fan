@@ -25,6 +25,10 @@ namespace fan::web_audio {
 
   // the devices the browser tells of so far, names only after a microphone was allowed. add is called for each
   void list(bool microphones, void* user, void (*add)(void* user, const char* id, const char* name));
+  // grows each time the browser told of its devices, list may bring others then
+  std::uint32_t list_version();
+  // what "" is for outputs, "" again for the browser's own default
+  void set_default_output(const char* device_id);
 
   struct stats_t {
     std::uint64_t played; // frames the browser took from open outputs

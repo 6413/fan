@@ -77,6 +77,14 @@ export namespace fan::audio {
   using microphone_device_t = loopback_device_t;
   std::vector<microphone_device_t> get_microphone_devices();
 
+  // Another number when the system told of other devices than before, cameras too: time to read a kept list again. In a
+  // browser the first list comes some time after it was asked for, and the names once a microphone is allowed. The
+  // desktop answers right away, it stays 0 there
+  std::uint32_t devices_version();
+  // Where the default output is meant, this one from now on. For systems with one output for all a program plays: a
+  // browser page. The desktop's programs pick one for each thing they play, nothing changes there
+  void set_page_output(const std::string& device_id);
+
   // Names and values about the open devices, to show or log. Empty where the system plays and records by itself
   std::vector<std::pair<std::string, std::string>> debug();
 
