@@ -145,7 +145,8 @@ export namespace fan {
       ID3D11Buffer* tonemap_params = nullptr;
       // How much of the picture is brighter than SDR white and how bright that gets, read back small and a moment
       // later. The tone mapping gives the highlights room by it
-      void measure_highlights();
+      // wait: this picture's own, for the first one. It takes as long as the graphics card needs for it
+      void measure_highlights(bool wait = false);
       ID3D11PixelShader* measure_ps = nullptr;
       ID3D11Texture2D* measure_texture = nullptr;
       ID3D11RenderTargetView* measure_view = nullptr;

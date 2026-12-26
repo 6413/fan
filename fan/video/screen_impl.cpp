@@ -704,12 +704,12 @@ void fan::graphics::desktop_capture_t::release_tonemap() {
 
 // Draws the small picture and takes the one before it, without waiting for the graphics card. What the tone mapping
 // needs follows over about a third of a second: at once, an explosion would make the whole picture jump
-void fan::graphics::desktop_capture_t::measure_highlights() {
+void fan::graphics::desktop_capture_t::measure_highlights(bool wait) {
   auto now = std::chrono::steady_clock::now();
-  if (measure_pending) {
+  auto take = [&]() -> bool {
     D3D11_MAPPED_SUBRESOURCE map;
-    if (context->Map(measure_staging, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &map) != S_OK) {
-      return;
+    if (context->Map(measure_staging, 0, D3D11_MAP_READ, wait ? 0 : D3D11_MAP_FLAG_DO_NOT_WAIT, &map) != S_OK) {
+      return false;
     }
     f32_t over = 0.f;
     std::array<f32_t, 32 * 18> tops;
@@ -734,6 +734,10 @@ void fan::graphics::desktop_capture_t::measure_highlights() {
     highlight_peak += (peak - highlight_peak) * step;
     highlights_known = true;
     measured_at = now;
+    return true;
+  };
+  if (measure_pending && !take()) {
+    return;
   }
   D3D11_VIEWPORT viewport {0, 0, 32, 18, 0, 1};
   context->PSSetShader(measure_ps, nullptr, 0);
@@ -742,6 +746,9 @@ void fan::graphics::desktop_capture_t::measure_highlights() {
   context->Draw(3, 0);
   context->CopyResource(measure_staging, measure_texture);
   measure_pending = true;
+  if (wait) {
+    take();
+  }
 }
 
 bool fan::graphics::desktop_capture_t::tonemap_frame(ID3D11Texture2D* desktop, std::uint32_t width, std::uint32_t height) {
@@ -775,6 +782,7 @@ bool fan::graphics::desktop_capture_t::tonemap_frame(ID3D11Texture2D* desktop, s
   context->CopySubresourceRegion(hdr_texture, 0, 0, 0, 0, desktop, 0, &box);
   f32_t exposure = std::clamp(hdr_exposure.load(), 0.2f, 2.f);
   f32_t white = std::max(sdr_white_nits, 1.f);
+  auto set_params = [&] {
   const f32_t params[4] = {
     80.f / white * exposure, // 1.0 = SDR white, times the exposure
     // where full white is: the monitor's peak, or what the picture itself reaches when it has highlights
@@ -786,6 +794,8 @@ bool fan::graphics::desktop_capture_t::tonemap_frame(ID3D11Texture2D* desktop, s
     0
   };
   context->UpdateSubresource(tonemap_params, 0, nullptr, params, 0, 0);
+  };
+  set_params();
 
   D3D11_VIEWPORT viewport {0, 0, (f32_t)width, (f32_t)height, 0, 1};
   context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -797,7 +807,15 @@ bool fan::graphics::desktop_capture_t::tonemap_frame(ID3D11Texture2D* desktop, s
   context->RSSetState(nullptr);
   context->OMSetBlendState(nullptr, nullptr, 0xffffffff);
   context->OMSetDepthStencilState(nullptr, 0);
-  measure_highlights();
+  if (highlights_known) {
+    measure_highlights();
+  }
+  else {
+    // The first picture: with nothing measured its bright parts went out all white, and the next one had them right.
+    // Whoever watched saw a white flash each time a share started
+    measure_highlights(true);
+    set_params();
+  }
   context->PSSetShader(tonemap_ps, nullptr, 0);
   context->RSSetViewports(1, &viewport);
   context->OMSetRenderTargets(1, &target_view, nullptr);
