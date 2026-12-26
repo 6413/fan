@@ -8,11 +8,113 @@ module;
 
 // this emscripten keeps the browser's WebGPU objects in a table of its own, with no way to them from emscripten::val:
 // what needs them is written in JS
-EM_JS_DEPS(fan_web_video, "$WebGPU,$Emval");
+EM_JS_DEPS(fan_web_video, "$WebGPU,$Emval,$stringToNewUTF8");
 // Linux on a computer: Chrome's way from its video to WebGPU doesn't wait for the picture there. On Intel graphics up to
 // a third of them came out black, with importExternalTexture and without a hardware decoder too
 EM_JS(int, fan_web_js_picture_unsafe, (), {
   return /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? 1 : 0;
+});
+// Looks for pictures that flash: 16x9 dots of each one are read back, a moment later. One counts when most of it gets
+// brighter or darker at once and is back as before within a few pictures. A cut to something else stays as it is then
+EM_JS(void, fan_web_js_picture_watch, (int id, WGPUDevice device_handle, WGPUTexture texture), {
+  const device = WebGPU.mgrDevice.get(device_handle);
+  const my = Module.fanPicture?.of.get(id);
+  if (!my) {
+    return;
+  }
+  let w = my.watch;
+  if (w?.device != device) {
+    const module = device.createShaderModule({ code: `
+      @group(0) @binding(0) var s: sampler;
+      @group(0) @binding(1) var picture: texture_2d<f32>;
+      struct out_t { @builtin(position) at: vec4f, @location(0) uv: vec2f };
+      @vertex fn vs(@builtin(vertex_index) i: u32) -> out_t {
+        let uv = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+        return out_t(vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0), uv);
+      }
+      @fragment fn fs(p: out_t) -> @location(0) vec4f {
+        var sum = vec3f(0.0);
+        for (var y = 0; y < 4; y++) {
+          for (var x = 0; x < 4; x++) {
+            sum += textureSampleLevel(picture, s, p.uv + (vec2f(f32(x), f32(y)) - 1.5) / vec2f(64.0, 36.0), 0.0).rgb;
+          }
+        }
+        return vec4f(vec3f(dot(sum / 16.0, vec3f(0.2126, 0.7152, 0.0722))), 1.0);
+      }` });
+    w = my.watch = { device, buffers: [], last: null, from: null, since: 0, flashes: 0, text: '', now: 0,
+      small: device.createTexture({ size: [16, 9], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC }),
+      sampler: device.createSampler({ minFilter: 'linear', magFilter: 'linear' }),
+      pipeline: device.createRenderPipeline({ layout: 'auto', vertex: { module }, fragment: { module, targets: [{ format: 'rgba8unorm' }] } }) };
+    for (let i = 0; i < 4; ++i) {
+      w.buffers.push({ busy: false, buffer: device.createBuffer({ size: 256 * 9, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }) });
+    }
+    w.see = dots => {
+      const mean = d => d.reduce((a, b) => a + b, 0) / d.length;
+      // the share of the picture that went the same way, 0 when it stayed
+      const moved = (a, b) => {
+        let up = 0, down = 0;
+        for (let i = 0; i < a.length; ++i) {
+          up += b[i] - a[i] > 13;
+          down += a[i] - b[i] > 13;
+        }
+        return Math.max(up, down) / a.length;
+      };
+      w.now = mean(dots);
+      if (w.from) {
+        if (moved(w.from, dots) < 0.15) {
+          ++w.flashes;
+          const percent = v => Math.round(v / 2.55);
+          w.text = percent(mean(w.from)) + '% -> ' + percent(w.peak) + '% for ' + w.since + (w.since > 1 ? ' pictures' : ' picture');
+          w.at = performance.now();
+          w.from = null;
+        } else if (++w.since > 8) {
+          w.from = null;
+        }
+      } else if (w.last && moved(w.last, dots) > 0.6) {
+        w.from = w.last;
+        w.peak = w.now;
+        w.since = 1;
+      }
+      w.last = dots;
+    };
+  }
+  const free = w.buffers.find(b => !b.busy);
+  if (!free) {
+    return;
+  }
+  const target = WebGPU.mgrTexture.get(texture);
+  if (w.of != target) {
+    w.of = target;
+    w.group = device.createBindGroup({ layout: w.pipeline.getBindGroupLayout(0),
+      entries: [{ binding: 0, resource: w.sampler }, { binding: 1, resource: target.createView() }] });
+  }
+  const encoder = device.createCommandEncoder();
+  const pass = encoder.beginRenderPass({ colorAttachments: [{ view: w.small.createView(), loadOp: 'clear', storeOp: 'store' }] });
+  pass.setPipeline(w.pipeline);
+  pass.setBindGroup(0, w.group);
+  pass.draw(3);
+  pass.end();
+  encoder.copyTextureToBuffer({ texture: w.small }, { buffer: free.buffer, bytesPerRow: 256 }, [16, 9]);
+  device.queue.submit([encoder.finish()]);
+  free.busy = true;
+  free.buffer.mapAsync(GPUMapMode.READ).then(() => {
+    const bytes = new Uint8Array(free.buffer.getMappedRange());
+    const dots = [];
+    for (let i = 0; i < 16 * 9; ++i) {
+      dots.push(bytes[Math.floor(i / 16) * 256 + (i % 16) * 4]);
+    }
+    free.buffer.unmap();
+    free.busy = false;
+    w.see(dots);
+  }).catch(() => {}); // the graphics card is gone
+});
+EM_JS(char*, fan_web_js_picture_flashes, (int id), {
+  const w = Module.fanPicture?.of.get(id)?.watch;
+  if (!w) {
+    return 0;
+  }
+  return stringToNewUTF8(w.flashes + (w.flashes ? ', the last ' + Math.round((performance.now() - w.at) / 1000) + ' s ago: ' + w.text : '') +
+    '. Brightness now ' + Math.round(w.now / 2.55) + '%, ' + (matchMedia('(dynamic-range: high)').matches ? 'HDR' : 'SDR') + ' screen');
 });
 // A decoded picture into a texture, closes it. Returns how:
 // 0: the browser's own way
@@ -144,7 +246,10 @@ EM_JS(int, fan_web_js_picture_done, (int id), {
 // the texture goes away: a picture on its way is thrown away
 EM_JS(void, fan_web_js_picture_end, (int id), {
   const of = Module.fanPicture?.of;
-  of?.get(id)?.textures?.forEach(t => t.destroy());
+  const my = of?.get(id);
+  my?.textures?.forEach(t => t.destroy());
+  my?.watch?.small.destroy();
+  my?.watch?.buffers.forEach(b => b.buffer.destroy());
   of?.delete(id);
 });
 
@@ -607,6 +712,9 @@ namespace fan::web {
       bool done = fan_web_js_picture_done(s.id);
       s.ready |= done;
       s.frames += done;
+      if (done && s.texture) {
+        fan_web_js_picture_watch(s.id, device, s.texture);
+      }
       return done;
     };
     bool shown = arrived();
@@ -666,6 +774,10 @@ namespace fan::web {
   std::string video_decoder_t::error() const { return state->error; }
   video_decoder_t::debug_t video_decoder_t::take_debug() {
     auto out = state->debug;
+    if (char* text = fan_web_js_picture_flashes(state->id)) {
+      out.flashes = text;
+      std::free(text);
+    }
     state->debug.queue_peak = state->debug.queue;
     state->debug.slowest_ms = 0;
     return out;

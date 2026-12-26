@@ -61,6 +61,7 @@ export namespace fan::web {
       std::uint64_t skipped_key = 0;  // came while a keyframe was waited for
       std::uint64_t errors = 0;
       bool hardware = false; // the graphics card's decoder asked for: the browser does not say what it uses
+      std::string flashes; // pictures that were bright or dark for a moment, see fan_web_js_picture_watch
     };
     debug_t take_debug();
 

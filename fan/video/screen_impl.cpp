@@ -289,7 +289,7 @@ bool fan::graphics::desktop_capture_t::open() {
 
   if (duplicate() != S_OK) {
     release_duplication();
-    return false;
+    return float_refused > 0; // an HDR screen refused for a moment: acquire asks again
   }
   return true;
 }
@@ -561,7 +561,23 @@ HRESULT fan::graphics::desktop_capture_t::duplicate() {
         }
         output6->Release();
       }
+      float_refused = 0;
       return S_OK;
+    }
+    // The old call gives an HDR screen in 8 bit, everything over 80 nits is white in that: far too bright, and it
+    // stayed until the next time the duplication was lost. Windows refuses for a moment while a game changes the screen
+    // mode, so it is asked again first (the capture tries every 100 ms or so)
+    DXGI_OUTPUT_DESC desc {};
+    f32_t white = 0, peak = 0;
+    if (output->GetDesc(&desc) == S_OK && query_monitor_hdr(desc.Monitor, white, peak) && ++float_refused <= 20) {
+      if (float_refused == 1) {
+        fan::print_impl("capture: Windows refused the HDR picture (" + std::to_string((unsigned long)result) + "), asking again");
+      }
+      return result;
+    }
+    if (float_refused) {
+      fan::print_impl("capture: no HDR picture from this screen, it goes out in 8 bit and too bright");
+      float_refused = 0;
     }
   }
   return output->DuplicateOutput(device, &duplication);
@@ -877,7 +893,15 @@ bool fan::graphics::desktop_capture_t::acquire(std::uint32_t timeout_ms) {
     D3D11_TEXTURE2D_DESC desc;
     desktop->GetDesc(&desc);
     if ((desc.Width == Geometry.Resolution.x && desc.Height == Geometry.Resolution.y) || create_textures(desc.Width, desc.Height)) {
-      hdr_active = desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+      bool hdr = desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+      if (hdr != hdr_active || !has_frame) {
+        // said when it changes, a few times: one that goes back and forth is a flicker for the viewers
+        if (++hdr_changes <= 20) {
+          fan::print_impl(hdr ? "capture: HDR picture, SDR white " + std::to_string((int)sdr_white_nits) + " nits, the screen's peak " +
+            std::to_string((int)peak_nits) + " nits" : std::string("capture: 8 bit picture"));
+        }
+      }
+      hdr_active = hdr;
       if (desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT) {
         new_frame = tonemap_frame(desktop, desc.Width, desc.Height);
       }

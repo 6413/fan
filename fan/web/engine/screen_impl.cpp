@@ -542,6 +542,7 @@ namespace fan::graphics {
       {"Waited for a picture", std::format("{:.0f} ms at most, {} too late", s.waited_told, s.late)},
       {"Given, pictures back", std::format("{}, {}", d.given, d.pictures)},
       {"Skipped", std::format("{} full queue, {} until a keyframe, {} errors", d.skipped_full, d.skipped_key, d.errors)},
+      {"Flashes in the picture", d.flashes},
     };
   }
 

@@ -95,6 +95,8 @@ export namespace fan {
       std::chrono::steady_clock::time_point next_switch_try;
       std::chrono::steady_clock::time_point next_restart_try;
       int failure_streak = 0;
+      int float_refused = 0;      // times in a row Windows did not give an HDR screen in its own format
+      int hdr_changes = 0;
       std::atomic<bool> restart_requested {false};
       // counts the capture textures made: a new one can sit at the old one's address, the encoder compares this
       std::uint64_t texture_generation = 0;
