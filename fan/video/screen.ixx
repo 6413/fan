@@ -143,6 +143,18 @@ export namespace fan {
       ID3D11VertexShader* tonemap_vs = nullptr;
       ID3D11PixelShader* tonemap_ps = nullptr;
       ID3D11Buffer* tonemap_params = nullptr;
+      // How much of the picture is brighter than SDR white and how bright that gets, read back small and a moment
+      // later. The tone mapping gives the highlights room by it
+      void measure_highlights();
+      ID3D11PixelShader* measure_ps = nullptr;
+      ID3D11Texture2D* measure_texture = nullptr;
+      ID3D11RenderTargetView* measure_view = nullptr;
+      ID3D11Texture2D* measure_staging = nullptr;
+      bool measure_pending = false;
+      bool highlights_known = false;
+      f32_t highlight_room = 0.f;  // 0 a picture without highlights, 1 one with many
+      f32_t highlight_peak = 1.5f; // the brightest of it, 1 is SDR white
+      std::chrono::steady_clock::time_point measured_at;
       f32_t sdr_white_nits = 200.f;
       f32_t peak_nits = 1000.f;
       bool hdr_reported = false;

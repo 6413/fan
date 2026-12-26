@@ -18,11 +18,16 @@ EM_JS(int, fan_web_js_hidden, (), { return document.hidden ? 1 : 0; });
 // canvas has no such format of its own, only a view of it, and emscripten's swap chain can't ask for one
 EM_JS(void, fan_web_js_canvas_srgb, (WGPUSwapChain chain, WGPUDevice device), {
   const format = navigator.gpu.getPreferredCanvasFormat();
-  WebGPU.mgrSwapChain.get(chain).configure({ device: WebGPU.mgrDevice.get(device), format, viewFormats: [format + '-srgb'], alphaMode: 'opaque' });
+  WebGPU.mgrSwapChain.get(chain).configure({ device: WebGPU.mgrDevice.get(device), format, viewFormats: [format + '-srgb'], alphaMode: 'opaque',
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
 });
 EM_JS(WGPUTextureView, fan_web_js_canvas_view, (WGPUSwapChain chain), {
   const texture = WebGPU.mgrSwapChain.get(chain).getCurrentTexture();
   return WebGPU.mgrTextureView.create(texture.createView({ format: texture.format + '-srgb' }));
+});
+// the finished picture of the page looked over for flashes, once a stream is watched (fan_web_js_watch_open)
+EM_JS(void, fan_web_js_canvas_watch, (WGPUSwapChain chain, WGPUDevice device), {
+  Module.fanWatch?.(Module.fanPageWatched ??= {}, WebGPU.mgrDevice.get(device), WebGPU.mgrSwapChain.get(chain).getCurrentTexture());
 });
 
 module fan.graphics.loco;
@@ -101,6 +106,7 @@ struct loco_t::page_t {
     wgpuRenderPassEncoderEnd(pass);
     WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
     wgpuQueueSubmit(queue, 1, &commands);
+    fan_web_js_canvas_watch(swap_chain, device);
     wgpuCommandBufferRelease(commands);
     wgpuRenderPassEncoderRelease(pass);
     wgpuCommandEncoderRelease(encoder);

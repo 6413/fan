@@ -608,6 +608,24 @@ float3 to_srgb(float3 c) {
   return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1.0 / 2.4) - 0.055;
 }
 
+// one pixel for a 32x18th of the picture: the share of it over SDR white, and its brightest point
+float4 measure(float4 position : SV_Position) : SV_Target {
+  float2 size;
+  source.GetDimensions(size.x, size.y);
+  float over = 0.0;
+  float top = 0.0;
+  for (int y = 0; y < 6; y++) {
+    for (int x = 0; x < 6; x++) {
+      float2 at = (floor(position.xy) + (float2(x, y) + 0.5) / 6.0) / float2(32.0, 18.0);
+      float3 c = max(source.Load(int3(at * size, 0)).rgb * white_scale, 0.0);
+      float luminance = dot(c, float3(0.2126, 0.7152, 0.0722));
+      over += luminance > 1.05 ? 1.0 / 36.0 : 0.0;
+      top = max(top, luminance);
+    }
+  }
+  return float4(over, top, 0.0, 1.0);
+}
+
 float4 ps(float4 position : SV_Position) : SV_Target {
   float3 c = max(source.Load(int3(position.xy, 0)).rgb * white_scale, 0.0);
   float luminance = dot(c, float3(0.2126, 0.7152, 0.0722));
@@ -629,8 +647,11 @@ float4 ps(float4 position : SV_Position) : SV_Target {
 bool fan::graphics::desktop_capture_t::create_tonemap() {
   ID3DBlob* vs_code = nullptr;
   ID3DBlob* ps_code = nullptr;
+  ID3DBlob* measure_code = nullptr;
   ID3DBlob* errors = nullptr;
   bool ok =
+    D3DCompile(tonemap_hlsl, sizeof(tonemap_hlsl) - 1, "tonemap", nullptr, nullptr, "measure", "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &measure_code, &errors) == S_OK &&
+    device->CreatePixelShader(measure_code->GetBufferPointer(), measure_code->GetBufferSize(), nullptr, &measure_ps) == S_OK &&
     D3DCompile(tonemap_hlsl, sizeof(tonemap_hlsl) - 1, "tonemap", nullptr, nullptr, "vs", "vs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &vs_code, &errors) == S_OK &&
     D3DCompile(tonemap_hlsl, sizeof(tonemap_hlsl) - 1, "tonemap", nullptr, nullptr, "ps", "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &ps_code, &errors) == S_OK &&
     device->CreateVertexShader(vs_code->GetBufferPointer(), vs_code->GetBufferSize(), nullptr, &tonemap_vs) == S_OK &&
@@ -640,6 +661,7 @@ bool fan::graphics::desktop_capture_t::create_tonemap() {
   }
   release_com(vs_code);
   release_com(ps_code);
+  release_com(measure_code);
   release_com(errors);
   if (ok) {
     D3D11_BUFFER_DESC desc {};
@@ -647,6 +669,20 @@ bool fan::graphics::desktop_capture_t::create_tonemap() {
     desc.Usage = D3D11_USAGE_DEFAULT;
     desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     ok = device->CreateBuffer(&desc, nullptr, &tonemap_params) == S_OK;
+    D3D11_TEXTURE2D_DESC tiny {};
+    tiny.Width = 32;
+    tiny.Height = 18;
+    tiny.MipLevels = 1;
+    tiny.ArraySize = 1;
+    tiny.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+    tiny.SampleDesc.Count = 1;
+    tiny.BindFlags = D3D11_BIND_RENDER_TARGET;
+    ok = ok && device->CreateTexture2D(&tiny, nullptr, &measure_texture) == S_OK &&
+      device->CreateRenderTargetView(measure_texture, nullptr, &measure_view) == S_OK;
+    tiny.Usage = D3D11_USAGE_STAGING;
+    tiny.BindFlags = 0;
+    tiny.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ok = ok && device->CreateTexture2D(&tiny, nullptr, &measure_staging) == S_OK;
   }
   if (!ok) {
     release_tonemap();
@@ -658,6 +694,54 @@ void fan::graphics::desktop_capture_t::release_tonemap() {
   release_com(tonemap_vs);
   release_com(tonemap_ps);
   release_com(tonemap_params);
+  release_com(measure_ps);
+  release_com(measure_view);
+  release_com(measure_texture);
+  release_com(measure_staging);
+  measure_pending = false;
+  highlights_known = false;
+}
+
+// Draws the small picture and takes the one before it, without waiting for the graphics card. What the tone mapping
+// needs follows over about a third of a second: at once, an explosion would make the whole picture jump
+void fan::graphics::desktop_capture_t::measure_highlights() {
+  auto now = std::chrono::steady_clock::now();
+  if (measure_pending) {
+    D3D11_MAPPED_SUBRESOURCE map;
+    if (context->Map(measure_staging, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &map) != S_OK) {
+      return;
+    }
+    f32_t over = 0.f;
+    std::array<f32_t, 32 * 18> tops;
+    for (std::size_t y = 0; y < 18; ++y) {
+      const f32_t* row = (const f32_t*)((const std::uint8_t*)map.pData + y * map.RowPitch);
+      for (std::size_t x = 0; x < 32; ++x) {
+        over += row[x * 4] / tops.size();
+        tops[y * 32 + x] = row[x * 4 + 1];
+      }
+    }
+    context->Unmap(measure_staging, 0);
+    measure_pending = false;
+    // the brightest without the last few, one lamp doesn't decide
+    std::nth_element(tops.begin(), tops.end() - 6, tops.end());
+    f32_t peak = std::max(*(tops.end() - 6), 1.5f);
+    // none up to 0.3% of the picture (a lamp, the sun), all of it from 5%
+    f32_t t = std::clamp((over - 0.003f) / 0.047f, 0.f, 1.f);
+    f32_t room = t * t * (3.f - 2.f * t);
+    f32_t passed = std::chrono::duration<f32_t>(now - measured_at).count();
+    f32_t step = highlights_known ? 1.f - std::exp(-passed / 0.3f) : 1.f;
+    highlight_room += (room - highlight_room) * step;
+    highlight_peak += (peak - highlight_peak) * step;
+    highlights_known = true;
+    measured_at = now;
+  }
+  D3D11_VIEWPORT viewport {0, 0, 32, 18, 0, 1};
+  context->PSSetShader(measure_ps, nullptr, 0);
+  context->RSSetViewports(1, &viewport);
+  context->OMSetRenderTargets(1, &measure_view, nullptr);
+  context->Draw(3, 0);
+  context->CopyResource(measure_staging, measure_texture);
+  measure_pending = true;
 }
 
 bool fan::graphics::desktop_capture_t::tonemap_frame(ID3D11Texture2D* desktop, std::uint32_t width, std::uint32_t height) {
@@ -692,12 +776,13 @@ bool fan::graphics::desktop_capture_t::tonemap_frame(ID3D11Texture2D* desktop, s
   f32_t exposure = std::clamp(hdr_exposure.load(), 0.2f, 2.f);
   f32_t white = std::max(sdr_white_nits, 1.f);
   const f32_t params[4] = {
-    80.f / white * exposure,                          // 1.0 = SDR white, times the exposure
-    std::max(peak_nits / white * exposure, 1.5f),     // the monitor's peak on that scale
-    // below this nothing changes. It started at 0.5: everything brighter than half of SDR white was squeezed, plain
-    // white went out at 3/4 of its brightness and the viewers saw an HDR screen darker than it is. Now only the very
-    // top (and what is brighter than SDR white, the HDR highlights) rolls off
-    0.9f,
+    80.f / white * exposure, // 1.0 = SDR white, times the exposure
+    // where full white is: the monitor's peak, or what the picture itself reaches when it has highlights
+    std::max(std::lerp(peak_nits / white * exposure, highlight_peak, highlight_room), 1.5f),
+    // Below this nothing changes. Always at 0.5, plain white went out at 3/4 of its brightness and a desktop looked
+    // darker than it is. Always at 0.9, a game's bright sky or explosion was all the same white. So a picture without
+    // highlights keeps its white, and one with many gives them the upper half
+    std::lerp(0.9f, 0.45f, highlight_room),
     0
   };
   context->UpdateSubresource(tonemap_params, 0, nullptr, params, 0, 0);
@@ -710,9 +795,11 @@ bool fan::graphics::desktop_capture_t::tonemap_frame(ID3D11Texture2D* desktop, s
   context->PSSetConstantBuffers(0, 1, &tonemap_params);
   context->PSSetShaderResources(0, 1, &hdr_view);
   context->RSSetState(nullptr);
-  context->RSSetViewports(1, &viewport);
   context->OMSetBlendState(nullptr, nullptr, 0xffffffff);
   context->OMSetDepthStencilState(nullptr, 0);
+  measure_highlights();
+  context->PSSetShader(tonemap_ps, nullptr, 0);
+  context->RSSetViewports(1, &viewport);
   context->OMSetRenderTargets(1, &target_view, nullptr);
   context->Draw(3, 0);
 

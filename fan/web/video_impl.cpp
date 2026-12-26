@@ -16,12 +16,8 @@ EM_JS(int, fan_web_js_picture_unsafe, (), {
 });
 // Looks for pictures that flash: 16x9 dots of each one are read back, a moment later. One counts when most of it gets
 // brighter or darker at once and is back as before within a few pictures. A cut to something else stays as it is then
-EM_JS(void, fan_web_js_picture_watch, (int id, WGPUDevice device_handle, WGPUTexture texture), {
-  const device = WebGPU.mgrDevice.get(device_handle);
-  const my = Module.fanPicture?.of.get(id);
-  if (!my) {
-    return;
-  }
+EM_JS(void, fan_web_js_watch_open, (), {
+ Module.fanWatch ??= (my, device, target) => {
   let w = my.watch;
   if (w?.device != device) {
     const module = device.createShaderModule({ code: `
@@ -82,7 +78,6 @@ EM_JS(void, fan_web_js_picture_watch, (int id, WGPUDevice device_handle, WGPUTex
   if (!free) {
     return;
   }
-  const target = WebGPU.mgrTexture.get(texture);
   if (w.of != target) {
     w.of = target;
     w.group = device.createBindGroup({ layout: w.pipeline.getBindGroupLayout(0),
@@ -107,13 +102,21 @@ EM_JS(void, fan_web_js_picture_watch, (int id, WGPUDevice device_handle, WGPUTex
     free.busy = false;
     w.see(dots);
   }).catch(() => {}); // the graphics card is gone
+ };
+});
+EM_JS(void, fan_web_js_picture_watch, (int id, WGPUDevice device, WGPUTexture texture), {
+  const my = Module.fanPicture?.of.get(id);
+  my && Module.fanWatch(my, WebGPU.mgrDevice.get(device), WebGPU.mgrTexture.get(texture));
 });
 EM_JS(char*, fan_web_js_picture_flashes, (int id), {
   const w = Module.fanPicture?.of.get(id)?.watch;
   if (!w) {
     return 0;
   }
-  return stringToNewUTF8(w.flashes + (w.flashes ? ', the last ' + Math.round((performance.now() - w.at) / 1000) + ' s ago: ' + w.text : '') +
+  const text = w => w.flashes + (w.flashes ? ' (the last ' + Math.round((performance.now() - w.at) / 1000) + ' s ago: ' + w.text + ')' : '');
+  // the finished page is watched too: none in either is one the browser or the screen makes
+  const page = Module.fanPageWatched?.watch;
+  return stringToNewUTF8(text(w) + (page ? ', on the finished page ' + text(page) : '') +
     '. Brightness now ' + Math.round(w.now / 2.55) + '%, ' + (matchMedia('(dynamic-range: high)').matches ? 'HDR' : 'SDR') + ' screen');
 });
 // A decoded picture into a texture, closes it. Returns how:
@@ -713,6 +716,7 @@ namespace fan::web {
       s.ready |= done;
       s.frames += done;
       if (done && s.texture) {
+        fan_web_js_watch_open();
         fan_web_js_picture_watch(s.id, device, s.texture);
       }
       return done;
