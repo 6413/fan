@@ -118,6 +118,21 @@ export namespace fan::network::crypto {
     OPENSSL_cleanse(eph_priv.data(), eph_priv.size());
     return ok;
   }
+  bool sha256(const std::uint8_t* data, std::size_t size, std::array<std::uint8_t, 32>& out) {
+    ensure_providers();
+    return EVP_Digest(data, size, out.data(), nullptr, EVP_sha256(), nullptr) == 1;
+  }
+  bool ed25519_verify(const std::array<std::uint8_t, 32>& key, const std::uint8_t* data, std::size_t size, const std::uint8_t* signature, std::size_t signature_size) {
+    ensure_providers();
+    EVP_PKEY* k = EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, nullptr, key.data(), key.size());
+    EVP_MD_CTX* c = EVP_MD_CTX_new();
+    bool ok = k && c && signature_size == 64
+      && EVP_DigestVerifyInit(c, nullptr, nullptr, nullptr, k) == 1
+      && EVP_DigestVerify(c, signature, signature_size, data, size) == 1;
+    EVP_MD_CTX_free(c);
+    EVP_PKEY_free(k);
+    return ok;
+  }
   bool confirm_equal(const confirm_t& a, const std::uint8_t* b) {
     return CRYPTO_memcmp(a.data(), b, a.size()) == 0;
   }
@@ -197,12 +212,13 @@ export namespace fan::network::crypto {
     if (!out) {
       return fail("cannot create key file: " + std::generic_category().message(errno));
     }
+    // before the key is in it: it could be read by others for a moment
+    std::filesystem::permissions(path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, ec);
     out.write((const char*)priv.data(), priv.size());
     out.close();
     if (!out) {
       return fail("cannot write key file");
     }
-    std::filesystem::permissions(path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, ec);
     return true;
   }
   pin_result_e check_pinned_key(const std::string& path, const std::string& host, const x25519_key_t& key) {

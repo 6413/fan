@@ -864,7 +864,46 @@ namespace fan::network {
       read_frames(c);
     }
 
-    void open_target(conn_t* c, bool udp) {
+    // One address of 127.0.0.0/8 for each browser's address, made from it. All browsers came to the server from
+    // 127.0.0.1, whatever it counts per address (failed passwords, default names) counted them as one.
+    // Behind a proxy on this machine (Caddy, nginx) the browser is the last one in X-Forwarded-For, the proxy added
+    // that. From elsewhere anyone could write the header, it is not looked at then. Empty: nothing to tell apart
+    std::string address_for(conn_t* c, const std::string& forwarded) {
+      auto* target = reinterpret_cast<const sockaddr_in*>(&c->relay->target);
+      if (target->sin_family != AF_INET || (ntohl(target->sin_addr.s_addr) >> 24) != 127) {
+        return {};
+      }
+      sockaddr_storage peer {};
+      int size = sizeof(peer);
+      if (uv_tcp_getpeername(&c->browser, reinterpret_cast<sockaddr*>(&peer), &size) != 0) {
+        return {};
+      }
+      auto is_local = [](const sockaddr_storage& a) {
+        if (a.ss_family == AF_INET) {
+          return (ntohl(reinterpret_cast<const sockaddr_in&>(a).sin_addr.s_addr) >> 24) == 127;
+        }
+        return a.ss_family == AF_INET6 && IN6_IS_ADDR_LOOPBACK(&reinterpret_cast<const sockaddr_in6&>(a).sin6_addr);
+      };
+      if (is_local(peer)) {
+        std::string last(trimmed(std::string_view(forwarded).substr(forwarded.find_last_of(',') + 1)));
+        peer = {};
+        if (last.empty() || (uv_ip4_addr(last.c_str(), 0, reinterpret_cast<sockaddr_in*>(&peer)) != 0 &&
+          uv_ip6_addr(last.c_str(), 0, reinterpret_cast<sockaddr_in6*>(&peer)) != 0) || is_local(peer)) {
+          return {};
+        }
+      }
+      // of IPv6 the network, a machine changes the rest as it likes
+      bool v4 = peer.ss_family == AF_INET;
+      auto* bytes = v4 ? reinterpret_cast<const std::uint8_t*>(&reinterpret_cast<const sockaddr_in&>(peer).sin_addr) :
+        reinterpret_cast<const std::uint8_t*>(&reinterpret_cast<const sockaddr_in6&>(peer).sin6_addr);
+      std::uint32_t h = 2166136261u;
+      for (int i = 0; i < (v4 ? 4 : 8); ++i) {
+        h = (h ^ bytes[i]) * 16777619u;
+      }
+      return "127." + std::to_string(1 + h % 254) + "." + std::to_string(h >> 8 & 255) + "." + std::to_string(1 + (h >> 16) % 254);
+    }
+
+    void open_target(conn_t* c, bool udp, const std::string& forwarded = {}) {
       auto* address = reinterpret_cast<const sockaddr*>(&c->relay->target);
       int r;
       if (udp) {
@@ -915,6 +954,12 @@ namespace fan::network {
       c->mode = mode_e::connecting;
       uv_read_stop(c->browser_stream());
       uv_tcp_nodelay(&c->target.tcp, 1);
+      // where this can't be done (macOS has only 127.0.0.1) it connects as before
+      if (std::string own = address_for(c, forwarded); !own.empty()) {
+        sockaddr_in from;
+        uv_ip4_addr(own.c_str(), 0, &from);
+        uv_tcp_bind(&c->target.tcp, reinterpret_cast<const sockaddr*>(&from), 0);
+      }
       r = uv_tcp_connect(&c->connect, &c->target.tcp, address, [](uv_connect_t* req, int status) {
         auto* c = static_cast<conn_t*>(req->handle->data);
         if (c->closing) {
@@ -983,7 +1028,7 @@ namespace fan::network {
           }
           c->accept_key = headers["sec-websocket-key"];
           c->host = headers["host"];
-          open_target(c, path == "/fan/udp");
+          open_target(c, path == "/fan/udp", headers["x-forwarded-for"]);
           return;
         }
         serve_file(c, path, headers["if-none-match"], method == "HEAD");
