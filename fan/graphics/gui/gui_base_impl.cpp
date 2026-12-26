@@ -2038,19 +2038,33 @@ namespace fan::graphics::gui {
     return answer;
   }
 
-  bool begin_corner_card(str_view_t id, icon_e icon, const std::string& title, const std::string& text, f32_t left) {
+  bool begin_corner_card(str_view_t id, icon_e icon, const std::string& title, const std::string& text, f32_t left,
+    const std::vector<std::string>& buttons) {
     f32_t font = get_font_size();
     fan::vec2 display = get_io().DisplaySize;
     f32_t& shown = dialogs_shown[ImHashStr(id)];
     f32_t k = approach(shown, 1.f, 12.f);
     f32_t round = std::round(font * 0.75f);
-    f32_t width = std::min(font * 19.f, display.x - font * 2.f);
+    f32_t padding = std::round(font * 0.7f), gap = font * 0.5f, disc = std::round(font * 1.9f), beside = disc + font * 0.6f;
+    fan::vec2 button_padding(font * 0.6f, font * 0.3f);
+    f32_t title_width;
+    {
+      text_scale_t bold(1.f, font::bold);
+      title_width = calc_text_size(title).x;
+    }
+    f32_t buttons_width = buttons.empty() ? 0.f : gap * (f32_t)(buttons.size() - 1);
+    for (const auto& label : buttons) {
+      buttons_width += calc_text_size(label, nullptr, true).x + button_padding.x * 2.f;
+    }
+    f32_t inside = std::max({beside + title_width, beside + calc_text_size(text).x, buttons_width});
+    // in whole steps: a countdown's digits don't change it every second
+    f32_t width = std::min({std::ceil(inside / font + 0.25f) * font + padding * 2.f, font * 19.f, display.x - font * 2.f});
     set_next_window_pos(fan::vec2(display.x - font + (1.f - k) * font * 2.f, display.y - font), cond_always, fan::vec2(1.f, 1.f));
     set_next_window_size(fan::vec2(width, 0.f));
     ImVec4 back = ImGui::GetStyle().Colors[ImGuiCol_PopupBg];
     back.w = std::max(back.w, 0.98f);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, back);
-    push_style_var(style_var_window_padding, fan::vec2(font, font));
+    push_style_var(style_var_window_padding, fan::vec2(padding, padding));
     push_style_var(style_var_window_rounding, round);
     // above the panels and what they show, and it takes the keyboard from nothing
     bool open = begin(id, nullptr, window_flags_no_title_bar | window_flags_no_resize | window_flags_no_move |
@@ -2072,12 +2086,35 @@ namespace fan::graphics::gui {
       get_window_draw_list()->AddRectFilled(fan::vec2(from, y), fan::vec2(from + room * std::clamp(left, 0.f, 1.f), y + 2.f),
         with_style_alpha(widget_palette.accent_hover), 1.f);
     }
-    push_style_var(style_var_item_spacing, fan::vec2(font * 0.6f, font * 0.5f));
-    push_style_var(style_var_frame_padding, fan::vec2(font * 0.7f, font * 0.42f));
-    card_header(icon, title, widget_palette.accent_text, 1.05f);
-    if (!text.empty()) {
-      text_wrapped_disabled(text);
+    push_style_var(style_var_item_spacing, fan::vec2(gap, font * 0.5f));
+    push_style_var(style_var_frame_padding, button_padding);
+    // the icon, both texts beside it
+    fan::vec2 at = get_cursor_screen_pos();
+    auto* list = get_window_draw_list();
+    f32_t room = get_content_region_avail().x - beside, line_height = get_text_line_height() * 1.15f;
+    std::vector<std::string> title_lines, text_lines;
+    {
+      text_scale_t bold(1.f, font::bold);
+      title_lines = wrap_to_width(title, room);
     }
+    if (!text.empty()) {
+      text_lines = wrap_to_width(text, room);
+    }
+    f32_t texts = line_height * (f32_t)(title_lines.size() + text_lines.size()), height = std::max(disc, texts);
+    draw_icon_patch(list, icon, at + fan::vec2(disc * 0.5f, height * 0.5f), disc, widget_palette.accent_text);
+    f32_t y = at.y + (height - texts) * 0.5f;
+    {
+      text_scale_t bold(1.f, font::bold);
+      for (const auto& line : title_lines) {
+        list->AddText(fan::vec2(at.x + beside, std::round(y)), get_color_u32(col_text), line.c_str());
+        y += line_height;
+      }
+    }
+    for (const auto& line : text_lines) {
+      list->AddText(fan::vec2(at.x + beside, std::round(y)), get_color_u32(col_text_disabled), line.c_str());
+      y += line_height;
+    }
+    dummy(fan::vec2(disc, height));
     return true;
   }
 
