@@ -150,6 +150,7 @@ namespace {
     bool rtc = false, rtc_open = false, rtc_offered = false;
     double rtc_retry = 0;
     int rtc_failed = 0;
+    std::uint64_t rtc_got = 0; // datagrams that came by it
   };
   using socket_ptr_t = std::shared_ptr<socket_t>;
   enum class event_e { opened, message, closed, async };
@@ -193,6 +194,7 @@ namespace {
     double relay_queue = 0, relay_peak = 0, relay_kernel = 0, relay_kbps = 0;
     std::uint64_t relay_dropped = 0;
     bool relay_told = false;
+    std::uint64_t way_sent = 0, way_lost = 0; // datagrams of the WebRTC connection, from the server to here
     // the page's thread only
     std::vector<socket_t*> sockets;
     double tick = 0, second = 0;
@@ -312,8 +314,9 @@ namespace {
     s.answers = true;
     auto& l = link_debug;
     double sent = 0, queue = 0, peak = 0, kernel = 0, kbps = 0;
-    unsigned long long dropped = 0;
-    if (std::sscanf(text, "fan! %lf %lf %lf %lf %llu %lf", &sent, &queue, &peak, &kernel, &dropped, &kbps) != 6) {
+    unsigned long long dropped = 0, count = 0;
+    int told = std::sscanf(text, "fan! %lf %lf %lf %lf %llu %lf %llu", &sent, &queue, &peak, &kernel, &dropped, &kbps, &count);
+    if (told < 6) {
       return; // its first word: it answers
     }
     bool datagrams = s.url.ends_with("/udp");
@@ -326,6 +329,10 @@ namespace {
       l.relay_dropped = dropped;
       l.relay_kbps = kbps;
       l.relay_told = true;
+      if (told == 7) {
+        l.way_sent = count;
+        l.way_lost = count > s.rtc_got ? count - s.rtc_got : 0;
+      }
     }
   }
 
@@ -1414,6 +1421,7 @@ extern "C" {
     auto& s = *(socket_t*)p;
     s.rtc_open = true;
     s.rtc_failed = 0;
+    s.rtc_got = 0;
     std::lock_guard<std::mutex> guard(link_debug.mutex);
     link_debug.rtc = true;
   }
@@ -1438,6 +1446,7 @@ extern "C" {
     }
     else if (size) {
       double now = count_datagram((std::size_t)size);
+      ++s.rtc_got;
       to_loop({.type = event_e::message, .id = s.id, .socket = &s, .data = rtc_room, .at = now});
     }
   }
@@ -1468,6 +1477,9 @@ extern "C" int fan_web_connection_debug(char* out, int size) {
     put("Round trip, network", "%.0f ms, worst %.0f", l.other.last, l.other.worst());
     put("Waiting at the server", "%.0f KB, peak %.0f, in its socket %.0f", l.relay_queue, l.relay_peak, l.relay_kernel);
     put("Dropped at the server", "%llu", (unsigned long long)l.relay_dropped);
+    if (l.way_sent) {
+      put("Lost from the server to here", "%llu of %llu", (unsigned long long)l.way_lost, (unsigned long long)l.way_sent);
+    }
     put("Server sends", "%.0f kbit/s", l.relay_kbps);
   }
   put("Arrives here", "%.0f kbit/s, %.0f packets/s", l.kbps, l.rate);

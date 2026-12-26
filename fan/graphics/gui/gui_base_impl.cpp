@@ -9,6 +9,7 @@ module;
   #include <fan/imgui/imgui_internal.h>
   #include <fan/imgui/ImGuizmo.h>
   #include <fan/graphics/gui/imgui_themes.h>
+  #include <fan/graphics/gui/hangul_common.h>
   #if defined(IMGUI_ENABLE_FREETYPE)
     #include <fan/imgui/misc/freetype/imgui_freetype.h>
   #else
@@ -2406,10 +2407,15 @@ namespace fan::graphics::gui {
       };
       add_ranges(letter_ranges);
       add_ranges(more.Data);
-      em = std::clamp((int)std::ceil(text_size * em_part * font_density), 16, 60);
-      width = em + em / 5 + 2;
-      height = em + em * 2 / 5 + 2;
-      columns = 4000 / width;
+      // several scripts at once at a high density: drawn smaller, a texture has at most 8192 rows
+      for (em = std::clamp((int)std::ceil(text_size * em_part * font_density), 16, 60);; --em) {
+        width = em + em / 5 + 2;
+        height = em + em * 2 / 5 + 2;
+        columns = 4000 / width;
+        if (em <= 16 || ((int)characters.size() + columns - 1) / columns * height <= 5500) {
+          break;
+        }
+      }
       auto* atlas = get_io().Fonts;
       atlas->TexDesiredWidth = 4096;
       block = atlas->AddCustomRectRegular(columns * width, ((int)characters.size() + columns - 1) / columns * height);
@@ -2431,12 +2437,14 @@ namespace fan::graphics::gui {
         // the cell's line is 1 + em pixels under its top
         f32_t top = std::round(f->Ascent) - (1 + em) * pixel;
         for (std::size_t i = 0; i < characters.size(); ++i) {
-          if (advances[i] <= 0.f || f->FindGlyphNoFallback((ImWchar)characters[i])) {
+          if (advances[i] == 0.f || f->FindGlyphNoFallback((ImWchar)characters[i])) {
             continue;
           }
+          // below 0: a mark that goes on the letter before it, its picture begins that far back
+          f32_t back = std::min(advances[i], 0.f) * pixel, advance = std::max(advances[i], 0.f) * pixel;
           f32_t x = rect->X + (int)i % columns * width, y = rect->Y + (int)i / columns * height;
-          f->AddGlyph(nullptr, (ImWchar)characters[i], -pixel, top, (width - 1) * pixel, top + height * pixel,
-            x / atlas_width, y / atlas_height, (x + width) / atlas_width, (y + height) / atlas_height, advances[i] * pixel);
+          f->AddGlyph(nullptr, (ImWchar)characters[i], back - pixel, top, back + (width - 1) * pixel, top + height * pixel,
+            x / atlas_width, y / atlas_height, (x + width) / atlas_width, (y + height) / atlas_height, advance);
         }
         f->BuildLookupTable();
       }
@@ -2723,6 +2731,50 @@ namespace fan::graphics::gui {
     return false;
   }
 
+#if !defined(_WIN32)
+  // a font file of the system by how its name starts, the regular one of a family. The folders are looked through once,
+  // when a text first needs it
+  static std::string find_system_font(std::string_view name) {
+    static const std::vector<std::filesystem::path> all = [] {
+      std::vector<std::filesystem::path> found;
+      std::vector<std::string> folders = {"/usr/share/fonts", "/usr/local/share/fonts", "/run/current-system/sw/share/X11/fonts"};
+      if (const char* home = std::getenv("HOME")) {
+        folders.push_back(std::string(home) + "/.local/share/fonts");
+        folders.push_back(std::string(home) + "/.fonts");
+        folders.push_back(std::string(home) + "/.nix-profile/share/fonts");
+      }
+      for (const auto& folder : folders) {
+        std::error_code ec;
+        std::filesystem::recursive_directory_iterator it(folder, std::filesystem::directory_options::skip_permission_denied, ec), end;
+        for (; !ec && it != end; it.increment(ec)) {
+          auto type = it->path().extension();
+          if (type == ".ttf" || type == ".otf" || type == ".ttc") {
+            found.push_back(it->path());
+          }
+        }
+      }
+      return found;
+    }();
+    const std::filesystem::path* best = nullptr;
+    int best_score = 0;
+    for (const auto& path : all) {
+      std::string file = path.stem().string();
+      if (!file.starts_with(name)) {
+        continue;
+      }
+      // Regular, else the whole family in one file, else whatever there is. The shortest name of those: not a condensed one
+      int score = 1000 - (int)std::min<std::size_t>(file.size(), 200);
+      score += file.contains("Regular") ? 2000 : file.contains("Bold") || file.contains("Italic") || file.contains("Oblique") ||
+        file.contains("Light") || file.contains("Thin") || file.contains("Black") ? 0 : 1500;
+      if (score > best_score) {
+        best_score = score;
+        best = &path;
+      }
+    }
+    return best ? best->string() : std::string();
+  }
+#endif
+
   static cjk_font_t find_cjk_font() {
     // a font put next to the program wins: fonts/cjk.ttf, .otf or .ttc
     for (const char* own : {"fonts/cjk.ttf", "fonts/cjk.otf", "fonts/cjk.ttc"}) {
@@ -2737,6 +2789,8 @@ namespace fan::graphics::gui {
       {"C:/Windows/Fonts/Deng.ttf", 0},
       {"C:/Windows/Fonts/simhei.ttf", 0},
       {"C:/Windows/Fonts/simsun.ttc", 0},
+      {"C:/Windows/Fonts/YuGothR.ttc", 0},
+      {"C:/Windows/Fonts/msgothic.ttc", 0},
 #elif defined(__APPLE__)
       {"/System/Library/Fonts/PingFang.ttc", 0},
       {"/System/Library/Fonts/STHeiti Medium.ttc", 0},
@@ -2760,7 +2814,275 @@ namespace fan::graphics::gui {
         return f;
       }
     }
+  #if !defined(_WIN32) && !defined(__APPLE__)
+    for (const char* name : {"NotoSansCJK", "NotoSansSC", "SourceHanSans", "wqy", "DroidSansFallback"}) {
+      if (std::string path = find_system_font(name); !path.empty()) {
+        return {path, path.ends_with(".ttc") && path.contains("NotoSansCJK") ? 2 : 0};
+      }
+    }
+  #endif
     return {};
+  }
+
+  // Text in any other script: a chat message, a translation, a name. No font of the program has those letters and one with
+  // all of them would be huge, so they come from the computer's own fonts once such a text is drawn. imgui says when it
+  // has no glyph for a character (missing_character): what its script needs is added to the font the text is drawn with
+  // and the atlas is made again before the next frame. The other fonts use the same pictures (share_glyphs). Which
+  // characters came is kept beside the font cache, so the next start has them at once
+  namespace script_fonts {
+    struct script_t {
+      const char* name;
+      std::array<ImWchar, 9> ranges;             // all of them are loaded with the first
+      std::array<const char*, 3> windows, linux_; // a file, how the name of one starts
+    };
+    static constexpr script_t scripts[] = {
+      {"Hangul", {}, {"malgun.ttf"}, {}}, // too many for all of them: see add_ranges
+      {"Greek, Cyrillic", {0x0370, 0x052F, 0x1F00, 0x1FFF}, {"segoeui.ttf", "tahoma.ttf"}, {"NotoSans-", "DejaVuSans"}},
+      {"Armenian", {0x0530, 0x058F}, {"segoeui.ttf", "sylfaen.ttf"}, {"NotoSansArmenian", "DejaVuSans"}},
+      {"Hebrew", {0x0590, 0x05FF, 0xFB1D, 0xFB4F}, {"segoeui.ttf", "tahoma.ttf"}, {"NotoSansHebrew", "DejaVuSans"}},
+      {"Arabic", {0x0600, 0x06FF, 0x0750, 0x077F, 0xFB50, 0xFDFF, 0xFE70, 0xFEFC}, {"segoeui.ttf", "tahoma.ttf"},
+        {"NotoSansArabic", "NotoNaskhArabic", "DejaVuSans"}},
+      {"Devanagari", {0x0900, 0x097F}, {"Nirmala.ttc", "Nirmala.ttf"}, {"NotoSansDevanagari", "Lohit-Devanagari"}},
+      {"Bengali", {0x0980, 0x09FF}, {"Nirmala.ttc", "Nirmala.ttf"}, {"NotoSansBengali", "Lohit-Bengali"}},
+      {"Gurmukhi", {0x0A00, 0x0A7F}, {"Nirmala.ttc", "Nirmala.ttf"}, {"NotoSansGurmukhi"}},
+      {"Gujarati", {0x0A80, 0x0AFF}, {"Nirmala.ttc", "Nirmala.ttf"}, {"NotoSansGujarati"}},
+      {"Tamil", {0x0B80, 0x0BFF}, {"Nirmala.ttc", "Nirmala.ttf"}, {"NotoSansTamil", "Lohit-Tamil"}},
+      {"Telugu", {0x0C00, 0x0C7F}, {"Nirmala.ttc", "Nirmala.ttf"}, {"NotoSansTelugu"}},
+      {"Kannada", {0x0C80, 0x0CFF}, {"Nirmala.ttc", "Nirmala.ttf"}, {"NotoSansKannada"}},
+      {"Malayalam", {0x0D00, 0x0D7F}, {"Nirmala.ttc", "Nirmala.ttf"}, {"NotoSansMalayalam"}},
+      {"Thai", {0x0E00, 0x0E7F}, {"LeelawUI.ttf", "tahoma.ttf"}, {"NotoSansThai", "NotoSerifThai", "Loma"}},
+      {"Georgian", {0x10A0, 0x10FF}, {"segoeui.ttf", "sylfaen.ttf"}, {"NotoSansGeorgian", "DejaVuSans"}},
+      // the rest one by one: symbols, arrows, rare Latin letters
+      {"other", {}, {"segoeui.ttf"}, {"DejaVuSans", "NotoSans-"}},
+      {"symbols", {}, {"seguisym.ttf"}, {"NotoSansSymbols2", "NotoSansSymbols", "FreeSans"}},
+    };
+    inline constexpr std::size_t hangul = 0, other = std::size(scripts) - 2, symbols = std::size(scripts) - 1;
+    inline constexpr const char* path = ".font_cache/characters.txt";
+    inline constexpr std::size_t most = 3000; // characters kept
+
+    static std::set<std::uint32_t> seen; // drawn while no font had them, all since the first start
+    static std::vector<bool> asked;
+    static bool pending = false;
+    static double loaded_at = -100;
+    // kept while the atlas has them
+    static std::map<std::string, std::vector<unsigned char>> files;
+    static ImVector<ImWchar> ranges[std::size(scripts)];
+
+    static bool is_hangul(std::uint32_t c) {
+      return (c >= 0xAC00 && c <= 0xD7AF) || (c >= 0x1100 && c <= 0x11FF) || (c >= 0x3130 && c <= 0x318F);
+    }
+    static bool is_kana(std::uint32_t c) {
+      return (c >= 0x3041 && c <= 0x30FF) || (c >= 0x31F0 && c <= 0x31FF) || (c >= 0xFF66 && c <= 0xFF9F);
+    }
+    static bool is_han(std::uint32_t c) { return is_cjk(c) && !is_hangul(c) && !is_kana(c); }
+    static bool any(auto is) { return std::ranges::any_of(seen, is); }
+
+    static std::size_t script_of(std::uint32_t c) {
+      if (is_hangul(c)) {
+        return hangul;
+      }
+      for (std::size_t i = 0; i < std::size(scripts); ++i) {
+        for (std::size_t r = 0; scripts[i].ranges[r]; r += 2) {
+          if (c >= scripts[i].ranges[r] && c <= scripts[i].ranges[r + 1]) {
+            return i;
+          }
+        }
+      }
+      return other;
+    }
+
+    // from imgui while it draws, each character once
+    static void missing_character(ImWchar c) {
+      // controls, private ones, the sign for broken text. Emojis have their own font
+      if (c < 0xA0 || c >= 0x20000 || (c >= 0xD800 && c <= 0xF8FF) || (c >= 0xFFF0 && c <= 0xFFFF) || (c >= 0xFE00 && c <= 0xFE0F) ||
+        (c >= 0x1F000 && c <= 0x1FAFF)) {
+        return;
+      }
+      if (asked.empty()) {
+        asked.resize(0x20000);
+      }
+      if (asked[c] || seen.size() >= most) {
+        return;
+      }
+      asked[c] = true;
+      if (seen.insert(c).second) {
+        pending = true;
+      }
+    }
+
+    static void load() {
+      static bool loaded = false;
+      if (std::exchange(loaded, true)) {
+        return;
+      }
+      std::ifstream file(path);
+      for (std::uint32_t c; seen.size() < most && file >> std::hex >> c;) {
+        if (c >= 0xA0 && c < 0x20000) {
+          seen.insert(c);
+        }
+      }
+      GImFontMissingGlyph = missing_character;
+    }
+    static void save() {
+      static std::size_t saved = 0;
+      if (seen.size() == saved) {
+        return;
+      }
+      saved = seen.size();
+      std::error_code ec;
+      std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+      std::ofstream file(path, std::ios::trunc);
+      for (std::uint32_t c : seen) {
+        file << std::hex << c << '\n';
+      }
+    }
+
+    static void add_hangul(ImFontGlyphRangesBuilder& builder) {
+      ImWchar c = 0xAC00;
+      for (unsigned char step : hangul_common_steps) {
+        builder.AddChar(c += step);
+      }
+      for (c = 0x3131; c <= 0x3163; ++c) {
+        builder.AddChar(c);
+      }
+    }
+    // the ones of the Chinese font: the common characters of what was seen
+    static void add_cjk(ImFontGlyphRangesBuilder& builder) {
+      auto* atlas = get_io().Fonts;
+      if (any(is_han)) {
+        builder.AddRanges(atlas->GetGlyphRangesChineseSimplifiedCommon());
+      }
+      if (any(is_kana)) {
+        builder.AddRanges(atlas->GetGlyphRangesJapanese());
+      }
+      if (any(is_hangul)) {
+        add_hangul(builder); // those it has, the others come from the Korean font
+      }
+      for (std::uint32_t c : seen) {
+        if (is_cjk(c)) {
+          builder.AddChar((ImWchar)c);
+        }
+      }
+    }
+    // what each script's font is asked for, nothing for one that was not seen
+    static void make_ranges() {
+      std::array<bool, std::size(scripts)> used {};
+      std::array<ImFontGlyphRangesBuilder, std::size(scripts)> builders;
+      for (std::uint32_t c : seen) {
+        if (is_cjk(c) && !is_hangul(c)) {
+          continue;
+        }
+        std::size_t s = script_of(c);
+        used[s] = true;
+        builders[s].AddChar((ImWchar)c);
+        if (s == other) {
+          used[symbols] = true;
+          builders[symbols].AddChar((ImWchar)c);
+        }
+      }
+      for (std::size_t s = 0; s < std::size(scripts); ++s) {
+        ranges[s].clear();
+        if (!used[s]) {
+          continue;
+        }
+        if (s == hangul) {
+          add_hangul(builders[s]);
+        }
+        if (scripts[s].ranges[0]) {
+          builders[s].AddRanges(scripts[s].ranges.data());
+        }
+        builders[s].BuildRanges(&ranges[s]);
+      }
+    }
+
+  #if !defined(FAN_WEB_ENGINE)
+    static std::string find(const script_t& script) {
+    #if defined(_WIN32)
+      for (const char* name : script.windows) {
+        std::string file = name ? std::string("C:/Windows/Fonts/") + name : std::string();
+        std::error_code ec;
+        if (name && std::filesystem::is_regular_file(file, ec)) {
+          return file;
+        }
+      }
+    #else
+      for (const char* name : script.linux_) {
+        if (std::string file = name ? find_system_font(name) : std::string(); !file.empty()) {
+          return file;
+        }
+      }
+    #endif
+      return {};
+    }
+    // into the font added last. The atlas was cleared before: nothing points at the files of the last time
+    static void merge(f32_t font_size, std::string& cache_stamp) {
+      std::map<std::string, std::vector<unsigned char>> before = std::exchange(files, {});
+      for (std::size_t s = 0; s < std::size(scripts); ++s) {
+        if (ranges[s].empty()) {
+          continue;
+        }
+        std::string file = find(scripts[s]);
+        if (file.empty()) {
+          if (s != symbols && s != hangul) {
+            fan::print(std::string("no font found on this computer for: ") + scripts[s].name);
+          }
+          continue;
+        }
+        auto& data = files[file];
+        if (data.empty()) {
+          if (auto had = before.find(file); had != before.end()) {
+            data = std::move(had->second);
+          }
+          else {
+            std::ifstream in(file, std::ios::binary);
+            data.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+          }
+        }
+        if (data.empty()) {
+          continue;
+        }
+        ImFontConfig cfg;
+        cfg.MergeMode = true;
+        cfg.OversampleH = 1;
+        cfg.OversampleV = 1;
+        cfg.PixelSnapH = true;
+        cfg.RasterizerDensity = font_density;
+        cfg.FontDataOwnedByAtlas = false;
+        get_io().Fonts->AddFontFromMemoryTTF(data.data(), (int)data.size(), font_size, &cfg, ranges[s].Data);
+        cache_stamp += file + "|" + std::to_string(data.size()) + ";";
+      }
+    }
+  #endif
+
+    // after a build: characters only the text's font has, for the others from the same pictures, larger or smaller
+    static void share_glyphs(ImFont* from) {
+      // what says where a text goes or may break: drawn as nothing, not as ?
+      static constexpr ImWchar unseen[] = {0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E,
+        0x2060, 0x2066, 0x2067, 0x2068, 0x2069, 0xFE0E, 0xFE0F, 0xFEFF};
+      for (ImFont* f : get_io().Fonts->Fonts) {
+        for (ImWchar c : unseen) {
+          if (!f->FindGlyphNoFallback(c)) {
+            f->AddGlyph(nullptr, c, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+          }
+        }
+        if (from && f != from) {
+          f32_t scale = f->FontSize / from->FontSize, line = std::round(f->Ascent), from_line = std::round(from->Ascent);
+          for (const ImFontGlyph& glyph : from->Glyphs) {
+            if (glyph.Codepoint < 0xA0 || f->FindGlyphNoFallback((ImWchar)glyph.Codepoint)) {
+              continue;
+            }
+            ImFontGlyph copy = glyph;
+            copy.X0 *= scale;
+            copy.X1 *= scale;
+            copy.Y0 = line + (glyph.Y0 - from_line) * scale;
+            copy.Y1 = line + (glyph.Y1 - from_line) * scale;
+            copy.AdvanceX *= scale;
+            f->Glyphs.push_back(copy);
+          }
+        }
+        f->BuildLookupTable();
+      }
+    }
   }
 
   // what the fonts were last built for: a language change that needs other glyphs builds them again
@@ -2828,7 +3150,20 @@ namespace fan::graphics::gui {
     for (const auto& language : fan::i18n::languages) {
       glyph_text += language.name;
     }
+    script_fonts::load();
+    script_fonts::save();
+    script_fonts::make_ranges();
+    // the letters of other scripts go into the font of the text, the largest of up to 36 when that is larger
+    std::size_t script_index = text_index;
+    while (script_index > 0 && font_sizes[script_index] > 36) {
+      --script_index;
+    }
     bool full_set = !fonts_glyph_text().empty();
+  #if defined(_WIN32)
+    bool cjk_seen = script_fonts::any([](std::uint32_t c) { return is_cjk(c) && !script_fonts::is_hangul(c); }); // those have a font of their own
+  #else
+    bool cjk_seen = script_fonts::any(is_cjk);
+  #endif
     // kept until the next load: the atlas reads the ranges when it builds, and the font file is shared by every size
     // (AddFontFromFileTTF would keep its own copy of a 20 MB file for each one)
     static ImVector<ImWchar> cjk_ranges_small, cjk_ranges_full;
@@ -2838,9 +3173,9 @@ namespace fan::graphics::gui {
     cjk_ranges_full.clear();
     cjk_font_t cjk;
   #if defined(FAN_WEB_ENGINE)
-    bool cjk_letters = full_set; // web_letters draws them
+    bool cjk_letters = full_set || cjk_seen; // web_letters draws them
   #else
-    if (full_set) {
+    if (full_set || cjk_seen) {
       cjk = find_cjk_font();
       if (cjk.path.empty()) {
         fan::print("no font with Chinese characters found, put one at fonts/cjk.ttf");
@@ -2863,15 +3198,20 @@ namespace fan::graphics::gui {
   #endif
     if (cjk_letters) {
       ImFontGlyphRangesBuilder builder;
-      builder.AddText(glyph_text.c_str());
+      if (full_set) {
+        builder.AddText(glyph_text.c_str());
+      }
       builder.AddText("\xe3\x80\x81\xe3\x80\x82\xef\xbc\x8c\xef\xbc\x9a\xef\xbc\x9f\xef\xbc\x81\xef\xbc\x88\xef\xbc\x89\xe2\x80\x9c\xe2\x80\x9d\xe3\x80\x8a\xe3\x80\x8b");   // 、。，：？！（）“”《》
       builder.BuildRanges(&cjk_ranges_small);
-      builder.AddRanges(io.Fonts->GetGlyphRangesChineseSimplifiedCommon());
+      if (full_set) {
+        builder.AddRanges(io.Fonts->GetGlyphRangesChineseSimplifiedCommon());
+      }
+      script_fonts::add_cjk(builder);
       builder.BuildRanges(&cjk_ranges_full);
     }
     auto merge_cjk = [&](f32_t font_size, bool full) {
-      if (cjk.path.empty()) {
-        return;
+      if (cjk.path.empty() || (!full && !full_set)) {
+        return; // the others get theirs from the text's font (share_glyphs)
       }
       ImFontConfig cjk_cfg;
       cjk_cfg.MergeMode = true;
@@ -2889,6 +3229,8 @@ namespace fan::graphics::gui {
     load_fonts_wanted();
     auto& wanted_sizes = fonts_wanted();
     wanted_sizes[font::regular][text_index] = true;
+    wanted_sizes[font::regular][script_index] = true;
+    std::string script_stamp;
     save_fonts_wanted();
     for (std::size_t i = 0; i < std::size(font_sizes); ++i) {
       f32_t font_size = font_sizes[i] * 2.f;
@@ -2933,8 +3275,13 @@ namespace fan::graphics::gui {
           }
         #endif
           if ((t == font::regular || t == font::bold) && font_sizes[i] <= 36) {
-            merge_cjk(font_size, t == font::regular && i == text_index);
+            merge_cjk(font_size, t == font::regular && i == script_index);
           }
+        #if !defined(FAN_WEB_ENGINE)
+          if (t == font::regular && i == script_index) {
+            script_fonts::merge(font_size, script_stamp);
+          }
+        #endif
         }
       }
       if (custom_font_cb) {
@@ -2946,7 +3293,7 @@ namespace fan::graphics::gui {
     // fonts added by the program's own callback: what it adds is not in the key
     std::string cache_key;
     if (!custom_font_cb) {
-      cache_key = "v3|" IMGUI_VERSION "|" + std::to_string(sizeof(ImFontGlyph)) + "|" + std::to_string(sizeof(ImFontAtlasCustomRect)) + "|";
+      cache_key = "v4|" IMGUI_VERSION "|" + std::to_string(sizeof(ImFontGlyph)) + "|" + std::to_string(sizeof(ImFontAtlasCustomRect)) + "|";
       for (int t = 0; t < font::count; ++t) {
         font_atlas_cache::stamp(cache_key, resolved_paths[t]);
       }
@@ -2958,6 +3305,10 @@ namespace fan::graphics::gui {
         std::to_string(font_subpixel_bgr) + std::to_string(emojis_enabled) + "|" + std::to_string(text_index) + "|" +
         std::to_string(io.Fonts->Flags) + "|" + std::to_string(io.Fonts->FontBuilderFlags) + "|" + std::to_string(io.Fonts->TexGlyphPadding) + "|" +
         std::to_string(std::size(font_sizes)) + "|" + glyph_text + "|" + std::to_string(io.Fonts->ConfigData.Size) + "|";
+      cache_key += script_stamp;
+      for (std::uint32_t c : script_fonts::seen) {
+        cache_key += std::to_string(c) + ",";
+      }
       for (const auto& type : wanted_sizes) {
         for (bool on : type) {
           cache_key += on ? '1' : '0';
@@ -2970,7 +3321,25 @@ namespace fan::graphics::gui {
     if (emojis_enabled) {
       web_emojis::add(font_sizes[text_index] * 2.f);
     }
-    web_letters::add(font_sizes[text_index] * 2.f, cjk_ranges_full);
+    ImFontGlyphRangesBuilder web_builder;
+    for (const auto& ranges : script_fonts::ranges) {
+      if (!ranges.empty()) {
+        web_builder.AddRanges(ranges.Data);
+      }
+    }
+    if (!cjk_ranges_full.empty()) {
+      web_builder.AddRanges(cjk_ranges_full.Data);
+    }
+    // web_letters has these by itself
+    for (const ImWchar* range = letter_ranges; *range; range += 2) {
+      for (ImWchar c = range[0]; c <= range[1]; ++c) {
+        web_builder.UsedChars[c >> 5] &= ~(1u << (c & 31));
+      }
+    }
+    static ImVector<ImWchar> web_ranges;
+    web_ranges.clear();
+    web_builder.BuildRanges(&web_ranges);
+    web_letters::add(font_sizes[text_index] * 2.f, web_ranges);
   #endif
     if (cache_key.empty() || !font_atlas_cache::load(cache_key)) {
       build_fonts();
@@ -2980,6 +3349,7 @@ namespace fan::graphics::gui {
       }
       web_letters::draw();
     #endif
+      script_fonts::share_glyphs(fonts[font::regular][script_index]);
       if (!cache_key.empty()) {
         font_atlas_cache::save(cache_key);
       }
@@ -3009,6 +3379,14 @@ namespace fan::graphics::gui {
 
   void reload_fonts() {
     fonts_reload_pending() = true;
+  }
+
+  static std::uint32_t& fonts_made() {
+    static std::uint32_t made = 0;
+    return made;
+  }
+  std::uint32_t fonts_generation() {
+    return fonts_made();
   }
 
   bool has_glyph(std::uint32_t codepoint) {
@@ -3065,8 +3443,17 @@ namespace fan::graphics::gui {
     if (font_density != wanted_font_density()) {
       fonts_reload_pending() = true;
     }
+    // a text came with characters no font had. The first at once, more of them at most every 5 s: making the atlas takes
+    // a moment
+    if (script_fonts::pending && ImGui::GetTime() - script_fonts::loaded_at > 5.0) {
+      fonts_reload_pending() = true;
+    }
     if (fonts_reload_pending()) {
       fonts_reload_pending() = false;
+      if (std::exchange(script_fonts::pending, false)) {
+        script_fonts::loaded_at = ImGui::GetTime();
+      }
+      ++fonts_made();
       auto& fonts = get_font_array();
       for (auto& type : fonts) {
         for (auto*& font : type) {

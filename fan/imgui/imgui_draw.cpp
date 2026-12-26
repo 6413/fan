@@ -3955,14 +3955,18 @@ void ImFont::AddRemapChar(ImWchar dst, ImWchar src, bool overwrite_dst)
     IndexAdvanceX[dst] = (src < index_size) ? IndexAdvanceX.Data[src] : 1.0f;
 }
 
+void (*GImFontMissingGlyph)(ImWchar c) = NULL; // fan
+
 // Find glyph, return fallback if missing
 const ImFontGlyph* ImFont::FindGlyph(ImWchar c)
 {
-    if (c >= (size_t)IndexLookup.Size)
+    if (c >= (size_t)IndexLookup.Size || IndexLookup.Data[c] == (ImWchar)-1)
+    {
+        if (GImFontMissingGlyph && c >= 0x80)
+            GImFontMissingGlyph(c);
         return FallbackGlyph;
+    }
     const ImWchar i = IndexLookup.Data[c];
-    if (i == (ImWchar)-1)
-        return FallbackGlyph;
     return &Glyphs.Data[i];
 }
 

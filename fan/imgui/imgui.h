@@ -3560,6 +3560,9 @@ struct ImFontAtlas
     //typedef ImFontGlyphRangesBuilder GlyphRangesBuilder; // OBSOLETED in 1.67+
 };
 
+// fan: called when a character is drawn that the font has no glyph for, NULL: nobody asks (gui_base_impl.cpp)
+extern IMGUI_API void (*GImFontMissingGlyph)(ImWchar c);
+
 // Font runtime data and rendering
 // ImFontAtlas automatically loads a default embedded font for you when you call GetTexDataAsAlpha8() or GetTexDataAsRGBA32().
 struct ImFont

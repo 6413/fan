@@ -115,6 +115,7 @@ namespace fan::network {
       // for the page's debug numbers and the log
       int id = 0;
       std::uint64_t dropped = 0, sent = 0;
+      std::uint64_t rtc_count = 0; // datagrams given to the channel, the page counts what came
       std::uint64_t rtc_sent = 0; // of its own: `sent` is held against what the page says has arrived by the WebSocket
       std::uint64_t probed_dropped = 0, probed_sent = 0, probed_at = 0, logged_at = 0;
       std::size_t queue_peak = 0;
@@ -426,6 +427,7 @@ namespace fan::network {
         }
         if (rtcSendMessage(c->channel, data.data(), (int)data.size()) >= 0) {
           c->rtc_sent += data.size();
+          ++c->rtc_count;
         }
         else {
           ++c->dropped;
@@ -547,6 +549,7 @@ namespace fan::network {
       c->queue_peak = 0;
     #if defined(FAN_WEB_RTC)
       if (rtc) {
+        answer += " " + std::to_string(c->rtc_count);
         rtcSendMessage(c->channel, answer.c_str(), -1); // -1: text
         return;
       }
@@ -592,6 +595,7 @@ namespace fan::network {
           break;
         }
         c->channel = e.channel;
+        c->rtc_count = 0;
         rtcSetUserPointer(e.channel, c->relay);
         rtcSetClosedCallback(e.channel, [](int channel, void* relay) {
           rtc_say(relay, {event_t::closed, -1, channel, {}});

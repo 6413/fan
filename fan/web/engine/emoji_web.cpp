@@ -118,6 +118,7 @@ EM_JS(void, fan_web_js_draw_letters, (const unsigned int* characters, int count,
   const context = new OffscreenCanvas(columns * width, rows * height).getContext('2d', { willReadFrequently: true });
   context.fillStyle = '#fff';
   let chinese = null;
+  const mark = new RegExp('^' + String.fromCharCode(92) + 'p{M}$', 'u'); // a backslash written here is lost on the way into the page
   for (let i = 0; i < count; ++i) {
     const code = HEAPU32[(characters >> 2) + i];
     if (chinese != code >= 0x2e80) {
@@ -125,6 +126,13 @@ EM_JS(void, fan_web_js_draw_letters, (const unsigned int* characters, int count,
       context.font = em + 'px ' + (chinese ? '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", ' : "") + 'sans-serif';
     }
     const text = String.fromCodePoint(code);
+    // a mark goes on the letter before it: drawn on a space that then lies over that letter, told by a width below 0
+    if (mark.test(text)) {
+      const space = String.fromCharCode(0xa0);
+      HEAPF32[(advances >> 2) + i] = -context.measureText(space).width;
+      context.fillText(space + text, i % columns * width + 1, Math.floor(i / columns) * height + 1 + em);
+      continue;
+    }
     HEAPF32[(advances >> 2) + i] = context.measureText(text).width;
     context.fillText(text, i % columns * width + 1, Math.floor(i / columns) * height + 1 + em);
   }

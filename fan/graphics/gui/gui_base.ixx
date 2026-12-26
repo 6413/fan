@@ -75,6 +75,8 @@ export namespace fan::graphics::gui {
   void set_font_path(font::type_t type, const std::string& path);
   // loads the fonts again from the paths now set, before the next frame: a picked font shows at once
   void reload_fonts();
+  // goes up when the fonts were made again: a text measured before that can be wider now
+  std::uint32_t fonts_generation();
   // heavier or lighter letters without another font: the coverage of their edges times weight (1 as the font is,
   // 1.3 about as solid as Windows' own text). Reloads the fonts when it changes
   void set_font_weight(f32_t weight);
@@ -1524,6 +1526,24 @@ export namespace fan::graphics::gui {
     gui::dummy(fan::vec2(0, 1.f));
   }
 
+  // the lines a text takes to fit room
+  inline std::vector<std::string> wrap_to_width(const std::string& text, f32_t room) {
+    std::vector<std::string> lines;
+    for (std::size_t at = 0; at < text.size();) {
+      std::size_t end = text.size();
+      while (gui::calc_text_size(text.substr(at, end - at)).x > room) {
+        std::size_t space = text.rfind(' ', end - 1);
+        if (space == std::string::npos || space <= at) {
+          break; // one long word
+        }
+        end = space;
+      }
+      lines.push_back(text.substr(at, end - at));
+      at = end + 1;
+    }
+    return lines;
+  }
+
   // One setting: its name at the left, the control filling the rest of the row. A narrow panel puts the name above
   template <typename F>
   void settings_row(const char* label, F&& control) {
@@ -1556,21 +1576,7 @@ export namespace fan::graphics::gui {
   // faint text in the middle of the window, on as many lines as it needs, each one in the middle
   // the lines a text takes to fit the window's width
   inline std::vector<std::string> wrap_to_window(const std::string& text) {
-    f32_t room = gui::get_window_size().x - gui::get_cursor_start_pos().x * 2.f;
-    std::vector<std::string> lines;
-    for (std::size_t at = 0; at < text.size();) {
-      std::size_t end = text.size();
-      while (gui::calc_text_size(text.substr(at, end - at)).x > room) {
-        std::size_t space = text.rfind(' ', end - 1);
-        if (space == std::string::npos || space <= at) {
-          break; // one long word
-        }
-        end = space;
-      }
-      lines.push_back(text.substr(at, end - at));
-      at = end + 1;
-    }
-    return lines;
+    return gui::wrap_to_width(text, gui::get_window_size().x - gui::get_cursor_start_pos().x * 2.f);
   }
   // in the middle of the window, on more lines when it is too narrow
   inline void text_centered_wrapped(const std::string& text, bool disabled = false) {
@@ -1581,7 +1587,11 @@ export namespace fan::graphics::gui {
   }
   inline void text_centered_disabled(const std::string& text) { gui::text_centered_wrapped(text, true); }
   inline void text_wrapped_disabled(const std::string& text) {
-    gui::push_text_wrap_pos(0.f);
+    // A popup has no width yet on the frame that measures it: broken there, each word had a line of its own, and the
+    // popup was placed for that height, at the top edge of the window instead of beside the button. A usual width then
+    f32_t room = gui::get_font_size() * 20.f;
+    bool measuring = ImGui::IsWindowAppearing() && gui::get_content_region_avail().x < gui::get_font_size() * 4.f;
+    gui::push_text_wrap_pos(measuring ? gui::get_cursor_pos_x() + std::min(room, gui::calc_text_size(text).x + 1.f) : 0.f);
     gui::text_disabled(text);
     gui::pop_text_wrap_pos();
   }
@@ -1642,6 +1652,14 @@ export namespace fan::graphics::gui {
     // long label is shortened, the switch stays inside the panel instead of being cut off at its edge
     f32_t avail = gui::get_content_region_avail().x;
     f32_t width = avail > height * 3.f ? avail : std::max(avail, gui::calc_text_size(label).x + height * 2.f + 24.f);
+    f32_t track_height = height * 0.62f;
+    f32_t track_width = track_height * 1.85f;
+    // a name too long for the row goes on under itself, the row grows
+    std::vector<std::string> lines {label};
+    if (gui::calc_text_size(label).x > width - track_width - 14.f) {
+      lines = gui::wrap_to_width(label, width - track_width - 14.f);
+      height += gui::get_font_size() * (lines.size() - 1);
+    }
     fan::vec2 at = gui::get_cursor_screen_pos();
     gui::push_id(label);
     bool clicked = gui::invisible_button("##switch", fan::vec2(width, height));
@@ -1655,13 +1673,16 @@ export namespace fan::graphics::gui {
       gui::set_tooltip(tooltip);
     }
     auto* list = gui::get_window_draw_list();
-    f32_t track_height = height * 0.62f;
-    f32_t track_width = track_height * 1.85f;
-    std::string shown = gui::fit_title(label, width - track_width - 14.f);
-    if (hovered && !tooltip && shown != label) {
-      gui::set_tooltip(label);
+    f32_t line_y = (height - gui::get_font_size() * lines.size()) * 0.5f;
+    for (const auto& line : lines) {
+      // one word longer than the row is still cut
+      std::string shown = gui::fit_title(line, width - track_width - 14.f);
+      if (hovered && !tooltip && shown != line) {
+        gui::set_tooltip(label);
+      }
+      list->AddText(at + fan::vec2(0, line_y), hovered ? widget_palette.text_hot : widget_palette.text, shown.c_str());
+      line_y += gui::get_font_size();
     }
-    list->AddText(at + fan::vec2(0, (height - gui::get_font_size()) * 0.5f), hovered ? widget_palette.text_hot : widget_palette.text, shown.c_str());
     fan::vec2 track = at + fan::vec2(width - track_width - 2.f, (height - track_height) * 0.5f);
     f32_t on = slide_to(switch_id, *value ? 1.f : 0.f);
     list->AddRectFilled(track, track + fan::vec2(track_width, track_height), hovered ? widget_palette.track_hover : widget_palette.track, track_height * 0.5f);
