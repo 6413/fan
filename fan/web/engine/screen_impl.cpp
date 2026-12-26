@@ -537,7 +537,7 @@ namespace fan::graphics {
     }
     auto& d = s.debug;
     return {
-      {"Codec", s.codec + (d.hardware ? " (graphics card asked for)" : " (no graphics card decoder)") + (d.by_canvas ? ", over a canvas" : "")},
+      {"Codec", s.codec + (d.hardware ? " (graphics card asked for)" : " (no graphics card decoder)") + (d.way == 1 ? ", over a canvas" : d.way == 2 ? ", copied as planes" : "")},
       {"Browser's decoder", std::format("slowest {:.0f} ms, queue {} (peak {})", d.slowest_ms, d.queue, d.queue_peak)},
       {"Waited for a picture", std::format("{:.0f} ms at most, {} too late", s.waited_told, s.late)},
       {"Given, pictures back", std::format("{}, {}", d.given, d.pictures)},

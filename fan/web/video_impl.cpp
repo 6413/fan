@@ -9,32 +9,143 @@ module;
 // this emscripten keeps the browser's WebGPU objects in a table of its own, with no way to them from emscripten::val:
 // what needs them is written in JS
 EM_JS_DEPS(fan_web_video, "$WebGPU,$Emval");
-// A decoded picture into a texture. Firefox takes no video picture for it, it threw and the page stood still, and on
-// Linux Chrome's way from its decoder to WebGPU can give a black one. There it goes over a canvas in memory, which
-// costs a few ms of the processor. Returns whether it did
-EM_JS(int, fan_web_js_picture, (WGPUDevice device, WGPUTexture texture, emscripten::EM_VAL handle, int width, int height), {
-  const queue = WebGPU.mgrDevice.get(device).queue;
-  const to = { texture: WebGPU.mgrTexture.get(texture) };
+// Linux on a computer: Chrome's way from its video to WebGPU doesn't wait for the picture there. On Intel graphics up to
+// a third of them came out black, with importExternalTexture and without a hardware decoder too
+EM_JS(int, fan_web_js_picture_unsafe, (), {
+  return /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? 1 : 0;
+});
+// A decoded picture into a texture, closes it. Returns how:
+// 0: the browser's own way
+// 1: over a canvas in memory. Firefox takes no video picture, it threw and the page stood still. Tens of ms where the
+//    browser has to fetch the picture back from the graphics card
+// 2: its brightness and colour planes (or its RGB, in Firefox) copied out and drawn into it, where the browser's way is not safe:
+//    2 ms for a picture decoded in software. It is there later, fan_web_js_picture_done says when
+// -1: the last one is still on its way, this one was not taken
+EM_JS(int, fan_web_js_picture, (int id, WGPUDevice device_handle, WGPUTexture texture, emscripten::EM_VAL handle, int width, int height, int unsafe), {
+  const device = WebGPU.mgrDevice.get(device_handle);
+  const queue = device.queue;
+  const target = WebGPU.mgrTexture.get(texture);
   const frame = Emval.toValue(handle);
-  const way = Module.fanPicture ??= { canvas: /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) };
-  if (!way.canvas) {
+  const all = Module.fanPicture ??= { canvas: false, planes: !!unsafe, unsafe: !!unsafe, of: new Map() };
+  let my = all.of.get(id);
+  if (!my) {
+    all.of.set(id, my = { busy: false, done: false });
+  }
+  if (my.busy) {
+    return -1;
+  }
+  const colour = frame.colorSpace;
+  const hdr = colour && (colour.transfer == 'pq' || colour.transfer == 'hlg');
+  const packed = { BGRX: 'bgra8unorm', BGRA: 'bgra8unorm', RGBX: 'rgba8unorm', RGBA: 'rgba8unorm' }[frame.format];
+  if (all.planes && !hdr && (packed || frame.format == 'I420' || frame.format == 'NV12')) {
+    const nv12 = frame.format == 'NV12';
+    const w = frame.visibleRect.width;
+    const h = frame.visibleRect.height;
+    const cw = (w + 1) >> 1;
+    const ch = (h + 1) >> 1;
+    const matrix = colour?.matrix ?? (h >= 720 ? 'bt709' : 'smpte170m');
+    const full = colour?.fullRange ? 1 : 0;
+    const key = [frame.format, w, h, matrix, full].join();
+    if (my.key != key || my.device != device) {
+      my.textures?.forEach(t => t.destroy());
+      const plane = (format, x, y) => device.createTexture({ size: [x, y], format, usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING });
+      my.textures = packed ? [plane(packed, w, h)] : nv12 ? [plane('r8unorm', w, h), plane('rg8unorm', cw, ch)] : [plane('r8unorm', w, h), plane('r8unorm', cw, ch), plane('r8unorm', cw, ch)];
+      my.sizes = [[w, h], [cw, ch], [cw, ch]];
+      const [kr, kb] = matrix == 'bt709' ? [0.2126, 0.0722] : matrix == 'bt2020-ncl' ? [0.2627, 0.0593] : [0.299, 0.114];
+      const kg = 1 - kr - kb;
+      const y_scale = full ? 1 : 255 / 219;
+      const c_scale = full ? 1 : 255 / 224;
+      const n = x => x.toFixed(6);
+      const yuv = `
+          let y = (textureSample(luma, s, p.uv).r - ${n(full ? 0 : 16 / 255)}) * ${n(y_scale)};
+          let c = (${nv12 ? 'textureSample(cb, s, p.uv).rg' : 'vec2f(textureSample(cb, s, p.uv).r, textureSample(cr, s, p.uv).r)'} - ${n(128 / 255)}) * ${n(c_scale)};
+          return vec4f(y + ${n(2 * (1 - kr))} * c.y, y - ${n(2 * kb * (1 - kb) / kg)} * c.x - ${n(2 * kr * (1 - kr) / kg)} * c.y, y + ${n(2 * (1 - kb))} * c.x, 1.0);`;
+      const code = `
+        @group(0) @binding(0) var s: sampler;
+        @group(0) @binding(1) var luma: texture_2d<f32>;
+        ${packed ? '' : '@group(0) @binding(2) var cb: texture_2d<f32>;'}
+        ${packed || nv12 ? '' : '@group(0) @binding(3) var cr: texture_2d<f32>;'}
+        struct out_t { @builtin(position) at: vec4f, @location(0) uv: vec2f };
+        @vertex fn vs(@builtin(vertex_index) i: u32) -> out_t {
+          let uv = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+          return out_t(vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0), uv);
+        }
+        @fragment fn fs(p: out_t) -> @location(0) vec4f {
+          ${packed ? 'return vec4f(textureSample(luma, s, p.uv).rgb, 1.0);' : yuv}
+        }`;
+      const module = device.createShaderModule({ code });
+      my.pipeline = device.createRenderPipeline({ layout: 'auto', vertex: { module }, fragment: { module, targets: [{ format: 'rgba8unorm' }] } });
+      const sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' });
+      my.group = device.createBindGroup({ layout: my.pipeline.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: sampler }, ...my.textures.map((t, i) => ({ binding: i + 1, resource: t.createView() }))] });
+      my.key = key;
+      my.device = device;
+    }
+    const bytes = frame.allocationSize();
+    if (my.memory?.byteLength != bytes) {
+      my.memory = new Uint8Array(bytes);
+    }
+    my.busy = true;
+    frame.copyTo(my.memory).then(layout => {
+      // the decoder was closed or its texture replaced meanwhile
+      if (all.of.get(id) != my) {
+        return;
+      }
+      my.textures.forEach((t, i) => queue.writeTexture({ texture: t }, my.memory, { offset: layout[i].offset, bytesPerRow: layout[i].stride }, my.sizes[i]));
+      const encoder = device.createCommandEncoder();
+      const pass = encoder.beginRenderPass({ colorAttachments: [{ view: target.createView(), loadOp: 'clear', storeOp: 'store' }] });
+      pass.setPipeline(my.pipeline);
+      pass.setBindGroup(0, my.group);
+      pass.draw(3);
+      pass.end();
+      queue.submit([encoder.finish()]);
+      my.done = true;
+    }).catch(e => {
+      console.warn('the planes of the picture could not be copied, it goes over a canvas now: ' + e.message);
+      all.planes = false;
+    }).finally(() => {
+      frame.close();
+      my.busy = false;
+    });
+    return 2;
+  }
+  my.done = true;
+  if (!all.canvas && !all.unsafe) {
     try {
-      queue.copyExternalImageToTexture({ source: frame }, to, [width, height]);
+      queue.copyExternalImageToTexture({ source: frame }, { texture: target }, [width, height]);
+      frame.close();
       return 0;
     } catch (e) {
       if (!(e instanceof TypeError)) {
         console.error('the picture could not be copied: ' + e.message);
+        frame.close();
         return 0;
       }
-      way.canvas = true;
+      all.canvas = true;
     }
   }
-  if (way.context?.canvas.width != width || way.context?.canvas.height != height) {
-    way.context = new OffscreenCanvas(width, height).getContext('2d', { alpha: false, willReadFrequently: true });
+  if (all.context?.canvas.width != width || all.context?.canvas.height != height) {
+    all.context = new OffscreenCanvas(width, height).getContext('2d', { alpha: false, willReadFrequently: true });
   }
-  way.context.drawImage(frame, 0, 0, width, height);
-  queue.copyExternalImageToTexture({ source: way.context.canvas }, to, [width, height]);
+  all.context.drawImage(frame, 0, 0, width, height);
+  frame.close();
+  queue.copyExternalImageToTexture({ source: all.context.canvas }, { texture: target }, [width, height]);
   return 1;
+});
+// true once for each picture that got into the texture
+EM_JS(int, fan_web_js_picture_done, (int id), {
+  const my = Module.fanPicture?.of.get(id);
+  const done = my?.done;
+  if (done) {
+    my.done = false;
+  }
+  return done ? 1 : 0;
+});
+// the texture goes away: a picture on its way is thrown away
+EM_JS(void, fan_web_js_picture_end, (int id), {
+  const of = Module.fanPicture?.of;
+  of?.get(id)?.textures?.forEach(t => t.destroy());
+  of?.delete(id);
 });
 
 module fan.web.video;
@@ -251,6 +362,8 @@ namespace fan::web {
     WGPUTexture texture = nullptr;
     WGPUTextureView view = nullptr;
     fan::vec2ui size {0, 0};
+    // a picture is in the texture
+    bool ready = false;
 
     ~state_t() {
       close();
@@ -280,6 +393,8 @@ namespace fan::web {
       codec.clear();
     }
     void free_texture() {
+      fan_web_js_picture_end(id);
+      ready = false;
       if (view) {
         wgpuTextureViewRelease(view);
       }
@@ -325,8 +440,9 @@ namespace fan::web {
       val config = val::undefined();
       std::string found;
       for (const auto& name : self->stream.names) {
-        // the graphics card's decoder when there is one, else whatever the browser has
-        for (const char* hardware : {"prefer-hardware", "no-preference"}) {
+        // The graphics card's decoder when there is one, else whatever the browser has. Where the pictures are copied out of
+        // the browser the processor's first: fetching them back from the card takes far longer than decoding
+        for (const char* hardware : {fan_web_js_picture_unsafe() ? "prefer-software" : "prefer-hardware", "no-preference"}) {
           val c = val::object();
           c.set("codec", name);
           c.set("optimizeForLatency", true);
@@ -487,11 +603,17 @@ namespace fan::web {
 
   bool video_decoder_t::update(WGPUDevice device, bool srgb) {
     auto& s = *state;
+    auto arrived = [&] {
+      bool done = fan_web_js_picture_done(s.id);
+      s.ready |= done;
+      s.frames += done;
+      return done;
+    };
+    bool shown = arrived();
     if (s.pending.isUndefined()) {
-      return false;
+      return shown;
     }
     val frame = s.pending;
-    s.pending = val::undefined();
     fan::vec2ui size(frame["displayWidth"].as<std::uint32_t>(), frame["displayHeight"].as<std::uint32_t>());
     if (size != s.size) {
       s.free_texture();
@@ -515,10 +637,15 @@ namespace fan::web {
       s.view = wgpuTextureCreateView(s.texture, &view);
       s.size = size;
     }
-    s.debug.by_canvas = fan_web_js_picture(device, s.texture, frame.as_handle(), (int)size.x, (int)size.y);
-    frame.call<void>("close");
-    ++s.frames;
-    return true;
+    int way = fan_web_js_picture(s.id, device, s.texture, frame.as_handle(), (int)size.x, (int)size.y,
+      fan_web_js_picture_unsafe());
+    if (way < 0) {
+      // still busy with the last one: it waits, or a newer one takes its place
+      return shown;
+    }
+    s.pending = val::undefined();
+    s.debug.way = way;
+    return arrived() || shown;
   }
 
   void video_decoder_t::reset() {
@@ -531,7 +658,7 @@ namespace fan::web {
   }
 
   bool video_decoder_t::take_keyframe_request() { return std::exchange(state->want_key, false); }
-  WGPUTextureView video_decoder_t::view() const { return state->view; }
+  WGPUTextureView video_decoder_t::view() const { return state->ready ? state->view : nullptr; }
   fan::vec2ui video_decoder_t::size() const { return state->size; }
   std::uint64_t video_decoder_t::picture_number() const { return state->picture_number; }
   std::uint64_t video_decoder_t::frames() const { return state->frames; }

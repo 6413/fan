@@ -57,10 +57,10 @@ export namespace fan::web {
       f64_t slowest_ms = 0;
       std::uint64_t given = 0, pictures = 0;
       std::uint64_t skipped_full = 0; // thrown away with a full queue, up to the next keyframe
-      bool by_canvas = false;         // the pictures go over a canvas, see fan_web_js_picture
+      int way = 0;                    // how they get to the graphics card: 0 directly, 1 over a canvas, 2 as planes
       std::uint64_t skipped_key = 0;  // came while a keyframe was waited for
       std::uint64_t errors = 0;
-      bool hardware = false; // asked for: the browser does not say what it uses
+      bool hardware = false; // the graphics card's decoder asked for: the browser does not say what it uses
     };
     debug_t take_debug();
 
