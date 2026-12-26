@@ -150,9 +150,15 @@ EM_JS(char*, fan_web_js_audio_device, (int microphones, int index, int field), {
 namespace fan::web_audio {
   constexpr std::uint32_t channels = 2;
   constexpr std::uint32_t period = 480;
-  constexpr std::uint32_t ring_frames = 4096;
-  // this much is made ahead of the browser's audio thread
-  constexpr std::uint32_t ahead = period * 2;
+  constexpr std::uint32_t ring_frames = 8192;
+  // This much is made ahead of the browser's audio thread. The browser asks for 128 frames at a time, but for as many of
+  // them in a row as the sound device takes at once: 1024 is common, some take 4096. With less than that ready every one
+  // of the device's blocks ended in a hole, heard as a buzz. It starts with enough for 1024 and grows when it was short
+  constexpr std::uint32_t ahead_first = period * 4;
+  constexpr std::uint32_t ahead_most = period * 11;
+  constexpr std::uint32_t ahead_step = 1024;            // the most it grows for one shortage: a page that hung is no reason
+  constexpr std::uint32_t ahead_calm = 48000 * 60;      // this long without one, and it goes back a period
+  constexpr std::uint32_t fade_frames = 64;
   constexpr int device_count = 8;
 
   // one side writes, the other reads. Devices are used again and never freed: the browser's audio thread may be in
@@ -174,6 +180,15 @@ namespace fan::web_audio {
     std::atomic<std::uint32_t> written {0}, read {0};
     std::atomic<std::uint32_t> skipped {0};  // blocks of the microphone with no room left for them
     std::atomic<double> served {0};          // when a callback last ran
+    std::atomic<std::uint32_t> ahead {ahead_first};
+    // the browser's audio thread
+    std::uint32_t shortage = 0;              // frames missing since it ran out, 0: it didn't
+    std::uint32_t calm = 0;                  // frames since then
+    std::uint32_t ahead_least = ahead_first; // going below this ran out
+    bool lowered = false;
+    bool sounding = false;
+    std::uint32_t first = 0;                 // written when it was opened
+    float last[channels] {};
     float ring[ring_frames * channels] {};
   };
 
@@ -206,6 +221,40 @@ namespace fan::web_audio {
   static void wake() {
     signal.fetch_add(1, std::memory_order_release);
     __builtin_wasm_memory_atomic_notify(reinterpret_cast<int*>(&signal), 1);
+  }
+
+  // how much to have ready from now on, after a block that lacked some of its frames or none. The browser's audio thread
+  static std::uint32_t keep_ahead(device_t& d, std::uint32_t frames, std::uint32_t lacking) {
+    std::uint32_t ahead = d.ahead.load(std::memory_order_relaxed), before = ahead;
+    // nothing came yet: the device was just opened
+    if (d.written.load(std::memory_order_relaxed) == d.first) {
+      return ahead;
+    }
+    if (lacking) {
+      if (!d.shortage && d.calm < 48000 && d.lowered) {
+        d.ahead_least = ahead + period; // it was made less a moment ago, and that was too little
+      }
+      d.lowered = false;
+      ahead += std::min(lacking, ahead_step - std::min(d.shortage, ahead_step));
+      d.shortage += lacking;
+      d.calm = 0;
+    }
+    else {
+      d.shortage = 0;
+      d.calm += frames;
+      if (d.calm >= ahead_calm) {
+        d.calm = 0;
+        if (ahead >= d.ahead_least + period) {
+          ahead -= period;
+          d.lowered = true;
+        }
+      }
+    }
+    ahead = std::min(ahead, ahead_most);
+    if (ahead != before) {
+      d.ahead.store(ahead, std::memory_order_relaxed);
+    }
+    return ahead;
   }
 
   // the browser's audio thread, 128 frames at a time
@@ -253,13 +302,27 @@ namespace fan::web_audio {
       d.read.store(at + count, std::memory_order_release);
       played.fetch_add(frames, std::memory_order_relaxed);
       missed.fetch_add(frames - count, std::memory_order_relaxed);
-      if (ready - count <= ahead - period) {
+      if (ready - count <= keep_ahead(d, frames, frames - count) - period) {
         wake();
       }
     }
-    for (int c = 0; c < out.numberOfChannels; ++c) {
-      std::fill(out.data + c * frames + count, out.data + (c + 1) * frames, 0.f);
+    // it comes back and ends over about a millisecond, a hard cut clicks
+    if (count && !d.sounding) {
+      for (std::uint32_t i = 0; i < std::min(count, fade_frames); ++i) {
+        for (int c = 0; c < out.numberOfChannels; ++c) {
+          out.data[c * frames + i] *= (float)i / fade_frames;
+        }
+      }
     }
+    for (int c = 0; c < out.numberOfChannels; ++c) {
+      float from = count ? out.data[c * frames + count - 1] : d.last[c % channels];
+      for (std::uint32_t i = count; i < frames; ++i) {
+        std::uint32_t past = i - count;
+        out.data[c * frames + i] = past < fade_frames ? from * (1.f - (float)(past + 1) / fade_frames) : 0.f;
+      }
+      d.last[c % channels] = out.data[(c + 1) * frames - 1];
+    }
+    d.sounding = count == frames;
     return true;
   }
 
@@ -287,7 +350,7 @@ namespace fan::web_audio {
             continue;
           }
           std::uint32_t at = d.written.load(std::memory_order_relaxed);
-          for (; at - d.read.load(std::memory_order_acquire) <= ahead - period; at += period) {
+          for (; at - d.read.load(std::memory_order_acquire) <= d.ahead.load(std::memory_order_relaxed) - period; at += period) {
             d.play(d.user, block, period);
             d.served.store(emscripten_get_now(), std::memory_order_relaxed);
             for (std::uint32_t i = 0; i < period; ++i) {
@@ -394,6 +457,7 @@ namespace fan::web_audio {
       d->user = user;
       // what is left from the use before
       d->read.store(d->written.load());
+      d->first = d->written.load();
       d->open.store(true, std::memory_order_release);
     }
     wake();
@@ -460,9 +524,9 @@ namespace fan::web_audio {
           continue;
         }
         double served = d.served.load(std::memory_order_relaxed);
-        std::snprintf(line, sizeof(line), "%s %d\t%.1f s %s, %u frames waiting, %u blocks lost, last %s\n",
+        std::snprintf(line, sizeof(line), "%s %d\t%.1f s %s, %u of %u frames waiting, %u blocks lost, last %s\n",
           d.shared ? "Shared sound" : d.microphone ? "Microphone" : "Output", d.slot, (d.microphone ? d.written.load() : d.read.load()) / 48000.0,
-          d.microphone ? "recorded" : "played", d.written.load() - d.read.load(), d.skipped.load(),
+          d.microphone ? "recorded" : "played", d.written.load() - d.read.load(), d.microphone ? period : d.ahead.load(), d.skipped.load(),
           served ? (std::to_string((int)(now - served)) + " ms ago").c_str() : "never");
         s += line;
       }

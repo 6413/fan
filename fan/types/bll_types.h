@@ -243,7 +243,7 @@ inline unsigned char __clz64(unsigned long long p0) {
 }
 #define __clz64 __clz64
 #endif
-#if defined(__x86_64__) || defined(_M_AMD64)
+#if defined(__x86_64__) || defined(_M_AMD64) || defined(__aarch64__)
   #define SYSTEM_BIT 64
   #define SYSTEM_BYTE 8
 #elif defined(__i386__) || defined(_WIN32) || defined(__wasm__)
