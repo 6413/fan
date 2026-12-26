@@ -6,10 +6,36 @@ module;
 #include <emscripten/bind.h>
 #include <emscripten/em_js.h>
 
-// this emscripten keeps the browser's WebGPU objects in a table of its own, with no way to them from emscripten::val
+// this emscripten keeps the browser's WebGPU objects in a table of its own, with no way to them from emscripten::val:
+// what needs them is written in JS
 EM_JS_DEPS(fan_web_video, "$WebGPU,$Emval");
-EM_JS(emscripten::EM_VAL, fan_web_js_device, (WGPUDevice device), { return Emval.toHandle(WebGPU.mgrDevice.get(device)); });
-EM_JS(emscripten::EM_VAL, fan_web_js_texture, (WGPUTexture texture), { return Emval.toHandle(WebGPU.mgrTexture.get(texture)); });
+// A decoded picture into a texture. Firefox takes no video picture for it, it threw and the page stood still, and on
+// Linux Chrome's way from its decoder to WebGPU can give a black one. There it goes over a canvas in memory, which
+// costs a few ms of the processor. Returns whether it did
+EM_JS(int, fan_web_js_picture, (WGPUDevice device, WGPUTexture texture, emscripten::EM_VAL handle, int width, int height), {
+  const queue = WebGPU.mgrDevice.get(device).queue;
+  const to = { texture: WebGPU.mgrTexture.get(texture) };
+  const frame = Emval.toValue(handle);
+  const way = Module.fanPicture ??= { canvas: /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) };
+  if (!way.canvas) {
+    try {
+      queue.copyExternalImageToTexture({ source: frame }, to, [width, height]);
+      return 0;
+    } catch (e) {
+      if (!(e instanceof TypeError)) {
+        console.error('the picture could not be copied: ' + e.message);
+        return 0;
+      }
+      way.canvas = true;
+    }
+  }
+  if (way.context?.canvas.width != width || way.context?.canvas.height != height) {
+    way.context = new OffscreenCanvas(width, height).getContext('2d', { alpha: false, willReadFrequently: true });
+  }
+  way.context.drawImage(frame, 0, 0, width, height);
+  queue.copyExternalImageToTexture({ source: way.context.canvas }, to, [width, height]);
+  return 1;
+});
 
 module fan.web.video;
 
@@ -489,14 +515,7 @@ namespace fan::web {
       s.view = wgpuTextureCreateView(s.texture, &view);
       s.size = size;
     }
-    val source = val::object();
-    source.set("source", frame);
-    val target = val::object();
-    target.set("texture", val::take_ownership(fan_web_js_texture(s.texture)));
-    val extent = val::array();
-    extent.call<void>("push", size.x, size.y);
-    val js_device = val::take_ownership(fan_web_js_device(device));
-    js_device["queue"].call<void>("copyExternalImageToTexture", source, target, extent);
+    s.debug.by_canvas = fan_web_js_picture(device, s.texture, frame.as_handle(), (int)size.x, (int)size.y);
     frame.call<void>("close");
     ++s.frames;
     return true;
