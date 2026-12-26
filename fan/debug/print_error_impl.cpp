@@ -260,7 +260,12 @@ namespace fan {
       push_memory_log(res, log_level_e::error);
     }
 #if __cpp_exceptions
-    throw exception_t{.reason = reason};
+    // throw_error's text is gone once it is thrown: kept here, the last few of each thread
+    static thread_local std::string kept[16];
+    static thread_local unsigned next = 0;
+    std::string& text = kept[next++ % 16];
+    text = std::string(reason);
+    throw exception_t{.reason = text.c_str()};
 #endif
   }
 }
