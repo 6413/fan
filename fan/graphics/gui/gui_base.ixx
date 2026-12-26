@@ -79,6 +79,8 @@ export namespace fan::graphics::gui {
   std::uint32_t fonts_generation();
   // about how many letters the last drawn frame had (everything taken from the font's texture). Goes through all of it: for measuring
   std::uint32_t drawn_letters();
+  // the same, window by window
+  std::vector<std::pair<std::string, std::uint32_t>> drawn_letters_by_window();
   // heavier or lighter letters without another font: the coverage of their edges times weight (1 as the font is,
   // 1.3 about as solid as Windows' own text). Reloads the fonts when it changes
   void set_font_weight(f32_t weight);

@@ -3805,15 +3805,16 @@ namespace fan::graphics::gui {
     return fonts_made();
   }
 
-  std::uint32_t drawn_letters() {
+  std::vector<std::pair<std::string, std::uint32_t>> drawn_letters_by_window() {
+    std::vector<std::pair<std::string, std::uint32_t>> windows;
     const ImDrawData* data = ImGui::GetDrawData();
     if (!data || !data->Valid) {
-      return 0;
+      return windows;
     }
     const ImFontAtlas* atlas = ImGui::GetIO().Fonts;
     ImVec2 white = atlas->TexUvWhitePixel; // plain shapes use this one spot of it
-    std::size_t corners = 0;
     for (const ImDrawList* list : data->CmdLists) {
+      std::size_t corners = 0;
       for (const ImDrawCmd& cmd : list->CmdBuffer) {
         if (cmd.UserCallback || cmd.GetTexID() != atlas->TexID) {
           continue;
@@ -3823,8 +3824,16 @@ namespace fan::graphics::gui {
           corners += uv.x != white.x || uv.y != white.y;
         }
       }
+      windows.push_back({list->_OwnerName ? list->_OwnerName : "", (std::uint32_t)(corners / 6)});
     }
-    return (std::uint32_t)(corners / 6);
+    return windows;
+  }
+  std::uint32_t drawn_letters() {
+    std::uint32_t letters = 0;
+    for (const auto& window : drawn_letters_by_window()) {
+      letters += window.second;
+    }
+    return letters;
   }
 
   bool has_glyph(std::uint32_t codepoint) {
