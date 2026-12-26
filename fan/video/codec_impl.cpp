@@ -620,7 +620,9 @@ namespace fan {
       void* options = encoder->codec_ctx->priv_data;
 
       if (name.find("nvenc") != std::string::npos) {
-        encoder->codec_ctx->rc_buffer_size = config.bitrate / 4;
+        // the most one frame can be: an eighth of a second of the stream. With a quarter a keyframe was a burst that
+        // lines and routers dropped a part of
+        encoder->codec_ctx->rc_buffer_size = config.bitrate / 8;
         encoder->codec_ctx->rc_max_rate = config.bitrate;
         encoder->codec_ctx->rc_min_rate = config.bitrate;
 
@@ -962,7 +964,7 @@ namespace fan {
       encoder->config.bitrate = bitrate;
       encoder->codec_ctx->bit_rate = bitrate;
       if (encoder->codec_name.find("nvenc") != std::string::npos) {
-        encoder->codec_ctx->rc_buffer_size = bitrate / 4;
+        encoder->codec_ctx->rc_buffer_size = bitrate / 8;
         encoder->codec_ctx->rc_max_rate = bitrate;
         encoder->codec_ctx->rc_min_rate = bitrate;
       }
@@ -992,7 +994,7 @@ namespace fan {
         encoder->codec_ctx->bit_rate = encoder->config.bitrate;
 
         if (encoder->codec_name.find("nvenc") != std::string::npos) {
-          encoder->codec_ctx->rc_buffer_size = encoder->config.bitrate / 4;
+          encoder->codec_ctx->rc_buffer_size = encoder->config.bitrate / 8;
 
           encoder->codec_ctx->rc_max_rate = encoder->config.bitrate;
           encoder->codec_ctx->rc_min_rate = encoder->config.bitrate;
