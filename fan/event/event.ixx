@@ -44,6 +44,10 @@ export namespace fan::event {
 
     std::unique_ptr<timer_data, timer_deleter> data;
   };
+#if defined(FAN_TEST)
+  // timer_t in a test goes by the test's clock, libuv's by the real one
+  void process_test_timers();
+#endif
   struct deferred_resume_t {
     struct queued_resume_t {
       std::shared_ptr<void> keepalive;
@@ -316,6 +320,9 @@ export namespace fan::event {
   }
 
   void process() {
+  #if defined(FAN_TEST)
+    process_test_timers();
+  #endif
     process_main_queue();
     auto& queue = get_awaitable_queue();
     for (auto it = queue.begin(); it != queue.end();) {

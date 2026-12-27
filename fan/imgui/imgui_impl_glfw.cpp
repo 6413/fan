@@ -162,6 +162,12 @@
 #define GLFW_HAS_GETERROR               (GLFW_VERSION_COMBINED >= 3300) // 3.3+ glfwGetError()
 
 // GLFW data
+#if defined(FAN_TEST)
+// fan: the keys a test holds
+int fan_test_get_key(GLFWwindow* window, int key);
+#define glfwGetKey fan_test_get_key
+#endif
+
 enum GlfwClientApi
 {
     GlfwClientApi_Unknown,

@@ -76,6 +76,10 @@ export import fan.texture_pack.tp0;
 export import fan.event.types;
 export import fan.event;
 
+#if defined(FAN_TEST) && defined(FAN_WINDOW)
+  export import fan.test;
+#endif
+
 #if defined(FAN_AUDIO)
   export import fan.audio;
 #endif

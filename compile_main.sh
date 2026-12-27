@@ -45,6 +45,8 @@ Modes:
       from Game.dll / libGame.so). Builds host + Game library.
   --shared <target>
       Only build this shared target, skip the rest.
+  --test
+      Build with FAN_TEST: <program> --test runs its tests (fan/test/test.h).
   -j <n> | --jobs <n> | --threads <n>
       Parallel build threads (default: nproc).
 
@@ -242,6 +244,7 @@ while [[ $# -gt 0 ]]; do
     --network)     apply_preset_network;                    shift ;;
     --3d)          enable_features FAN_3D;                  shift ;;
     --video)       enable_features FAN_VIDEO;               shift ;;
+    --test)        FEATURE_ARGS+=("--FAN_TEST=y");          shift ;;
     --fmt)         enable_features FAN_FMT;                 shift ;;
     --reflection)  enable_features FAN_REFLECTION;          shift ;;
     --wayland-screen) enable_features FAN_WAYLAND_SCREEN;   shift ;;

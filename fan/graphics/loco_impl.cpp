@@ -44,6 +44,13 @@ import fan.event.uv_raw;
 
 import fan.graphics.common_types;
 
+#if defined(FAN_TEST)
+import fan.test;
+  #if defined(FAN_AUDIO)
+import fan.audio;
+  #endif
+#endif
+
 #if defined(FAN_GUI)
   import fan.graphics.gui.types;
   import fan.graphics.gui.text_logger;
@@ -1245,6 +1252,16 @@ static void loco_load_settings_into_open_props(loco_t* l) {
 }
 
 static void loco_open_window(loco_t* l) {
+#if defined(FAN_TEST)
+  if (fan::test::active()) {
+    if (fan::test::hidden()) {
+      l->open_props.window_flags |= fan::window_t::flags::hidden;
+    }
+    l->open_props.window_open_mode = fan::window_t::mode::windowed;
+    l->open_props.window_maximized = false;
+    l->open_props.vsync = false;
+  }
+#endif
   l->window.set_antialiasing(l->open_props.samples);
   l->window.open(fan::window_t::properties_t{
     .size = l->open_props.window_size,
@@ -1313,6 +1330,10 @@ loco_t::loco_t(const loco_t::properties_t& props) :
   open_props(props),
   init_gloco([this] { gloco() = this; return true; }())
 {
+#if defined(FAN_TEST)
+  // with --test the program ends in here, after it started itself for every test
+  fan::test::begin();
+#endif
   fan::time::print_measure("loco_t init start");
   fan::time::timer t_loco;
   fan::time::timer t;
@@ -1802,6 +1823,10 @@ void loco_t::process_gui() {
     ::gui::end();
   }
 
+#if defined(FAN_TEST)
+  // always 60 in a test, and in the way of its pictures
+  if (!fan::test::active())
+#endif
   {
     gui.frame_count++;
 
@@ -2082,6 +2107,15 @@ bool loco_t::process_frame(const std::function<void(f32_t delta_time)>& cb) {
   fan::time::process_tasks();
   fan::time::global_profiler.end("Events");
 
+#if defined(FAN_TEST)
+  if (fan::test::active()) {
+  #if defined(FAN_AUDIO)
+    fan::audio::set_volume(0);
+  #endif
+    fan::test::on_frame(window);
+  }
+#endif
+
   for (const auto& i : single_queue) {
     i();
   }
@@ -2138,6 +2172,7 @@ bool loco_t::process_frame(const std::function<void(f32_t delta_time)>& cb) {
 
   if (should_close()) {
 #if defined(FAN_GUI)
+    ::gui::end(); // ##global_renderer, process_render would have closed it
     ::gui::end_frame();
 #endif
     return 1;
@@ -2266,6 +2301,13 @@ void loco_t::set_vsync_without_waiting(bool flag) {
 }
 
 void loco_t::start_timer() {
+#if defined(FAN_TEST)
+  // a test has its own clock, frames are drawn as fast as they come
+  if (fan::test::active()) {
+    start_idle();
+    return;
+  }
+#endif
   if (target_fps <= 0) return;
 
   std::uint64_t delay = target_fps > 60 ? 1 : std::max(1.0, std::floor(1.0 / target_fps * 1000.0 * 0.5));

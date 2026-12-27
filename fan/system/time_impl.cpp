@@ -27,6 +27,9 @@ module fan.time;
 
 import std;
 import fan.print;
+#if defined(FAN_TEST)
+import fan.test.mode;
+#endif
 
 // NOTE: Do NOT #include <time.h> here (neither in GMF nor after imports).
 // It conflicts with `import std;` both via GCC reflection GMF bug
@@ -36,6 +39,11 @@ import fan.print;
 namespace fan {
   namespace time {
     std::uint64_t now() {
+    #if defined(FAN_TEST)
+      if (fan::test::active()) {
+        return fan::test::now();
+      }
+    #endif
     #if defined(fan_platform_windows)
       LARGE_INTEGER freq;
       QueryPerformanceFrequency(&freq);

@@ -21,6 +21,9 @@ import fan.graphics.gui.keybinds_menu;
   import fan.audio;
 #endif
 import fan.memory;
+#if defined(FAN_TEST)
+import fan.test.mode;
+#endif
 import fan.io.file;
 import fan.file_dialog;
 import fan.graphics.loco;
@@ -1101,6 +1104,12 @@ namespace fan::graphics::gui {
   }
 
   bool settings_menu_t::load() {
+  #if defined(FAN_TEST)
+    // a test starts the same everywhere, and leaves the player's settings alone
+    if (fan::test::active()) {
+      return false;
+    }
+  #endif
 #if defined(FAN_JSON)
     std::string content;
     if (fan::io::file::read(config.config_save_path, &content) != 0) return false;
@@ -1120,6 +1129,11 @@ namespace fan::graphics::gui {
     return true;
   }
   void settings_menu_t::save() {
+  #if defined(FAN_TEST)
+    if (fan::test::active()) {
+      return;
+    }
+  #endif
 #if defined(FAN_JSON)
     fan::json j = config.to_json();
     keybind_menu.save_to_settings_json(j);

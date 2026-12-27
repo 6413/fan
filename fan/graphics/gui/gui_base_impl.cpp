@@ -53,6 +53,9 @@ import fan.i18n;
 import fan.graphics.common_context;
 import fan.graphics.gui.types;
 import fan.window.input;
+#if defined(FAN_TEST)
+import fan.test.mode;
+#endif
 
 namespace fan::graphics::gui {
   namespace detail {
@@ -3979,6 +3982,18 @@ namespace fan::graphics::gui {
 #endif
     }
     ImGui_ImplGlfw_NewFrame();
+#if defined(FAN_TEST)
+    if (fan::test::active()) {
+      auto& io = ImGui::GetIO();
+      io.DeltaTime = (float)fan::test::frame_seconds;
+      io.IniFilename = nullptr;
+      // the real mouse is never over the hidden window
+      io.BackendFlags &= ~ImGuiBackendFlags_HasMouseHoveredViewport;
+    #if defined(IMGUI_ENABLE_TEST_ENGINE)
+      ImGui::GetCurrentContext()->TestEngineHookItems = true;
+    #endif
+    }
+#endif
 #if defined(FAN_WASM)
     ImGui_ImplWGPU_NewFrame();
 #else

@@ -137,6 +137,10 @@ elseif is_mode("debug") then
   add_cxflags("-g", "-gdwarf-4", "-fno-inline", "-fno-inline-functions", {force = true})
 end
 
+-- tests in the program (fan/test/test.h): <program> --test runs them. Without it they make no code
+option("FAN_TEST") set_default(false) set_showmenu(true) option_end()
+if has_config("FAN_TEST") then add_defines("FAN_TEST", "IMGUI_ENABLE_TEST_ENGINE") end
+
 local fan_features = {
   FAN_WINDOW = true,
   FAN_2D = true,
@@ -673,6 +677,11 @@ local module_files = {
   "fan/io/io_types.ixx", "fan/io/directory.ixx", "fan/io/file.ixx", "fan/io/io_prompt.ixx",
   "fan/event/event_types.ixx", "fan/event/event.ixx", "fan/event/uv_raw.ixx", "fan/utils/compression.ixx"
 }
+
+if has_config("FAN_TEST") then
+  table.insert(module_files, "fan/test/test_mode.ixx")
+  if has_config("FAN_WINDOW") then table.insert(module_files, "fan/test/test.ixx") end
+end
 
 local feature_modules = {
   FAN_WINDOW = {

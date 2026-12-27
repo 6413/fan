@@ -43,6 +43,9 @@ module fan.window;
 
 //import fan.print;
 import fan.print.error;
+#if defined(FAN_TEST)
+import fan.test.mode;
+#endif
 
 namespace fan {
 
@@ -150,6 +153,13 @@ namespace fan {
     return instance;
   }
 }
+
+#if defined(FAN_TEST)
+// GLFW's own answer knows only the real keyboard. The gui's glfw file asks here too
+extern "C++" int fan_test_get_key(GLFWwindow* w, int key) {
+  return fan::test::active() ? (fan::test::key_held(key) ? GLFW_PRESS : GLFW_RELEASE) : glfwGetKey(w, key);
+}
+#endif
 
 namespace fan::window {
   void mouse_button_callback(GLFWwindow* wnd, int button, int action, int mods) {
@@ -650,10 +660,21 @@ namespace fan {
         m_delta_time = 1.0 / 256.0;
     }*/
     last_frame_time = current_frame_time;
+  #if defined(FAN_TEST)
+    if (fan::test::active()) {
+      fan::test::next_frame();
+      m_delta_time = fan::test::frame_seconds;
+    }
+  #endif
 
     std::memcpy(prev_key_states, key_states, sizeof(key_states));
     char_pressed = 0;
     glfwPollEvents();
+  #if defined(FAN_TEST)
+    for (auto& event : std::exchange(fan::test::pending_input(), {})) {
+      event();
+    }
+  #endif
     handle_key_states();
     return 0;
   }
@@ -1044,6 +1065,12 @@ namespace fan {
   }
 
   void window_t::set_display_mode(int mode) {
+  #if defined(FAN_TEST)
+    // full screen shows the window
+    if (fan::test::hidden()) {
+      return;
+    }
+  #endif
     switch (mode) {
     case mode::windowed: {
       set_windowed();
@@ -1065,6 +1092,11 @@ namespace fan {
   }
 
   fan::vec2d window_t::get_mouse_position() const {
+  #if defined(FAN_TEST)
+    if (fan::test::active()) {
+      return fan::vec2d(fan::test::mouse().x, fan::test::mouse().y);
+    }
+  #endif
     fan::vec2d mouse_pos;
     glfwGetCursorPos(glfw_window, &mouse_pos.x, &mouse_pos.y);
     return mouse_pos;
@@ -1075,7 +1107,11 @@ namespace fan {
   }
 
   bool window_t::key_pressed(int key, int press) const {
+  #if defined(FAN_TEST)
+    return fan_test_get_key(glfw_window, key) == press;
+  #else
     return glfwGetKey(glfw_window, key) == press;
+  #endif
   }
 
   bool window_t::get_gamepad(fan::gamepad_state_t& state) const {
@@ -1210,6 +1246,12 @@ namespace fan {
   }
 
   void window_t::show() {
+  #if defined(FAN_TEST)
+    // Wayland draws only into a window that is shown
+    if (fan::test::hidden() && !is_wayland()) {
+      return;
+    }
+  #endif
     glfwShowWindow(*this);
   }
 

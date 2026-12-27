@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Turns a Visual Studio project into its test build when FanTest is true (the msbuild property or an environment
+     variable): FAN_TEST is defined and everything goes to its own folder, the normal build stays as it is.
+     The project needs this line right before the import of Microsoft.Cpp.targets:
+       <Import Project="C:\libs\fan\fan\test\fan_test.props" Condition="'$(FanTest)'=='true'" /> -->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <IntDir>$(ProjectDir)x64\$(Configuration)Test\objs\</IntDir>
+    <OutDir>$(ProjectDir)x64\$(Configuration)Test\</OutDir>
+    <TargetName>$(ProjectName)_test</TargetName>
+    <PostBuildEventUseInBuild>false</PostBuildEventUseInBuild>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>FAN_TEST;IMGUI_ENABLE_TEST_ENGINE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <OutputFile>$(OutDir)$(TargetName).exe</OutputFile>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="$(MSBuildThisFileDirectory)test_mode.ixx" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)test_mode_impl.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)test.ixx" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)test_impl.cpp" />
+  </ItemGroup>
+</Project>

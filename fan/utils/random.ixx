@@ -7,6 +7,9 @@ import std;
 import fan.types;
 import fan.math;
 import fan.types.vector;
+#if defined(FAN_TEST)
+import fan.test.mode;
+#endif
 
 export namespace fan {
 
@@ -21,8 +24,12 @@ export namespace fan {
 
     template <typename T>
     T value(const T& vmin, const T& vmax) {
+    #if defined(FAN_TEST)
+      static std::mt19937_64 random(fan::test::active() ? fan::test::random_seed : std::random_device()());
+    #else
       static std::random_device device;
       static std::mt19937_64 random(device());
+    #endif
 
       if constexpr (std::is_integral_v<T>) {
         std::uniform_int_distribution<T> distribution(vmin, vmax);

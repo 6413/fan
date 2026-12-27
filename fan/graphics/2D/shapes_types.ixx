@@ -420,8 +420,9 @@ export namespace fan::graphics {
       d<visible_t> visible;
       d<depth_t> depth;
       d<shader_raw_t> shader_raw;
-      d<blending_t> blending;
+      // in the order shape_add gets them
       d<fan::graphics::image_t> image;
+      d<blending_t> blending;
       d<fan::graphics::viewport_t> viewport;
       d<fan::graphics::camera_t> camera;
       d<shaper_t::ShapeTypeIndex_t> ShapeType;

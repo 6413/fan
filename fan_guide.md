@@ -1332,3 +1332,64 @@ io & files:
   // fan utilities (import fan.io.file / fan.io.directory)
   fan::io::file::strip_extension(path)                      // removes .ext
   fan::io::exclude_path(path)                               // removes directory
+
+---
+
+new visual studio project (game outside the fan folder):
+  // defines: copy a config that has FAN_SHADERC (gears.vcxproj "Release|x64" does NOT have it)
+  //   without it fan compiles no shaders at start and quits with:
+  //   "missing precompiled shader '....vert.spv' - string shaders and live edits need FAN_SHADERC"
+  //   it also needs shaderc_combined_mt.lib when linking
+  // include dirs: C:\libs\fan\third_party\fan\include first (BLL, BCOL, BVEC, WITCH), then the usual ones
+  //   never add a folder that has an old copy of fan in it, <fan/...> picks up the old headers
+  //   ("memory_profile_malloc_cb is not a member of fan")
+  // sources: every fan .ixx/.cpp, and fan/nativefiledialog/nfd_common.c (else unresolved NFDi_* symbols)
+  // next to the exe / working directory: copy shaders/, fonts/ and audio/*.sac from fan
+  // delete the old .pdb when debug info is off, crash stacks show wrong names with it
+  // the first start compiles shaders into .shader_cache/, later starts reuse them
+
+replace fan's own sprite / light shader:
+  auto nr = gloco()->shader_get_nr(fan::graphics::shape_type_t::sprite);
+  gloco()->shader_set_vertex(nr, "my/sprite.vert", vertex_code);     // code as string, path names the cache file
+  gloco()->shader_set_fragment(nr, "my/sprite.frag", fragment_code);
+  gloco()->shader_compile(nr);                                       // every sprite uses it from now on
+
+BCOL with current fan vectors:
+  #define normalized normalize
+  #define tangential_reflect reflect_tangent
+  #include <BCOL/BCOL.h>
+  #undef tangential_reflect
+  #undef normalized
+
+## Pitfalls found while porting a game
+
+- Replacing a built-in shader (`shader_set_vertex/fragment`, `shader_compile`) is not enough on Vulkan: the shape's pipeline keeps the old one. Close and reopen `g_shapes->shaper.GetShapeTypes(type).renderer.vk.pipeline` with its own `properties`.
+- `shape_t(json)` only sets the name of a texture pack sprite; call `load_tp` on it to get the picture.
+- `parallax_factor` in a shape's json is a vec2, a plain number throws.
+- A full-window gui menu with `window_flags_no_bring_to_front_on_focus` can end up behind other full-window layers: it is drawn but gets no clicks.
+
+## Tests (`FAN_TEST`)
+
+Header `fan/test/test.h`, example `examples/tests/fan_tests.cpp`. Everything is behind the define `FAN_TEST`; without it the tests are still compiled but make no code. `main()` needs no change.
+
+```cpp
+import fan;
+#include <fan/test/test.h>   // needs <coroutine> included before import std
+
+FAN_TEST_CASE("drive and refuel") {
+  co_await t.hold(fan::key_d, 60);     // frames; 60 = one second of the game
+  co_await t.press(fan::key_e);
+  co_await t.click("Purchase");        // gui item by its text, waits until it is drawn
+  co_await t.until([] { return ship.fuel > 9; });
+  t.check(ship.money < 100, "paid");
+  co_await t.screenshot("fuel");       // fan_tests/fuel.webp
+}
+```
+
+- Run: `game.exe --test [part of a name]`, `--test-list`, `--show` to watch at normal speed, `--play "hold d 60; press e; click Purchase; shot fuel"` to try something without rebuilding. Exit code 0 = all passed.
+- Every test runs in its own process with a hidden, silent window, so each starts fresh and a crash fails only that test.
+- Build: xmake `--FAN_TEST=y`, `./compile_main.sh --test`. Visual Studio: put `<Import Project="C:\libs\fan\fan\test\fan_test.props" Condition="'$(FanTest)'=='true'" />` right before the import of `Microsoft.Cpp.targets`, then build with the environment variable `FanTest=true`. It goes to `x64\<Configuration>Test`, the normal build is untouched.
+- During a test `fan::time::now()`, `co_sleep`, delta time and gui time step 1/60 s a frame, and `fan::random` has a fixed seed. Not controlled: `std::chrono`, raw libuv timers, threads, async loading (use `t.until`). A loop that waits for `fan::time::now()` within one frame never ends.
+- `fan_settings.json` and `imgui.ini` are neither read nor written. The game's own save files are: run in a copy if that matters.
+- A test needs at least one `co_await`. Gamepad input can't be scripted yet.
+- A key pack struct in `kps_t` (`shapes_types.ixx`) must list its keys in the order `shape_add` gets them, else setters write into the wrong key (this broke `set_image` on particles).

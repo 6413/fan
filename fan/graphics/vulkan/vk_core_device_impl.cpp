@@ -51,6 +51,9 @@ module fan.graphics.vulkan.core;
 import std;
 
 import fan.time;
+#if defined(FAN_TEST)
+import fan.test.mode;
+#endif
 
 import fan.types.fstring;
 import fan.types.color;
@@ -953,6 +956,10 @@ void fan::vulkan::context_t::create_swap_chain(const fan::vec2ui& framebuffer_si
   createInfo.imageExtent = extent;
   createInfo.imageArrayLayers = 1;
   createInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
+#if defined(FAN_TEST)
+  // for pictures of the finished frame
+  createInfo.imageUsage |= swapChainSupport.capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+#endif
 
   queue_family_indices_t indices = find_queue_families(physical_device);
   queue_family = indices.graphics_family.value();
@@ -1891,6 +1898,26 @@ VkResult fan::vulkan::context_t::end_render(fan::window_t* window) {
       current_frame * timestamp_queries_per_frame + timestamp_query_frame_end);
   }
 
+#if defined(FAN_TEST)
+  VkBuffer picture_buffer = VK_NULL_HANDLE;
+  VmaAllocation picture_allocation{};
+  const std::uint32_t picture_w = (std::uint32_t)swap_chain_size.x, picture_h = (std::uint32_t)swap_chain_size.y;
+  if (fan::test::picture_wanted()) {
+    auto cmd = command_buffers[current_frame];
+    create_buffer((VkDeviceSize)picture_w * picture_h * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, picture_buffer, picture_allocation);
+    insert_image_barrier(cmd, swap_chain_images[image_index], VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+    VkBufferImageCopy region{};
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageExtent = {picture_w, picture_h, 1};
+    vkCmdCopyImageToBuffer(cmd, swap_chain_images[image_index], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, picture_buffer, 1, &region);
+    insert_image_barrier(cmd, swap_chain_images[image_index], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+      VK_ACCESS_TRANSFER_READ_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+  }
+#endif
+
   if (vkEndCommandBuffer(command_buffers[current_frame]) != VK_SUCCESS) {
     fan::throw_error("failed to record command buffer!");
   }
@@ -1918,6 +1945,28 @@ VkResult fan::vulkan::context_t::end_render(fan::window_t* window) {
     fan::print_error("vkQueueSubmit error:", (int)submit_result);
     fan::throw_error("failed to submit draw command buffer!");
   }
+#if defined(FAN_TEST)
+  if (picture_buffer != VK_NULL_HANDLE) {
+    vkQueueWaitIdle(graphics_queue);
+    auto& picture = fan::test::picture();
+    picture.width = (int)picture_w;
+    picture.height = (int)picture_h;
+    picture.pixels.resize((std::size_t)picture_w * picture_h * 4);
+    void* mapped = nullptr;
+    vmaMapMemory(allocator, picture_allocation, &mapped);
+    std::memcpy(picture.pixels.data(), mapped, picture.pixels.size());
+    vmaUnmapMemory(allocator, picture_allocation);
+    destroy_buffer(picture_buffer, picture_allocation);
+    bool bgra = swap_chain_image_format == VK_FORMAT_B8G8R8A8_SRGB || swap_chain_image_format == VK_FORMAT_B8G8R8A8_UNORM;
+    for (std::size_t i = 0; i < picture.pixels.size(); i += 4) {
+      if (bgra) {
+        std::swap(picture.pixels[i], picture.pixels[i + 2]);
+      }
+      picture.pixels[i + 3] = 255;
+    }
+    fan::test::picture_wanted() = false;
+  }
+#endif
 
   VkPresentInfoKHR presentInfo {};
   presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;

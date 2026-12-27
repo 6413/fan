@@ -7,6 +7,9 @@ import fan.print;
 import fan.print.error;
 import fan.event.uv_raw;
 import fan.io.file;
+#if defined(FAN_TEST)
+import fan.test.mode;
+#endif
 
 // NOTE: Do NOT #include <coroutine> / <ctype.h> here: they are C++ std
 // headers already provided by `import std;` (std::coroutine_handle,
@@ -156,7 +159,44 @@ namespace fan::event {
     timer_data() : co_handle(nullptr), ready(0) {}
   };
 
+#if defined(FAN_TEST)
+  struct test_timer_t {
+    timer_t::timer_data* data;
+    std::uint64_t due;
+    std::uint64_t repeat;
+  };
+  static std::vector<test_timer_t>& test_timers() {
+    static std::vector<test_timer_t> timers;
+    return timers;
+  }
+  static void test_timer_stop(timer_t::timer_data* data) {
+    std::erase_if(test_timers(), [&](auto& t) { return t.data == data; });
+  }
+  void process_test_timers() {
+    auto& timers = test_timers();
+    while (true) {
+      // the earliest first; the one called may start and stop others
+      auto it = std::ranges::min_element(timers, {}, &test_timer_t::due);
+      if (it == timers.end() || it->due > fan::test::now()) {
+        return;
+      }
+      auto* d = it->data;
+      if (it->repeat) {
+        it->due += it->repeat;
+      }
+      else {
+        timers.erase(it);
+      }
+      ++d->ready;
+      if (d->co_handle) { d->co_handle(); }
+    }
+  }
+#endif
+
   void timer_t::timer_deleter::operator()(timer_t::timer_data* data) const noexcept {
+  #if defined(FAN_TEST)
+    test_timer_stop(data);
+  #endif
     fan::uv::close(reinterpret_cast<fan::uv::handle_t*>(&data->timer_handle), [](fan::uv::handle_t* h) {
       delete static_cast<timer_t::timer_data*>(h->data);
     });
@@ -175,6 +215,14 @@ namespace fan::event {
   }
 
   error_code_t timer_t::start(std::uint64_t timeout, std::uint64_t repeat) noexcept {
+  #if defined(FAN_TEST)
+    if (fan::test::active()) {
+      test_timer_stop(data.get());
+      test_timers().push_back({data.get(), fan::test::now() + timeout * 1000000, repeat * 1000000});
+      fan::uv::timer_set_repeat(&data->timer_handle, repeat);
+      return 0;
+    }
+  #endif
     return fan::uv::timer_start(&data->timer_handle, [](fan::uv::timer_t* h) {
       auto* d = static_cast<timer_t::timer_data*>(h->data);
       ++d->ready;
@@ -182,9 +230,21 @@ namespace fan::event {
     }, timeout, repeat);
   }
 
-  error_code_t timer_t::again() noexcept { return fan::uv::timer_again(&data->timer_handle); }
+  error_code_t timer_t::again() noexcept {
+  #if defined(FAN_TEST)
+    if (fan::test::active()) {
+      return start(data->timer_handle.repeat, data->timer_handle.repeat);
+    }
+  #endif
+    return fan::uv::timer_again(&data->timer_handle);
+  }
   void timer_t::set_repeat(std::uint64_t repeat) noexcept { fan::uv::timer_set_repeat(&data->timer_handle, repeat); }
-  error_code_t timer_t::stop() noexcept { return fan::uv::timer_stop(&data->timer_handle); }
+  error_code_t timer_t::stop() noexcept {
+  #if defined(FAN_TEST)
+    test_timer_stop(data.get());
+  #endif
+    return fan::uv::timer_stop(&data->timer_handle);
+  }
   bool timer_t::await_ready() const noexcept { return data->ready; }
   void timer_t::await_suspend(std::coroutine_handle<> h) noexcept { data->co_handle = h; }
   void timer_t::await_resume() noexcept { data->co_handle = nullptr; --data->ready; }
