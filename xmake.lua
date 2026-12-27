@@ -22,7 +22,11 @@ end
 
 rule("mode.mode_none") rule_end()
 rule("mode.release-minsize") rule_end()
-add_rules("mode.mode_none", "mode.debug", "mode.release", "mode.release-minsize")
+-- release, but the program's own sources (main, extra_main) without optimization: they compile in a third of the time,
+-- fan stays as fast as in a release
+rule("mode.dev") rule_end()
+add_rules("mode.mode_none", "mode.debug", "mode.release", "mode.release-minsize", "mode.dev")
+local app_flags = is_mode("dev") and "-O0" or nil
 
 rule("mode.asan")
   on_load(function (target)
@@ -35,6 +39,53 @@ rule("mode.asan")
 rule_end()
 
 if is_mode("asan") then add_rules("mode.asan") end
+
+-- xmake only looks at the .ixx itself to see if a module is out of date, an edited header it includes was missed and
+-- the old code linked. A module with a newer header (found by its #include lines) loses its dependency file here, that
+-- makes xmake build it, and what imports it, again
+rule("fan.module_headers")
+  on_config(function (target)
+    import("core.project.depend")
+    local roots, included, newest = {".", "third_party/fan/include"}, {}, {}
+    local function includes(file)
+      if not included[file] then
+        local list = {}
+        for name in ("\n" .. (io.readfile(file) or "")):gmatch('\n[ \t]*#[ \t]*include[ \t]*[<"]([^>"\n]+)[>"]') do
+          for _, dir in ipairs(table.join(path.directory(file), roots)) do
+            local header = path.normalize(path.join(dir, name))
+            if os.isfile(header) then
+              table.insert(list, header)
+              break
+            end
+          end
+        end
+        included[file] = list
+      end
+      return included[file]
+    end
+    for _, depfile in ipairs(os.files(path.join(target:autogendir({root = true}):gsub("%.gens", ".deps"), "**/bmi/cache/**.d"))) do
+      local info = depend.load(depfile)
+      local source = info and info.files and info.files[1]
+      if source and not path.is_absolute(source) and os.isfile(source) then
+        local built, seen, open = os.mtime(depfile), {[source] = true}, {source}
+        while #open > 0 do
+          for _, header in ipairs(includes(table.remove(open))) do
+            if not seen[header] then
+              seen[header] = true
+              table.insert(open, header)
+              newest[header] = newest[header] or os.mtime(header)
+              if newest[header] > built then
+                os.rm(depfile)
+                open = {}
+                break
+              end
+            end
+          end
+        end
+      end
+    end
+  end)
+rule_end()
 
 -- lets apps built out of tree find fan's assets (shaders/, fonts/, ...) when run from elsewhere
 add_defines('FAN_SOURCE_DIR="' .. (os.projectdir():gsub("\\", "/")) .. '"')
@@ -50,7 +101,7 @@ option("FAN_DEBUG_INFO") set_default(false) set_showmenu(true) option_end()
 -- module the features turn on
 option("FAN_ONLY") set_default("") set_showmenu(true) option_end()
 
-if is_mode("release") and is_win then
+if is_mode("release", "dev") and is_win then
   set_optimize("fastest")
   add_cxflags("-O3", {force = true})
   -- clang emits the inline helpers of the Windows SDK headers (__ascii_tolower, ReadAcquire8, ...) in more than one module
@@ -63,13 +114,13 @@ if is_mode("release") and is_win then
   end
   -- no _DEBUG at all: with the MSVC STL even _DEBUG=0 means the debug STL, which the release libraries don't match
   add_defines("NDEBUG")
-elseif is_mode("release") then
+elseif is_mode("release", "dev") then
   set_optimize("fastest")
   add_cxflags("-O3", "-ffunction-sections", "-fdata-sections", {force = true})
   if has_config("FAN_DEBUG_INFO") then
-    set_symbols("debug")
     set_strip("none")
-    add_cxflags("-g", {force = true})
+    -- functions and lines, what a crash stack shows. The variables too (-g) took a third more time to compile
+    add_cxflags(is_gcc and "-g1" or "-gline-tables-only", {force = true})
     add_ldflags("-fuse-ld=gold", "-Wl,--gc-sections", "-Wl,--icf=all", {force = true})
   else
     add_ldflags("-s", "-fuse-ld=gold", "-Wl,--gc-sections", "-Wl,--icf=all", {force = true})
@@ -715,6 +766,8 @@ if has_config("FAN_GUI") then
   target("imgui")
     set_kind("static")
     set_warnings("none")
+    -- the number types gui::plot can draw. implot's own list of ten takes three times as long to compile
+    add_defines("IMPLOT_CUSTOM_NUMERIC_TYPES=(float)(double)(ImS32)(ImU64)")
     ---add_rules("c++.unity_build", {batchsize = 16})
     if has_config("FAN_WINDOW") then
       add_packages("glfw")
@@ -812,6 +865,7 @@ target("Game")
 target_end()
 
 target("a.exe")
+  add_rules("fan.module_headers")
   set_kind(has_config("buildlib") and "static" or "binary")
 
   if is_plat("wasm") then
@@ -885,13 +939,13 @@ if has_config("FAN_2D") then
     if has_config("FAN_REFLECTION") or has_config("FAN_REFLECTION_MAIN") then
       add_files(get_config("main"), {cxxflags = "-freflection"})
     else
-      add_files(get_config("main"))
+      add_files(get_config("main"), {cxxflags = app_flags, force = {cxxflags = app_flags}})
     end
     -- nil, not "", in a config saved before the option existed: splitting nil failed and xmake rejected every option
     local extra_main = get_config("extra_main")
     if extra_main and extra_main ~= "" then
       for _, f in ipairs(string.split(extra_main, ",")) do
-        add_files(f)
+        add_files(f, {cxxflags = app_flags, force = {cxxflags = app_flags}})
       end
     end
   end
