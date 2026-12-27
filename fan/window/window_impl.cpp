@@ -963,6 +963,12 @@ namespace fan {
     glfwSetInputMode(*this, GLFW_CURSOR, flag == 0 ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
   }
 
+  void window_t::set_raw_mouse(bool on) {
+    if (glfwRawMouseMotionSupported()) {
+      glfwSetInputMode(*this, GLFW_RAW_MOUSE_MOTION, on ? GLFW_TRUE : GLFW_FALSE);
+    }
+  }
+
   void window_t::toggle_cursor() {
     bool disabled = !is_cursor_enabled();
     set_cursor(disabled);

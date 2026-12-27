@@ -384,6 +384,8 @@ export namespace fan {
     bool compact = false;
     void set_cursor(int flag);
     void toggle_cursor();
+    // the mouse's own steps while the cursor is disabled, without the system's acceleration (where the system can)
+    void set_raw_mouse(bool on);
     bool is_cursor_enabled() const;
     void set_display_mode(int mode);
     fan::vec2d get_mouse_position() const;

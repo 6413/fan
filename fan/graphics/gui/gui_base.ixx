@@ -1894,7 +1894,7 @@ export namespace fan::graphics::gui {
 
   // ---- icons, drawn with lines and shapes so they stay sharp at any size ------------------------------------
   // (colours are linear, the window shows them through sRGB: small numbers look lighter on screen)
-  enum class icon_e { gear, fullscreen, exit_fullscreen, plus, server, leave, join, refresh, send_file, eye, monitor, stop, chat, copy, download, users, close, reply, pin, edit, trash, speaker, speaker_muted, mic, mic_muted, chip, palette, lock, camera, phone, headset, link };
+  enum class icon_e { gear, fullscreen, exit_fullscreen, plus, server, leave, join, refresh, send_file, eye, monitor, stop, chat, copy, download, users, close, reply, pin, edit, trash, speaker, speaker_muted, mic, mic_muted, chip, palette, lock, camera, phone, headset, link, gamepad };
 
   inline f32_t icon_line(f32_t size) {
     return size * 0.09f < 1.75f ? 1.5f : std::round(size * 0.09f);
@@ -2185,6 +2185,15 @@ export namespace fan::graphics::gui {
         stroke(t);
         list->AddRectFilled(P(-0.86f, 0.0f) - fan::vec2(grow, grow), P(-0.5f, 0.62f) + fan::vec2(grow, grow), color, h * 0.12f);
         list->AddRectFilled(P(0.5f, 0.0f) - fan::vec2(grow, grow), P(0.86f, 0.62f) + fan::vec2(grow, grow), color, h * 0.12f);
+        break;
+      }
+      case icon_e::gamepad: {
+        // a controller: its body, the cross on the left and two buttons on the right
+        box(P(-0.92f, -0.5f), P(0.92f, 0.5f), h * 0.45f, t);
+        line(P(-0.62f, 0.f), P(-0.2f, 0.f), t * 0.8f);
+        line(P(-0.41f, -0.21f), P(-0.41f, 0.21f), t * 0.8f);
+        dot(P(0.28f, 0.16f), h * 0.11f);
+        dot(P(0.56f, -0.14f), h * 0.11f);
         break;
       }
       case icon_e::phone: {

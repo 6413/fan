@@ -22,7 +22,7 @@
 EM_JS_DEPS(fan_web_glfw, "$UTF8ToString,$stringToNewUTF8,$FS");
 
 namespace {
-  enum event_e : int { e_key, e_text, e_button, e_mouse, e_scroll, e_focus, e_size, e_drop, e_enter, e_hidden };
+  enum event_e : int { e_key, e_text, e_button, e_mouse, e_scroll, e_focus, e_size, e_drop, e_enter, e_hidden, e_lock_lost };
 }
 
 EM_JS(void, fan_web_js_input_open, (), {
@@ -117,6 +117,13 @@ EM_JS(void, fan_web_js_input_open, (), {
     if (e.isComposing || e.keyCode == 229) return;
     const key = key_of(e.code);
     if (key < 0) return;
+    // a program that holds the mouse (a game) gets every key at once, the page and the browser none it lets go of
+    if (document.pointerLockElement) {
+      e.preventDefault();
+      send(0, key, down.has(key) ? 2 : 1, mods(e), 0);
+      down.add(key);
+      return;
+    }
     const command = (e.ctrlKey || e.metaKey) && !e.getModifierState('AltGraph') && !e.altKey;
     // the clipboard comes with the browser's paste event, just after this one: the key waits for it
     if ((command && key == 86) || (e.shiftKey && key == 260)) {
@@ -167,6 +174,8 @@ EM_JS(void, fan_web_js_input_open, (), {
     send(5, 0, 0, 0, 0);
   };
   addEventListener('blur', leave);
+  // Esc or another tab takes the mouse back without asking the program
+  document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) send(10, 0, 0, 0, 0); });
   addEventListener('focus', () => { if (!touched) focus(); send(5, 1, 0, 0, 0); });
   send(5, document.hasFocus() ? 1 : 0, 0, 0, 0);
   const hidden = () => send(9, document.hidden ? 1 : 0, 0, 0, 0);
@@ -293,9 +302,21 @@ EM_JS(void, fan_web_js_input_open, (), {
 });
 EM_JS(void, fan_web_js_cursor, (const char* name), { Module.canvas.style.cursor = UTF8ToString(name); });
 EM_JS(void, fan_web_js_title, (const char* title), { document.title = UTF8ToString(title); });
-EM_JS(void, fan_web_js_lock, (int on), {
-  if (on) Module.canvas.requestPointerLock?.()?.catch?.(() => {});
-  else if (document.pointerLockElement) document.exitPointerLock();
+EM_JS(void, fan_web_js_lock, (int on, int raw), {
+  // in full screen the keys the browser keeps to itself come too (Esc, Ctrl+W, the Windows key), where it can do that
+  const keyboard = navigator.keyboard;
+  if (!on) {
+    keyboard?.unlock?.();
+    if (document.pointerLockElement) document.exitPointerLock();
+    return;
+  }
+  const ask = async options => {
+    if (!Module.canvas.requestPointerLock) throw new Error('no pointer lock');
+    await Module.canvas.requestPointerLock(options);
+  };
+  const plain = () => ask().catch(() => _fan_web_input(10, 0, 0, 0, 0));
+  raw ? ask({ unadjustedMovement: true }).catch(plain) : plain();
+  keyboard?.lock?.()?.catch(() => {});
 });
 EM_JS(void, fan_web_js_fullscreen, (int on), {
   if (on && !document.fullscreenElement) document.documentElement.requestFullscreen?.()?.catch(() => {});
@@ -398,6 +419,7 @@ struct GLFWwindow {
   double x = 0, y = 0;
   bool focused = true, hovered = true, should_close = false, fullscreen = false, hidden = false;
   int cursor_mode = GLFW_CURSOR_NORMAL;
+  bool raw_mouse = false;
   signed char keys[GLFW_KEY_LAST + 1] {};
   signed char buttons[GLFW_MOUSE_BUTTON_LAST + 1] {};
   std::string pasted;
@@ -553,6 +575,12 @@ extern "C" {
           }
           break;
         }
+        case e_lock_lost: {
+          if (w->cursor_mode == GLFW_CURSOR_DISABLED) {
+            glfwSetInputMode(w, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+          }
+          break;
+        }
         case e_hidden: {
           w->hidden = e.a != 0;
           break;
@@ -687,15 +715,21 @@ extern "C" {
   GLFWmonitorfun glfwSetMonitorCallback(GLFWmonitorfun) { return nullptr; }
 
   int glfwGetInputMode(GLFWwindow* w, int mode) { return mode == GLFW_CURSOR ? w->cursor_mode : 0; }
+  int glfwRawMouseMotionSupported() { return GLFW_TRUE; }
+  // raw: from the next time the cursor is disabled on
   void glfwSetInputMode(GLFWwindow* w, int mode, int value) {
+    if (mode == GLFW_RAW_MOUSE_MOTION) {
+      w->raw_mouse = value != GLFW_FALSE;
+      return;
+    }
     if (mode != GLFW_CURSOR || value == w->cursor_mode) {
       return;
     }
     bool was = w->cursor_mode == GLFW_CURSOR_DISABLED, is = value == GLFW_CURSOR_DISABLED;
     w->cursor_mode = value;
-    on_page([value, was, is] {
+    on_page([value, was, is, raw = w->raw_mouse] {
       if (was != is) {
-        fan_web_js_lock(is);
+        fan_web_js_lock(is, raw);
       }
       fan_web_js_cursor(value == GLFW_CURSOR_NORMAL ? "default" : "none");
     });
