@@ -31,19 +31,24 @@ EM_JS(void, fan_web_js_input_open, (), {
   const scale = () => window.devicePixelRatio || 1;
   // sizes and places are in the page's own units, as the browser's: what is drawn follows the screen's scale and the
   // browser's zoom. The canvas has the screen's real pixels (glfwGetFramebufferSize)
+  let touched = false; // by a finger, ever
   const resize = () => {
-    const w = Math.max(1, Math.round(innerWidth)), h = Math.max(1, Math.round(innerHeight));
+    // a phone's keyboard lies over the page: what it leaves is the window, or a chat's text field would be under it
+    const seen = window.visualViewport, over = touched && seen && Math.abs(seen.scale - 1) < 0.01;
+    const w = Math.max(1, Math.round(innerWidth)), h = Math.max(1, Math.round(over ? seen.height : innerHeight));
     canvas.style.width = '100vw';
-    canvas.style.height = '100vh';
+    canvas.style.height = touched ? h + 'px' : '100vh';
     send(6, w, h, scale(), 0);
   };
   addEventListener('resize', resize);
+  window.visualViewport?.addEventListener('resize', resize);
   resize();
 
   // a text field out of sight takes the typing: dead keys, input methods and pasting work as in any other page
   const field = document.createElement('textarea');
   field.setAttribute('autocomplete', 'off');
   field.setAttribute('autocapitalize', 'off');
+  field.setAttribute('autocorrect', 'off');
   field.setAttribute('spellcheck', 'false');
   field.setAttribute('aria-label', 'text');
   field.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none;pointer-events:none';
@@ -58,12 +63,27 @@ EM_JS(void, fan_web_js_input_open, (), {
       if (code >= 32 && code != 127) send(1, code, 0, 0, 0);
     }
   };
+  // A keyboard on the screen sends no keys for Backspace and Enter, only what they do to the field. It has to have
+  // something to delete: a mark, which goes with the Backspace
+  const mark = '\u200b';
+  const empty = () => {
+    field.value = touched ? mark : '';
+    if (touched) field.setSelectionRange(1, 1);
+  };
+  const press = key => { send(0, key, 1, 0, 0); send(0, key, 0, 0, 0); };
+  const typed_in = s => {
+    s.split('\n').forEach((line, i) => {
+      if (i) press(257);
+      text(line.split(mark).join(''));
+    });
+  };
   field.addEventListener('compositionstart', () => composing = true);
-  field.addEventListener('compositionend', e => { composing = false; text(e.data || ''); field.value = ''; });
+  field.addEventListener('compositionend', e => { composing = false; typed_in(e.data || ''); empty(); });
   field.addEventListener('input', () => {
     if (!composing) {
-      text(field.value);
-      field.value = '';
+      if (touched && !field.value) press(259);
+      typed_in(field.value);
+      empty();
     }
   });
 
@@ -147,7 +167,7 @@ EM_JS(void, fan_web_js_input_open, (), {
     send(5, 0, 0, 0, 0);
   };
   addEventListener('blur', leave);
-  addEventListener('focus', () => { focus(); send(5, 1, 0, 0, 0); });
+  addEventListener('focus', () => { if (!touched) focus(); send(5, 1, 0, 0, 0); });
   send(5, document.hasFocus() ? 1 : 0, 0, 0, 0);
   const hidden = () => send(9, document.hidden ? 1 : 0, 0, 0, 0);
   document.addEventListener('visibilitychange', hidden);
@@ -158,9 +178,58 @@ EM_JS(void, fan_web_js_input_open, (), {
     send(3, e.clientX - r.left, e.clientY - r.top, e.movementX, e.movementY);
   };
   const button = b => b == 1 ? 2 : b == 2 ? 1 : b;
-  canvas.addEventListener('pointermove', place);
+  // Fingers. A tap is a click, a swipe up or down turns the wheel, one to the side drags (a slider, a window's edge),
+  // held still it is the right button. The keyboard comes only for a text field, not at each tap
+  canvas.style.touchAction = 'none';
+  let finger = null;
+  const keyboard = () => {
+    if (_fan_web_typing_used()) {
+      if (document.activeElement != field) empty();
+      focus();
+    }
+    else if (document.activeElement == field) field.blur();
+  };
+  const click = b => { send(2, b, 1, 0, 0); send(2, b, 0, 0, 0); };
+  const finger_down = e => {
+    if (!touched) { touched = true; field.blur(); resize(); }
+    if (finger) return; // a second one
+    place(e);
+    finger = { id: e.pointerId, x: e.clientX, y: e.clientY, last: e.clientY, does: '' };
+    finger.timer = setTimeout(() => { if (finger && !finger.does) { finger.does = 'held'; click(1); } }, 500);
+  };
+  const finger_move = e => {
+    if (!finger || e.pointerId != finger.id) return;
+    if (!finger.does) {
+      const dx = Math.abs(e.clientX - finger.x), dy = Math.abs(e.clientY - finger.y);
+      if (Math.max(dx, dy) < 8) return;
+      clearTimeout(finger.timer);
+      finger.does = dy > dx ? 'scroll' : 'drag';
+      if (finger.does == 'drag') send(2, 0, 1, 0, 0); // where the finger went down
+    }
+    if (finger.does == 'scroll') send(4, 0, (e.clientY - finger.last) / 60, 0, 0);
+    if (finger.does == 'drag') place(e);
+    finger.last = e.clientY;
+  };
+  const finger_up = (e, cancelled) => {
+    if (!finger || e.pointerId != finger.id) return;
+    clearTimeout(finger.timer);
+    if (finger.does == 'drag') send(2, 0, 0, 0, 0);
+    const tap = !finger.does && !cancelled;
+    finger = null;
+    if (!tap) return;
+    // the program knows a moment later whether a text field was hit. Safari opens the keyboard only from the tap itself:
+    // there it comes with the second one
+    if (_fan_web_typing_used()) keyboard();
+    click(0);
+    setTimeout(keyboard, 150);
+  };
+  canvas.addEventListener('pointermove', e => e.pointerType == 'touch' ? finger_move(e) : place(e));
   canvas.addEventListener('pointerdown', e => {
     e.preventDefault();
+    if (e.pointerType == 'touch') {
+      try { canvas.setPointerCapture(e.pointerId); } catch {}
+      return finger_down(e);
+    }
     focus();
     try { canvas.setPointerCapture(e.pointerId); } catch {}
     place(e);
@@ -181,10 +250,11 @@ EM_JS(void, fan_web_js_input_open, (), {
     buttons = e.buttons;
     for (let i = 0; i < 5; ++i) if ((was ^ buttons) & bits[i]) send(2, button(i), buttons & bits[i] ? 1 : 0, mods(e), 0);
   } });
-  canvas.addEventListener('pointerup', e => { place(e); changed(e); send(2, button(e.button), 0, mods(e), 0); });
-  canvas.addEventListener('pointercancel', e => { buttons = 0; send(2, 0, 0, 0, 0); });
+  canvas.addEventListener('pointerup', e => { if (e.pointerType == 'touch') return finger_up(e, false); place(e); changed(e); send(2, button(e.button), 0, mods(e), 0); });
+  canvas.addEventListener('pointercancel', e => { if (e.pointerType == 'touch') return finger_up(e, true); buttons = 0; send(2, 0, 0, 0, 0); });
   canvas.addEventListener('pointerenter', () => send(8, 1, 0, 0, 0));
-  canvas.addEventListener('pointerleave', () => send(8, 0, 0, 0, 0));
+  // a finger lifted leaves too: its tap has to find the pointer still there
+  canvas.addEventListener('pointerleave', e => { if (e.pointerType != 'touch') send(8, 0, 0, 0, 0); });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   addEventListener('mouseup', e => { if (e.button >= 3) e.preventDefault(); });
   canvas.addEventListener('wheel', e => {
@@ -224,11 +294,11 @@ EM_JS(void, fan_web_js_input_open, (), {
 EM_JS(void, fan_web_js_cursor, (const char* name), { Module.canvas.style.cursor = UTF8ToString(name); });
 EM_JS(void, fan_web_js_title, (const char* title), { document.title = UTF8ToString(title); });
 EM_JS(void, fan_web_js_lock, (int on), {
-  if (on) Module.canvas.requestPointerLock()?.catch?.(() => {});
+  if (on) Module.canvas.requestPointerLock?.()?.catch?.(() => {});
   else if (document.pointerLockElement) document.exitPointerLock();
 });
 EM_JS(void, fan_web_js_fullscreen, (int on), {
-  if (on && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+  if (on && !document.fullscreenElement) document.documentElement.requestFullscreen?.()?.catch(() => {});
   if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
 });
 EM_JS(void, fan_web_js_copy, (const char* text), {
@@ -294,6 +364,7 @@ namespace {
   std::vector<std::uint8_t> clipboard_image;
   std::atomic<double> content_scale {1.0};
   std::atomic<bool> ctrl_wheel_used {false};
+  std::atomic<bool> typing_used {false}; // a text field of the program has the typing
   std::atomic<int> canvas_width {1280}, canvas_height {720};
 
   void on_page(std::function<void()> f, bool wait = false) {
@@ -369,6 +440,8 @@ extern "C" {
   }
   EMSCRIPTEN_KEEPALIVE int fan_web_ctrl_wheel_used() { return ctrl_wheel_used; }
   void fan_web_use_ctrl_wheel(int used) { ctrl_wheel_used = used != 0; }
+  EMSCRIPTEN_KEEPALIVE int fan_web_typing_used() { return typing_used; }
+  void fan_web_use_typing(int used) { typing_used = used != 0; }
   EMSCRIPTEN_KEEPALIVE void fan_web_dropped(const char* paths) {
     std::lock_guard<std::mutex> guard(mutex);
     events.push_back({e_drop, 0, 0, 0, 0, paths});

@@ -2679,6 +2679,7 @@ namespace fan::graphics::gui {
 #if defined(FAN_WEB_ENGINE)
   extern "C" float fan_web_content_scale();
   extern "C" void fan_web_use_ctrl_wheel(int used);
+  extern "C" void fan_web_use_typing(int used);
   static f32_t wanted_font_density() { return std::clamp(std::ceil(fan_web_content_scale() * 4.f) / 4.f, 1.f, 6.f); }
 #else
   static f32_t wanted_font_density() { return 1.f; }
@@ -3885,6 +3886,7 @@ namespace fan::graphics::gui {
     }
 #if defined(FAN_WEB_ENGINE)
     fan_web_use_ctrl_wheel(ctrl_wheel_used);
+    fan_web_use_typing(ImGui::GetIO().WantTextInput);
 #endif
     ctrl_wheel_used = false;
     if (font_density != wanted_font_density()) {
