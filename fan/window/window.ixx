@@ -106,6 +106,22 @@ export namespace fan {
     static constexpr std::size_t size() { return std::size(all); }
   }constexpr resolutions;
 
+  // One key that works whatever window is in front, a full screen game too, and whatever Ctrl, Shift, Alt or Windows
+  // keys are down with it. Nobody else gets the key meanwhile. Open it on the window's thread: pressed is called there,
+  // from the window's event handling. Windows only so far, open says false elsewhere or when a program has the key
+  struct global_key_t {
+    global_key_t() = default;
+    global_key_t(const global_key_t&) = delete;
+    global_key_t& operator=(const global_key_t&) = delete;
+    ~global_key_t();
+    bool open(int key, std::function<void()> pressed);
+    void close();
+    bool is_open() const { return handle != nullptr; }
+  private:
+    void* handle = nullptr; // a window of its own that nobody sees, the presses come to it
+    std::function<void()> on_press;
+  };
+
   struct window_t {
 
     struct mode{

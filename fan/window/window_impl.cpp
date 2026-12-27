@@ -46,6 +46,71 @@ import fan.print.error;
 
 namespace fan {
 
+  global_key_t::~global_key_t() {
+    close();
+  }
+
+  bool global_key_t::open(int key, std::function<void()> pressed) {
+    close();
+  #if defined(fan_platform_windows)
+    UINT code = MapVirtualKeyW((UINT)glfwGetKeyScancode(key), MAPVK_VSC_TO_VK_EX);
+    if (!code) {
+      return false;
+    }
+    static const wchar_t* class_name = [] {
+      WNDCLASSW c {};
+      c.lpfnWndProc = [](HWND window, UINT message, WPARAM w, LPARAM l) -> LRESULT {
+        if (message == WM_HOTKEY) {
+          auto* self = (global_key_t*)GetWindowLongPtrW(window, GWLP_USERDATA);
+          if (self && self->on_press) {
+            auto call = self->on_press; // it may close this
+            call();
+          }
+          return 0;
+        }
+        return DefWindowProcW(window, message, w, l);
+      };
+      c.hInstance = GetModuleHandleW(nullptr);
+      c.lpszClassName = L"fan_global_key";
+      RegisterClassW(&c);
+      return c.lpszClassName;
+    }();
+    HWND window = CreateWindowExW(0, class_name, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!window) {
+      return false;
+    }
+    // Windows compares the modifiers exactly: one for each mix of them. The key alone has to work, the rest may be taken
+    if (!RegisterHotKey(window, 1, MOD_NOREPEAT, code)) {
+      DestroyWindow(window);
+      return false;
+    }
+    for (UINT modifiers = 1; modifiers < 16; ++modifiers) {
+      RegisterHotKey(window, 1 + (int)modifiers, modifiers | MOD_NOREPEAT, code);
+    }
+    SetWindowLongPtrW(window, GWLP_USERDATA, (LONG_PTR)this);
+    on_press = std::move(pressed);
+    handle = window;
+    return true;
+  #else
+    (void)key;
+    (void)pressed;
+    return false;
+  #endif
+  }
+
+  void global_key_t::close() {
+  #if defined(fan_platform_windows)
+    if (handle) {
+      for (int id = 1; id <= 16; ++id) {
+        UnregisterHotKey((HWND)handle, id);
+      }
+      DestroyWindow((HWND)handle);
+    }
+  #endif
+    handle = nullptr;
+    on_press = nullptr;
+  }
+
   static int& glfw_ref_count() {
     static int count = 0;
     return count;

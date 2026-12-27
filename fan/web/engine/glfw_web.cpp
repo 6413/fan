@@ -118,8 +118,9 @@ EM_JS(void, fan_web_js_input_open, (), {
     const key = key_of(e.code);
     if (key < 0) return;
     // a program that holds the mouse (a game) gets every key at once, the page and the browser none it lets go of
-    if (document.pointerLockElement) {
+    if (Module.fanLock) {
       e.preventDefault();
+      Module.fanLock.touched();
       send(0, key, down.has(key) ? 2 : 1, mods(e), 0);
       down.add(key);
       return;
@@ -171,11 +172,24 @@ EM_JS(void, fan_web_js_input_open, (), {
   const leave = () => {
     for (const key of down) send(0, key, 0, 0, 0);
     down.clear();
+    // a program that holds the mouse in full screen keeps it: a question of the browser or another window takes the focus
+    // only for a while. On the way to full screen it can go for a moment too
+    const lock = Module.fanLock;
+    if (lock && (document.fullscreenElement || performance.now() < lock.settles)) {
+      setTimeout(() => { if (!document.hasFocus() && !document.fullscreenElement) send(5, 0, 0, 0, 0); }, 500);
+      return;
+    }
     send(5, 0, 0, 0, 0);
   };
   addEventListener('blur', leave);
   // Esc or another tab takes the mouse back without asking the program
-  document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) send(10, 0, 0, 0, 0); });
+  document.addEventListener('pointerlockchange', () => {
+    const lock = Module.fanLock;
+    if (document.pointerLockElement) lock?.got();
+    else if (lock) lock.lost();
+    else send(10, 0, 0, 0, 0);
+  });
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) Module.fanLock?.lost(); });
   addEventListener('focus', () => { if (!touched) focus(); send(5, 1, 0, 0, 0); });
   send(5, document.hasFocus() ? 1 : 0, 0, 0, 0);
   const hidden = () => send(9, document.hidden ? 1 : 0, 0, 0, 0);
@@ -240,6 +254,8 @@ EM_JS(void, fan_web_js_input_open, (), {
       return finger_down(e);
     }
     focus();
+    // the click that takes the mouse is not one for the program
+    if (Module.fanLock?.touched()) return;
     try { canvas.setPointerCapture(e.pointerId); } catch {}
     place(e);
     send(2, button(e.button), 1, mods(e), 0);
@@ -305,17 +321,84 @@ EM_JS(void, fan_web_js_title, (const char* title), { document.title = UTF8ToStri
 EM_JS(void, fan_web_js_lock, (int on, int raw), {
   // in full screen the keys the browser keeps to itself come too (Esc, Ctrl+W, the Windows key), where it can do that
   const keyboard = navigator.keyboard;
+  const hint = text => {
+    let h = document.getElementById('fan_lock_hint');
+    if (!text) return h?.remove();
+    if (!h) {
+      h = document.createElement('div');
+      h.id = 'fan_lock_hint';
+      h.style.cssText = 'position:fixed;left:50%;top:12%;transform:translateX(-50%);padding:12px 20px;border-radius:8px;background:#000c;color:#fff;font:16px sans-serif;pointer-events:none;z-index:9';
+      document.body.appendChild(h);
+    }
+    h.textContent = text;
+  };
   if (!on) {
+    Module.fanLock = null;
+    hint('');
     keyboard?.unlock?.();
     if (document.pointerLockElement) document.exitPointerLock();
     return;
   }
+  // Full screen, which often comes with it, uses up the click a browser wants for the lock, and can take the lock away.
+  // So it is asked for again until that has settled, and then with the next click or key. Only out of full screen the
+  // program hears that the mouse is gone
+  const lock = { settles: performance.now() + 1500, waits: false };
+  Module.fanLock = lock;
+  let timer = 0, clicked = false;
+  const end = () => {
+    Module.fanLock = null;
+    hint('');
+    _fan_web_input(10, 0, 0, 0, 0);
+    if (!document.hasFocus()) _fan_web_input(5, 0, 0, 0, 0);
+  };
   const ask = async options => {
-    if (!Module.canvas.requestPointerLock) throw new Error('no pointer lock');
+    if (!Module.canvas.requestPointerLock) throw new Error('this browser has no mouse lock');
     await Module.canvas.requestPointerLock(options);
   };
-  const plain = () => ask().catch(() => _fan_web_input(10, 0, 0, 0, 0));
-  raw ? ask({ unadjustedMovement: true }).catch(plain) : plain();
+  const take = async () => {
+    try {
+      if (raw) {
+        await ask({ unadjustedMovement: true }).catch(error => {
+          if (error.name == 'NotSupportedError') raw = 0;
+          return ask();
+        });
+      }
+      else await ask();
+      // let go of meanwhile
+      if (!Module.fanLock && document.pointerLockElement) document.exitPointerLock();
+    } catch (error) {
+      if (Module.fanLock != lock || document.pointerLockElement) return;
+      console.warn('no mouse lock: ' + error.name + ': ' + error.message);
+      if (lock.waits && clicked) hint('The browser did not lock the mouse (' + error.name + ': ' + error.message + '). Click to try again');
+      else lock.lost();
+    }
+  };
+  lock.got = () => {
+    clearTimeout(timer);
+    lock.waits = clicked = false;
+    hint('');
+  };
+  lock.lost = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (Module.fanLock != lock || document.pointerLockElement) return;
+      if (performance.now() < lock.settles) take();
+      else if (!document.fullscreenElement) end();
+      else {
+        lock.waits = true;
+        clicked = false;
+        hint('Click to lock the mouse');
+      }
+    }, 200);
+  };
+  // a click or a key: from inside its event the browser allows it
+  lock.touched = () => {
+    if (!lock.waits || document.pointerLockElement) return false;
+    clicked = true;
+    take();
+    return true;
+  };
+  take();
   keyboard?.lock?.()?.catch(() => {});
 });
 EM_JS(void, fan_web_js_fullscreen, (int on), {
