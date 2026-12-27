@@ -1823,6 +1823,7 @@ namespace {
     std::size_t dst_pitch;
     std::size_t width_in_bytes, height;
   };
+  constexpr int cu_memorytype_host = 1;
   constexpr int cu_memorytype_device = 2;
 
   struct cuda_api_t {
@@ -1902,6 +1903,10 @@ namespace {
     cu_context_t refused_context = nullptr;
     bool told = false;
     int copy_failures = 0;
+    // decoding thread only: frames still to be measured (decode_data_t::brightest), and the last one's result
+    int measure_left = 0;
+    int brightest = -1;
+    std::vector<std::uint8_t> measured;
 
     void release_slots(bool context_alive) {
       auto& vk = fan::graphics::get_vk_context();
@@ -2044,6 +2049,23 @@ namespace {
       };
       bool ok = copy(planes[0], pitches[0], slot.pointer, frame_size.y) &&
         copy(planes[1], pitches[1], slot.pointer + y_bytes, (frame_size.y + 1) / 2);
+      brightest = -1;
+      bool measuring = false;
+      if (measure_left > 0 && frame_size.y >= 16) {
+        // 16 rows of the Y plane, spread over the picture
+        --measure_left;
+        measured.assign((std::size_t)frame_size.x * 16, 0);
+        cu_memcpy_2d_t c {};
+        c.src_memory_type = cu_memorytype_device;
+        c.src_device = (cu_deviceptr_t)(std::uintptr_t)planes[0];
+        c.src_pitch = (std::size_t)pitches[0] * (frame_size.y / 16);
+        c.dst_memory_type = cu_memorytype_host;
+        c.dst_host = measured.data();
+        c.dst_pitch = frame_size.x;
+        c.width_in_bytes = frame_size.x;
+        c.height = 16;
+        measuring = cuda.memcpy_2d_async(&c, nullptr) == 0;
+      }
       // finished before the frame is handed on: Vulkan reads it next, and the decoder reuses its surface
       ok = cuda.stream_synchronize(nullptr) == 0 && ok;
       cu_context_t popped = nullptr;
@@ -2062,6 +2084,9 @@ namespace {
         }
         cuda_context = nullptr;
         return -1;
+      }
+      if (measuring) {
+        brightest = *std::max_element(measured.begin(), measured.end());
       }
       copy_failures = 0;
       slot.frame_id = ++next_id;
@@ -2092,6 +2117,9 @@ void fan::graphics::screen_decode_t::gpu_bridge_install() {
     if (!zero_copy.load(std::memory_order_relaxed)) {
       zero_copy_used_.store(false, std::memory_order_relaxed);
       return -1;
+    }
+    if (decoder_.codec_switched_) {
+      bridge->measure_left = 120;
     }
     int slot = bridge->write(context, planes, pitches, size);
     zero_copy_used_.store(slot >= 0, std::memory_order_relaxed);
@@ -2200,6 +2228,7 @@ fan::graphics::screen_decode_t::decode_data_t fan::graphics::screen_decode_t::de
     ret.pixel_format = fan::graphics::image_format_e::nv12;
     ret.gpu_slot = frame.gpu_slot;
     ret.gpu_frame_id = static_cast<gpu_bridge_t*>(gpu_bridge_)->slots[frame.gpu_slot].frame_id;
+    ret.brightest = static_cast<gpu_bridge_t*>(gpu_bridge_)->brightest;
     ret.stride[0] = {frame.image_size.x, 0};
     frame_size_ = frame.image_size;
     decoded_size = frame.image_size;

@@ -152,6 +152,7 @@ export namespace fan {
         std::uint8_t type = 0;
         int gpu_slot = -1;
         std::uint64_t gpu_frame_id = 0;
+        int brightest = -1; // not measured here
       };
       bool zero_copy_active() const { return true; }
       decode_data_t decode(void* data, std::uintptr_t length, fan::graphics::shape_t& universal_image_renderer);

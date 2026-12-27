@@ -911,6 +911,9 @@ export namespace fan {
         // the picture stayed on the GPU (zero copy): it is in this slot, data is empty. Shown with show_gpu_frame
         int gpu_slot = -1;
         std::uint64_t gpu_frame_id = 0;
+        // the brightest of some of its pixels (0 to 255), measured for a while after the stream changed codec (zero
+        // copy only), -1 not measured. A picture that is black everywhere has 16 or less
+        int brightest = -1;
 
         // 0 = success, >250 = error codes
       };
