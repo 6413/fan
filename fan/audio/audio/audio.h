@@ -195,6 +195,7 @@ SoundPlayID_t SoundPlay(piece_t *piece, const PropertiesSoundPlay_t *Properties)
   PlayInfo->PlayType = 0;
   PlayInfo->GroupID = Properties->GroupID;
   PlayInfo->PlayID = (uint32_t)-1;
+  PlayInfo->Started = false;
   PlayInfo->properties = *Properties;
   PlayInfo->offset = 0;
   PlayInfo->unique = system_audio->Process.PlayInfoListUnique++;
@@ -240,6 +241,7 @@ SoundPlayID_t StreamPlay(stream_t *stream, const PropertiesSoundPlay_t *Properti
   PlayInfo->PlayType = 1; // 1 stream
   PlayInfo->GroupID = Properties->GroupID;
   PlayInfo->PlayID = (uint32_t)-1;
+  PlayInfo->Started = false;
   PlayInfo->properties = *Properties;
   PlayInfo->offset = 0;
   PlayInfo->unique = system_audio->Process.PlayInfoListUnique++;
@@ -274,7 +276,12 @@ void ResumeGroup(uint32_t GroupID) {
 }
 
 void StopGroup(uint32_t GroupID) {
-
+  TH_lock(&system_audio->Process.MessageQueueListMutex);
+  VEC_handle0(&system_audio->Process.MessageQueueList, 1);
+  _Message_t *Message = &((_Message_t *)system_audio->Process.MessageQueueList.ptr)[system_audio->Process.MessageQueueList.Current - 1];
+  Message->Type = _MessageType_t::StopGroup;
+  Message->Data.StopGroup.GroupID = GroupID;
+  TH_unlock(&system_audio->Process.MessageQueueListMutex);
 }
 
 void SetVolume(f32_t Volume) {

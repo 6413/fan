@@ -186,6 +186,7 @@ typedef uint32_t SoundPlayUnique_t;
   uint32_t PlayType; \
   uint32_t GroupID; \
   uint32_t PlayID; \
+  bool Started; /* its SoundPlay message is done */ \
   PropertiesSoundPlay_t properties; \
   uint64_t offset; \
   SoundPlayUnique_t unique;

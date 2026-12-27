@@ -331,7 +331,7 @@ _RemoveFromPlayInfoList
         PropertiesPlay->FadeTo = Properties->FadeOutTo;
         PropertiesPlay->FadeFrom = ((f32_t)1 - CurrentVolume) * PropertiesPlay->FadeTo;
       }
-      else {
+      else if (!PropertiesPlay->Flags.FadeOut) { // a second stop doesn't start the fade over
         PropertiesPlay->FadeFrom = 0;
         PropertiesPlay->FadeTo = Properties->FadeOutTo;
         PropertiesPlay->Flags.FadeOut = true;
@@ -377,6 +377,7 @@ void _DataCallback(f32_t *Output) {
           } else if (PlayInfo->PlayType == 1) {
             ++PlayInfo->_stream->ReferenceCount;
           }
+          PlayInfo->Started = true;
           this->_AddSoundToPlay(Message->Data.SoundPlay.PlayInfoReference);
           break;
         }
@@ -417,7 +418,8 @@ void _DataCallback(f32_t *Output) {
           TH_unlock(&this->PlayInfoListMutex);
           while (PlayInfoReference != LastPlayInfoReference) {
             auto PlayInfoNode = this->PlayInfoList.GetNodeByReference(PlayInfoReference);
-            if (PlayInfoNode->data.PlayID == (uint32_t)-1) {
+            // the ones not started yet get added by their own message
+            if (PlayInfoNode->data.Started && PlayInfoNode->data.PlayID == (uint32_t)-1) {
               this->_AddSoundToPlay(PlayInfoReference);
             }
             PlayInfoReference = PlayInfoNode->NextNodeReference;
@@ -430,13 +432,16 @@ void _DataCallback(f32_t *Output) {
           _PlayInfoList_NodeReference_t LastPlayInfoReference = this->GroupList[GroupID].LastReference;
           _PlayInfoList_NodeReference_t PlayInfoReference = this->GroupList[GroupID].FirstReference;
           PlayInfoReference = PlayInfoReference.Next(&this->PlayInfoList);
+          TH_unlock(&this->PlayInfoListMutex); // removing locks it
           while (PlayInfoReference != LastPlayInfoReference) {
             auto PlayInfoNode = this->PlayInfoList.GetNodeByReference(PlayInfoReference);
-            PropertiesSoundStop_t Properties;
-            this->_RemoveFromPlayInfoList(PlayInfoReference, &Properties);
-            PlayInfoReference = PlayInfoNode->NextNodeReference;
+            auto NextReference = PlayInfoNode->NextNodeReference;
+            if (PlayInfoNode->data.Started) { // the others were played after this stop
+              PropertiesSoundStop_t Properties;
+              this->_RemoveFromPlayInfoList(PlayInfoReference, &Properties);
+            }
+            PlayInfoReference = NextReference;
           }
-          TH_unlock(&this->PlayInfoListMutex);
           break;
         }
         case _MessageType_t::ClosePiece: {
@@ -468,8 +473,6 @@ void _DataCallback(f32_t *Output) {
     if (PlayInfo->PlayType == 1) { // STREAM
       auto _stream = PlayInfo->_stream;
     gt_ReOffset_stream:
-      Properties->Flags.FadeIn = 0;
-      Properties->Flags.FadeOut = 0;
       CanBeReadFrameCount = _stream->GetFrameAmount() - PlayInfo->offset;
       if (CanBeReadFrameCount > _constants::CallFrameCount - OutputIndex) {
         CanBeReadFrameCount = _constants::CallFrameCount - OutputIndex;
@@ -561,8 +564,6 @@ void _DataCallback(f32_t *Output) {
     // PIECE
     auto _piece = PlayInfo->_piece;
   gt_ReOffset:
-    Properties->Flags.FadeIn=0;
-    Properties->Flags.FadeOut=0;
     CanBeReadFrameCount = _piece->GetFrameAmount() - PlayInfo->offset;
     if (CanBeReadFrameCount > _constants::CallFrameCount - OutputIndex) {
       CanBeReadFrameCount = _constants::CallFrameCount - OutputIndex;
@@ -640,6 +641,11 @@ void _DataCallback(f32_t *Output) {
       if (Properties->Flags.Loop == true) {
         PlayInfo->offset = 0;
       }
+      else {
+        PropertiesSoundStop_t PropertiesSoundStop;
+        this->_RemoveFromPlayInfoList(PlayInfoReference, &PropertiesSoundStop);
+        continue;
+      }
     }
     if (Properties->Flags.FadeIn) {
       if (Properties->FadeFrom >= Properties->FadeTo) {
@@ -656,11 +662,6 @@ void _DataCallback(f32_t *Output) {
       JumpIfNeeded();
     }
     else{
-      if (PlayInfo->offset == _piece->GetFrameAmount()) {
-        PropertiesSoundStop_t PropertiesSoundStop;
-        this->_RemoveFromPlayInfoList(PlayInfoReference, &PropertiesSoundStop);
-        continue;
-      }
       JumpIfNeeded();
     }
 
@@ -706,6 +707,7 @@ void _DataCallbackPcm(f32_t *Output) {
         case _MessageType_t::SoundPlay: {
           auto PlayInfo = &PlayInfoList[Message->Data.SoundPlay.PlayInfoReference];
           ++PlayInfo->_stream->ReferenceCount;
+          PlayInfo->Started = true;
           this->_AddSoundToPlay(Message->Data.SoundPlay.PlayInfoReference);
           break;
         }
@@ -754,7 +756,8 @@ void _DataCallbackPcm(f32_t *Output) {
           TH_unlock(&this->PlayInfoListMutex);
           while (PlayInfoReference != LastPlayInfoReference) {
             auto PlayInfoNode = this->PlayInfoList.GetNodeByReference(PlayInfoReference);
-            if (PlayInfoNode->data.PlayID == (uint32_t)-1) {
+            // the ones not started yet get added by their own message
+            if (PlayInfoNode->data.Started && PlayInfoNode->data.PlayID == (uint32_t)-1) {
               this->_AddSoundToPlay(PlayInfoReference);
             }
             PlayInfoReference = PlayInfoNode->NextNodeReference;
@@ -767,13 +770,16 @@ void _DataCallbackPcm(f32_t *Output) {
           _PlayInfoList_NodeReference_t LastPlayInfoReference = this->GroupList[GroupID].LastReference;
           _PlayInfoList_NodeReference_t PlayInfoReference = this->GroupList[GroupID].FirstReference;
           PlayInfoReference = PlayInfoReference.Next(&this->PlayInfoList);
+          TH_unlock(&this->PlayInfoListMutex); // removing locks it
           while (PlayInfoReference != LastPlayInfoReference) {
             auto PlayInfoNode = this->PlayInfoList.GetNodeByReference(PlayInfoReference);
-            PropertiesSoundStop_t Properties;
-            this->_RemoveFromPlayInfoList(PlayInfoReference, &Properties);
-            PlayInfoReference = PlayInfoNode->NextNodeReference;
+            auto NextReference = PlayInfoNode->NextNodeReference;
+            if (PlayInfoNode->data.Started) { // the others were played after this stop
+              PropertiesSoundStop_t Properties;
+              this->_RemoveFromPlayInfoList(PlayInfoReference, &Properties);
+            }
+            PlayInfoReference = NextReference;
           }
-          TH_unlock(&this->PlayInfoListMutex);
           break;
         }
         case _MessageType_t::ClosePiece: {
@@ -799,8 +805,6 @@ void _DataCallbackPcm(f32_t *Output) {
     }CalculatedVariables;
 
   gt_ReOffset:
-    Properties->Flags.FadeIn = 0;
-    Properties->Flags.FadeOut = 0;
     CanBeReadFrameCount = _stream->GetFrameAmount() - PlayInfo->offset;
     if (CanBeReadFrameCount > _constants::CallFrameCount - OutputIndex) {
       CanBeReadFrameCount = _constants::CallFrameCount - OutputIndex;
