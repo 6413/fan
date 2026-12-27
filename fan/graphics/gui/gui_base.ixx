@@ -2302,8 +2302,8 @@ export namespace fan::graphics::gui {
   enum class notice_e { info, done, problem };
   void notify(const std::string& text, notice_e kind = notice_e::info, const std::string& detail = {});
 
-  // a card in the lower right corner that stays until it is answered: if (begin_corner_card(...)) { buttons;
-  // end_corner_card(); }. left 0 to 1 is a line along its bottom that runs out, for a countdown. Below 0: none
+  // a line in the lower right corner that stays until it is answered: if (begin_corner_card(...)) { buttons, on one
+  // line; end_corner_card(); }. left 0 to 1 is a line along its bottom that runs out, for a countdown. Below 0: none
   // As wide as its texts and the buttons (their labels), no wider than it has to be
   bool begin_corner_card(str_view_t id, icon_e icon, const std::string& title, const std::string& text = {}, f32_t left = -1.f,
     const std::vector<std::string>& buttons = {});
