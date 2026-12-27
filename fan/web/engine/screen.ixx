@@ -155,6 +155,10 @@ export namespace fan {
         int brightest = -1; // not measured here
       };
       bool zero_copy_active() const { return true; }
+      // More packets wait behind the one given next: decode doesn't wait for its picture then, up to two are on their way.
+      // One at a time a decoder that takes a little longer than a frame for each never caught up, the packets piled up.
+      // Four were no faster in a test and fewer pictures were shown
+      std::atomic<bool> more_waiting {false};
       decode_data_t decode(void* data, std::uintptr_t length, fan::graphics::shape_t& universal_image_renderer);
       // on the thread that draws
       bool show_gpu_frame(const decode_data_t& frame, fan::graphics::shape_t& universal_image_renderer);

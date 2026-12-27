@@ -1,5 +1,6 @@
 module;
 
+#include <atomic>
 #include <fan/utils/utility.h>
 #include <cstdint>
 #include <coroutine>
@@ -51,6 +52,8 @@ static ::gui::settings_menu_t* menu_of(loco_t* l) {
 }
 
 // the canvas, all of it on the page's thread
+extern "C" void fan_web_poll_motion(void (*told)(void* user, int key, bool mouse_button, bool down), void* user);
+
 struct loco_t::page_t {
   WGPUDevice device = nullptr;
   WGPUSurface surface = nullptr;
@@ -58,6 +61,15 @@ struct loco_t::page_t {
   WGPUSwapChain swap_chain = nullptr;
   WGPUTextureFormat format = WGPUTextureFormat_Undefined;
   fan::vec2i size = 0;
+
+  double asked_at = 0;  // when the browser came for the last frame and when it was drawn, for the drawing thread once done
+  double drawn_at = 0;
+  // Late frames follow every refresh of the screen, also those without a frame: one that came too late would hide when
+  // the next is
+  std::atomic<bool> follow = false;
+  std::atomic<double> period = 0; // between two refreshes, 0: not known
+  bool waits = false, asked = false; // a frame for the browser, and the browser for its next refresh. The page's thread
+  double refresh_at = 0;
 
   std::uint32_t done = 0;   // frames shown, the drawing thread waits on it
   std::uint32_t wanted = 0;
@@ -113,7 +125,33 @@ struct loco_t::page_t {
     wgpuCommandEncoderRelease(encoder);
     wgpuTextureViewRelease(color.view);
   }
+  void ask() {
+    if (!std::exchange(asked, true)) {
+      emscripten_request_animation_frame([](double, void* d) -> bool {
+        ((page_t*)d)->refresh();
+        return false;
+      }, this);
+    }
+  }
+  void refresh() {
+    double now = emscripten_get_now(), passed = refresh_at ? now - refresh_at : 0;
+    if (passed > 2 && passed < 100) {
+      double was = period.load(std::memory_order_relaxed);
+      period.store(was ? was + (passed - was) * 0.1 : passed, std::memory_order_relaxed);
+    }
+    if (waits) {
+      asked_at = now;
+      finish(true);
+    }
+    asked = false;
+    refresh_at = 0;
+    if (follow.load(std::memory_order_relaxed)) {
+      refresh_at = now;
+      ask();
+    }
+  }
   void finish(bool drawn) {
+    waits = false;
     if (done == wanted) {
       return;
     }
@@ -124,6 +162,7 @@ struct loco_t::page_t {
     else {
       ::gui::end_frame();
     }
+    drawn_at = emscripten_get_now();
     __atomic_store_n(&done, wanted, __ATOMIC_RELEASE);
     emscripten_futex_wake(&done, 1);
   }
@@ -262,17 +301,37 @@ void loco_t::show() {
   p.clear_color = renderer_state.clear_color;
   auto pixels = ::gui::get_io().DisplaySize, scale = ::gui::get_io().DisplayFramebufferScale;
   p.wanted_size = fan::vec2i((int)std::lround(pixels.x * scale.x), (int)std::lround(pixels.y * scale.y));
+  auto look = [this] {
+    fan_web_poll_motion([](void* w, int key, bool mouse_button, bool down) {
+      if (auto& told = static_cast<fan::window_t*>(w)->key_while_waiting) {
+        told(key, mouse_button, down);
+      }
+    }, &window);
+    window.while_waiting();
+  };
+  static double woken = 0;
+  static f32_t work = 0; // the longest of late, it goes down slowly
+  if (woken) {
+    window.frame_work_ms = (f32_t)(emscripten_get_now() - woken);
+    work = std::max(window.frame_work_ms, work * 0.99f);
+  }
   std::uint32_t before = p.done;
   p.wanted = before + 1;
   fan::graphics::on_page([&p] {
-    emscripten_request_animation_frame([](double, void* d) -> bool {
-      ((page_t*)d)->finish(true);
-      return false;
-    }, &p);
+    p.waits = true;
+    p.ask();
   }, false);
   // a tab that can't be seen gets no frames: they are thrown away there and the program goes on, slower
   while (__atomic_load_n(&p.done, __ATOMIC_ACQUIRE) == before) {
-    emscripten_futex_wait(&p.done, before, 100);
+    if (window.while_waiting) {
+      for (int waited = 0; waited < 100 && __atomic_load_n(&p.done, __ATOMIC_ACQUIRE) == before; waited += 4) {
+        emscripten_futex_wait(&p.done, before, 4);
+        look();
+      }
+    }
+    else {
+      emscripten_futex_wait(&p.done, before, 100);
+    }
     if (__atomic_load_n(&p.done, __ATOMIC_ACQUIRE) == before) {
       fan::graphics::on_page([&p] {
         if (fan_web_js_hidden()) {
@@ -281,6 +340,30 @@ void loco_t::show() {
       });
     }
   }
+  window.frame_drawn_ns = (std::uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
+    std::chrono::steady_clock::now().time_since_epoch()).count() - (std::uint64_t)(std::max(0.0, emscripten_get_now() - p.drawn_at) * 1e6);
+  // Begin as late as the frame can. Too late costs a whole refresh, so each time it happens they begin earlier for a while
+  static double due = 0;
+  static f32_t reserve = 4;
+  double period = p.period.load(std::memory_order_relaxed);
+  if (due && period) {
+    reserve = p.asked_at - due > period * 0.5 ? std::min(reserve + 2.f, 16.f) : std::max(reserve - 0.003f, 4.f);
+  }
+  due = 0;
+  if (!window.late_frames) {
+    p.period.store(0, std::memory_order_relaxed);
+  }
+  else if (p.follow.load(std::memory_order_relaxed) && period) {
+    due = p.asked_at + period;
+    for (double left; (left = due - work * 1.3 - reserve - emscripten_get_now()) > 0.5;) {
+      emscripten_futex_wait(&p.done, p.done, std::min(left, 4.0));
+      if (window.while_waiting) {
+        look();
+      }
+    }
+  }
+  p.follow.store(window.late_frames, std::memory_order_relaxed);
+  woken = emscripten_get_now();
 }
 
 bool loco_t::process_frame(const std::function<void()>& cb) {

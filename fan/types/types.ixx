@@ -13,7 +13,7 @@ export {
 
   using f32_t = float;
   using f64_t = double;
-  using f_t = double;
+  using f_t = std::conditional_t<sizeof(void*) == 8, f64_t, f32_t>; // as WITCH has it
   using cf_t = f32_t;
 }
 

@@ -300,6 +300,7 @@ namespace fan::window {
     int button = yoffset < 0 ? fan::input::mouse_scroll_down : fan::input::mouse_scroll_up;
 
     window->key_states[button] = (int)fan::mouse_state::press;
+    window->wheel_turned += yoffset;
 
     while (it != window->m_buttons_callback.dst) {
       fan::window_t::buttons_data_t cbd;
@@ -1075,6 +1076,38 @@ namespace fan {
 
   bool window_t::key_pressed(int key, int press) const {
     return glfwGetKey(glfw_window, key) == press;
+  }
+
+  bool window_t::get_gamepad(fan::gamepad_state_t& state) const {
+    state = {};
+    GLFWgamepadstate pad;
+    int id = GLFW_JOYSTICK_1;
+    while (!glfwJoystickIsGamepad(id) || !glfwGetGamepadState(id, &pad)) {
+      if (++id > GLFW_JOYSTICK_LAST) {
+        return false;
+      }
+    }
+    using pad_t = fan::gamepad_state_t;
+    static constexpr std::pair<int, std::uint16_t> buttons[] = {
+      {GLFW_GAMEPAD_BUTTON_A, pad_t::a}, {GLFW_GAMEPAD_BUTTON_B, pad_t::b}, {GLFW_GAMEPAD_BUTTON_X, pad_t::x}, {GLFW_GAMEPAD_BUTTON_Y, pad_t::y},
+      {GLFW_GAMEPAD_BUTTON_LEFT_BUMPER, pad_t::left_shoulder}, {GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER, pad_t::right_shoulder},
+      {GLFW_GAMEPAD_BUTTON_BACK, pad_t::back}, {GLFW_GAMEPAD_BUTTON_START, pad_t::start}, {GLFW_GAMEPAD_BUTTON_GUIDE, pad_t::guide},
+      {GLFW_GAMEPAD_BUTTON_LEFT_THUMB, pad_t::left_stick}, {GLFW_GAMEPAD_BUTTON_RIGHT_THUMB, pad_t::right_stick},
+      {GLFW_GAMEPAD_BUTTON_DPAD_UP, pad_t::up}, {GLFW_GAMEPAD_BUTTON_DPAD_RIGHT, pad_t::right},
+      {GLFW_GAMEPAD_BUTTON_DPAD_DOWN, pad_t::down}, {GLFW_GAMEPAD_BUTTON_DPAD_LEFT, pad_t::left}
+    };
+    for (auto [from, to] : buttons) {
+      state.buttons |= pad.buttons[from] == GLFW_PRESS ? to : 0;
+    }
+    auto trigger = [&](int axis) { return (std::uint8_t)std::lround(std::clamp((pad.axes[axis] + 1.f) / 2.f, 0.f, 1.f) * 255.f); };
+    auto stick = [&](int axis, f32_t way) { return (std::int16_t)std::lround(std::clamp(pad.axes[axis] * way, -1.f, 1.f) * 32767.f); };
+    state.left_trigger = trigger(GLFW_GAMEPAD_AXIS_LEFT_TRIGGER);
+    state.right_trigger = trigger(GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER);
+    state.left_x = stick(GLFW_GAMEPAD_AXIS_LEFT_X, 1.f);
+    state.left_y = stick(GLFW_GAMEPAD_AXIS_LEFT_Y, -1.f);
+    state.right_x = stick(GLFW_GAMEPAD_AXIS_RIGHT_X, 1.f);
+    state.right_y = stick(GLFW_GAMEPAD_AXIS_RIGHT_Y, -1.f);
+    return true;
   }
 
   fan::vec2 window_t::get_gamepad_axis(int key) const {

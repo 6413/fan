@@ -934,6 +934,8 @@ export namespace fan {
       void* gpu_bridge_ = nullptr;
       std::atomic<bool> zero_copy_used_ {false};
 
+      // for the browser's decoder (fan/web/engine), this one never waits
+      std::atomic<bool> more_waiting {false};
       decode_data_t decode(void* data, std::uintptr_t length, fan::graphics::shape_t& universal_image_renderer);
 
       // gives a frame's buffers back to the decoder, call from the thread that decodes

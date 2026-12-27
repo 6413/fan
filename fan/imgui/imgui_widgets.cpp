@@ -3064,6 +3064,18 @@ TYPE ImGui::ScaleValueFromRatioT(ImGuiDataType data_type, float t, TYPE v_min, T
     return result;
 }
 
+// fan: the values the mouse stops at, set for the next slider and taken over by it
+static const float* GSliderNextStops = NULL;
+static int GSliderNextStopsCount = 0;
+static const float* GSliderStops = NULL;
+static int GSliderStopsCount = 0;
+
+void ImGui::SetNextSliderStops(const float* stops, int count)
+{
+    GSliderNextStops = stops;
+    GSliderNextStopsCount = count;
+}
+
 // FIXME: Try to move more of the code into shared SliderBehavior()
 template<typename TYPE, typename SIGNEDTYPE, typename FLOATTYPE>
 bool ImGui::SliderBehaviorT(const ImRect& bb, ImGuiID id, ImGuiDataType data_type, TYPE* v, const TYPE v_min, const TYPE v_max, const char* format, ImGuiSliderFlags flags, ImRect* out_grab_bb)
@@ -3210,6 +3222,25 @@ bool ImGui::SliderBehaviorT(const ImRect& bb, ImGuiID id, ImGuiDataType data_typ
             if (is_floating_point && !(flags & ImGuiSliderFlags_NoRoundToFormat))
                 v_new = RoundScalarWithFormatT<TYPE>(format, data_type, v_new);
 
+            // fan: to the nearest stop close to the mouse
+            if (GSliderStopsCount > 0 && g.ActiveIdSource == ImGuiInputSource_Mouse && !g.IO.KeyShift)
+            {
+                float nearest = g.FontSize * 0.35f;
+                for (int i = 0; i < GSliderStopsCount; i++)
+                {
+                    const TYPE stop = (TYPE)GSliderStops[i];
+                    if (stop < v_min || stop > v_max)
+                        continue;
+                    const float stop_t = ScaleRatioFromValueT<TYPE, SIGNEDTYPE, FLOATTYPE>(data_type, stop, v_min, v_max, is_logarithmic, logarithmic_zero_epsilon, zero_deadzone_halfsize);
+                    const float distance = ImFabs(stop_t - clicked_t) * slider_usable_sz;
+                    if (distance < nearest)
+                    {
+                        nearest = distance;
+                        v_new = stop;
+                    }
+                }
+            }
+
             // Apply result
             if (*v != v_new)
             {
@@ -3282,6 +3313,11 @@ bool ImGui::SliderBehavior(const ImRect& bb, ImGuiID id, ImGuiDataType data_type
 // Read code of e.g. SliderFloat(), SliderInt() etc. or examples in 'Demo->Widgets->Data Types' to understand how to use this function directly.
 bool ImGui::SliderScalar(const char* label, ImGuiDataType data_type, void* p_data, const void* p_min, const void* p_max, const char* format, ImGuiSliderFlags flags)
 {
+    GSliderStops = GSliderNextStops; // fan
+    GSliderStopsCount = GSliderNextStopsCount;
+    GSliderNextStops = NULL;
+    GSliderNextStopsCount = 0;
+
     ImGuiWindow* window = GetCurrentWindow();
     if (window->SkipItems)
         return false;
@@ -3345,6 +3381,7 @@ bool ImGui::SliderScalar(const char* label, ImGuiDataType data_type, void* p_dat
     // Slider behavior
     ImRect grab_bb;
     const bool value_changed = SliderBehavior(frame_bb, id, data_type, p_data, p_min, p_max, format, flags, &grab_bb);
+    GSliderStopsCount = 0;
     if (value_changed)
         MarkItemEdited(id);
 

@@ -692,8 +692,9 @@ namespace fan::graphics {
     lock.lock();
     // a keyframe can take the browser a while: it opens the decoder first
     f64_t wait_from = emscripten_get_now();
+    std::uint64_t ahead = more_waiting.load(std::memory_order_relaxed) && !s.opening ? 2 : 0;
     bool in_time = s.came.wait_for(lock, std::chrono::milliseconds(keyframe && s.opening ? 500 : 60), [&] {
-      return s.answered + s.behind >= number;
+      return s.answered + s.behind + ahead >= number;
     });
     s.waited_ms = std::max(s.waited_ms, emscripten_get_now() - wait_from);
     s.late += !in_time;

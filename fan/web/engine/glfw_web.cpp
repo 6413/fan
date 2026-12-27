@@ -40,6 +40,30 @@ EM_JS(void, fan_web_js_input_open, (), {
     canvas.style.height = touched ? h + 'px' : '100vh';
     send(6, w, h, scale(), 0);
   };
+  // Gamepads have no events, only what they are at the moment. Asked for while there is one. The browser tells of it
+  // once, with its first button: that may have been before this ran, so it is looked for each half a second too.
+  // The standard mapping: 0 to 3 A B X Y, 4 to 7 shoulders and triggers, 8 9 back and start,
+  // 10 11 sticks, 12 to 15 up down left right, 16 guide
+  let pads = 0, known = '';
+  const pad = () => {
+    const all = [...navigator.getGamepads()].filter(p => p && p.connected);
+    const p = all.find(p => p.mapping == 'standard') ?? all[0];
+    if (!p) {
+      clearInterval(pads);
+      pads = 0;
+      known = '';
+      console.log('gamepad: gone');
+      return _fan_web_gamepad(0, 0, 0, 0, 0, 0, 0, 0);
+    }
+    if (known != p.id) console.log('gamepad: ' + (known = p.id) + ', mapping ' + (p.mapping || 'unknown'));
+    let held = 0;
+    p.buttons.forEach((b, i) => { if (b.pressed && i < 17) held |= 1 << i; });
+    const at = i => p.axes[i] ?? 0, value = i => p.buttons[i]?.value ?? 0;
+    _fan_web_gamepad(1, held, value(6), value(7), at(0), at(1), at(2), at(3));
+  };
+  const look = () => { if (!pads && [...navigator.getGamepads()].some(p => p && p.connected)) pads = setInterval(pad, 4); };
+  addEventListener('gamepadconnected', look);
+  setInterval(look, 500);
   addEventListener('resize', resize);
   window.visualViewport?.addEventListener('resize', resize);
   resize();
@@ -464,7 +488,10 @@ namespace {
   };
   std::mutex mutex;
   std::vector<event_t> events;
+  std::size_t looked_at = 0; // how many of them fan_web_poll_motion went through
   std::string clipboard;
+  GLFWgamepadstate gamepad {};
+  bool gamepad_connected = false;
   std::vector<std::uint8_t> clipboard_image;
   std::atomic<double> content_scale {1.0};
   std::atomic<bool> ctrl_wheel_used {false};
@@ -543,6 +570,24 @@ extern "C" {
     }
     events.push_back({type, a, b, c, d, {}});
   }
+  EMSCRIPTEN_KEEPALIVE void fan_web_gamepad(int connected, int held, double l2, double r2, double lx, double ly, double rx, double ry) {
+    static constexpr int to[] = {GLFW_GAMEPAD_BUTTON_A, GLFW_GAMEPAD_BUTTON_B, GLFW_GAMEPAD_BUTTON_X, GLFW_GAMEPAD_BUTTON_Y,
+      GLFW_GAMEPAD_BUTTON_LEFT_BUMPER, GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER, -1, -1, GLFW_GAMEPAD_BUTTON_BACK, GLFW_GAMEPAD_BUTTON_START,
+      GLFW_GAMEPAD_BUTTON_LEFT_THUMB, GLFW_GAMEPAD_BUTTON_RIGHT_THUMB, GLFW_GAMEPAD_BUTTON_DPAD_UP, GLFW_GAMEPAD_BUTTON_DPAD_DOWN,
+      GLFW_GAMEPAD_BUTTON_DPAD_LEFT, GLFW_GAMEPAD_BUTTON_DPAD_RIGHT, GLFW_GAMEPAD_BUTTON_GUIDE};
+    std::lock_guard<std::mutex> guard(mutex);
+    gamepad_connected = connected != 0;
+    gamepad = {};
+    for (int i = 0; i < 17; ++i) {
+      if (to[i] >= 0) {
+        gamepad.buttons[to[i]] = held >> i & 1;
+      }
+    }
+    const double axes[] = {lx, ly, rx, ry, l2 * 2 - 1, r2 * 2 - 1}; // in GLFW's order
+    for (int i = 0; i < 6; ++i) {
+      gamepad.axes[i] = (float)axes[i];
+    }
+  }
   EMSCRIPTEN_KEEPALIVE int fan_web_ctrl_wheel_used() { return ctrl_wheel_used; }
   void fan_web_use_ctrl_wheel(int used) { ctrl_wheel_used = used != 0; }
   EMSCRIPTEN_KEEPALIVE int fan_web_typing_used() { return typing_used; }
@@ -605,6 +650,7 @@ extern "C" {
     {
       std::lock_guard<std::mutex> guard(mutex);
       came.swap(events);
+      looked_at = 0;
     }
     auto* w = window;
     if (!w) {
@@ -696,6 +742,33 @@ extern "C" {
     }
   }
   void glfwWaitEvents() { glfwPollEvents(); }
+  // Between two frames, while the mouse is held: its movement is taken, keys and buttons are told of and stay for the
+  // next glfwPollEvents
+  void fan_web_poll_motion(void (*told)(void*, int, bool, bool), void* user) {
+    for (;;) {
+      event_t e;
+      {
+        std::lock_guard<std::mutex> guard(mutex);
+        auto* w = window;
+        if (!w || w->cursor_mode != GLFW_CURSOR_DISABLED || looked_at >= events.size()) {
+          return;
+        }
+        auto& next = events[looked_at++];
+        if (next.type == e_mouse) {
+          w->x += std::exchange(next.c, 0);
+          w->y += std::exchange(next.d, 0);
+          continue;
+        }
+        if ((next.type != e_key && next.type != e_button) || (next.type == e_key && (int)next.b == GLFW_REPEAT)) {
+          continue;
+        }
+        e.type = next.type;
+        e.a = next.a;
+        e.b = next.b;
+      }
+      told(user, (int)e.a, e.type == e_button, (int)e.b != GLFW_RELEASE);
+    }
+  }
   void glfwPostEmptyEvent() {}
 
   void glfwSetWindowUserPointer(GLFWwindow* w, void* p) { w->user = p; }
@@ -876,7 +949,19 @@ extern "C" {
     return last.c_str();
   }
   int glfwJoystickPresent(int) { return 0; }
-  int glfwJoystickIsGamepad(int) { return 0; }
+  // only as a whole: as a joystick it would press the program's own buttons
+  int glfwJoystickIsGamepad(int id) {
+    std::lock_guard<std::mutex> guard(mutex);
+    return id == GLFW_JOYSTICK_1 && gamepad_connected;
+  }
+  int glfwGetGamepadState(int id, GLFWgamepadstate* state) {
+    std::lock_guard<std::mutex> guard(mutex);
+    if (id != GLFW_JOYSTICK_1 || !gamepad_connected) {
+      return GLFW_FALSE;
+    }
+    *state = gamepad;
+    return GLFW_TRUE;
+  }
   const float* glfwGetJoystickAxes(int, int* count) { *count = 0; return nullptr; }
   const unsigned char* glfwGetJoystickButtons(int, int* count) { *count = 0; return nullptr; }
 

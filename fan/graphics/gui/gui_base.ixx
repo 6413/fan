@@ -354,6 +354,8 @@ export namespace fan::graphics::gui {
   void receive_drag_drop_target(str_view_t id, std::function<void(const std::vector<std::string>&)> receive_func, char separator = ';');
 
   bool slider_scalar(str_view_t label, data_type_t data_type, void* p_data, const void* p_min, const void* p_max, const char* format = NULL, slider_flags_t flags = 0);
+  // the mouse stops at these values on the next slider, each has a small mark. Shift goes past them, Ctrl+click types any
+  void set_next_slider_stops(std::span<const f32_t> stops);
   // sliders without a visible label show their value right of them, not on the bar (a look, as in the Lantern launcher)
   void set_slider_value_beside(bool beside);
   bool get_slider_value_beside();
@@ -1006,6 +1008,12 @@ export namespace fan::graphics::gui {
       component_type max_val = static_cast<component_type>(v_max);
       return slider_scalar_n(label, get_imgui_data_type<component_type>(), static_cast<void*>(v->data()), get_component_count<T>(), &min_val, &max_val, get_default_format<component_type>(), flags);
     }
+  }
+
+  template<typename T>
+  bool slider(str_view_t label, T* v, auto v_min, auto v_max, std::span<const f32_t> stops, slider_flags_t flags = 0) {
+    set_next_slider_stops(stops);
+    return slider(label, v, v_min, v_max, flags);
   }
 
   template<typename T>

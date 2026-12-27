@@ -1092,6 +1092,7 @@ namespace ImGui
     IMGUI_API void          SetAnimationSpeed(float times);     // fan: how fast SoftAnimate goes, 1 as usual, 0 at once. Once set, popups fade in
     IMGUI_API float         GetAnimationSpeed();
     IMGUI_API void          FadeInWindow(bool with_background = true); // fan: right after Begin, each frame: the window fades in when it appears. false: its background is there at once
+    IMGUI_API void          SetNextSliderStops(const float* stops, int count); // fan: the mouse stops at these on the next slider, Shift goes past them. Kept until it is drawn
     IMGUI_API void          PushTextOutlineOff(); // fan: no text outline until the matching pop (text on solid fields)
     IMGUI_API void          PopTextOutlineOff();
     IMGUI_API void*         MemAlloc(size_t size);

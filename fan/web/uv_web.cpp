@@ -900,7 +900,12 @@ extern "C" {
           continue;
         }
         if (!writes.empty()) {
-          wait = 5;
+          // One that a callback just made is done with the next pass, only a full browser has to be waited for. Each of
+          // several messages that wait for the one before took 5 ms
+          wait = std::any_of(writes.begin(), writes.end(), [](auto& w) {
+            auto n = nets_by_id.find(w.id);
+            return n == nets_by_id.end() || !n->second->open || backlog(*n->second) <= write_low;
+          }) ? 0 : 5;
         }
         for (auto* t : timers) {
           double left = std::max(0.0, (double)t->timeout - now_ms());

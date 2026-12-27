@@ -1601,11 +1601,42 @@ namespace fan::graphics::gui {
     return flags;
   }
 
+  static std::span<const f32_t> next_slider_stops;
+  void set_next_slider_stops(std::span<const f32_t> stops) {
+    next_slider_stops = stops;
+    ImGui::SetNextSliderStops(stops.data(), (int)stops.size());
+  }
+
+  // a small mark for each value the mouse stops at, from x0 (lo) to x1 (hi)
+  static void draw_slider_stops(std::span<const f32_t> stops, double lo, double hi, f32_t x0, f32_t x1, f32_t top, f32_t bottom) {
+    f32_t half = std::max(1.f, std::round(ImGui::GetFontSize() / 16.f)) * 0.5f;
+    for (f32_t stop : stops) {
+      if (hi > lo && stop >= lo && stop <= hi) {
+        f32_t x = x0 + (x1 - x0) * (f32_t)((stop - lo) / (hi - lo));
+        ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(x - half, top), ImVec2(x + half, bottom), ImGui::GetColorU32(ImGuiCol_Text, 0.45f));
+      }
+    }
+  }
+
   bool slider_scalar(str_view_t label, data_type_t data_type, void* p_data, const void* p_min, const void* p_max, const char* format, slider_flags_t flags) {
     flags = default_format_flags(format, flags);
+    auto stops = std::exchange(next_slider_stops, {});
     const char* label_c = label;
     if (!slider_value_beside || !p_min || !p_max) {
-      return ImGui::SliderScalar(label, data_type, p_data, p_min, p_max, format, flags);
+      f32_t width = ImGui::CalcItemWidth();
+      bool changed = ImGui::SliderScalar(label, data_type, p_data, p_min, p_max, format, flags);
+      bool whole = data_type == ImGuiDataType_S32;
+      if (!stops.empty() && (whole || data_type == ImGuiDataType_Float) && ImGui::IsItemVisible() && !ImGui::TempInputIsActive(ImGui::GetItemID())) {
+        double lo = whole ? *(const ImS32*)p_min : *(const float*)p_min, hi = whole ? *(const ImS32*)p_max : *(const float*)p_max;
+        // where the middle of ImGui's handle goes
+        f32_t room = width - 4.f, handle = ImGui::GetStyle().GrabMinSize;
+        if (whole) {
+          handle = std::max(handle, room / (f32_t)(hi - lo + 1));
+        }
+        f32_t edge = 2.f + std::min(handle, room) * 0.5f, left = ImGui::GetItemRectMin().x, bottom = ImGui::GetItemRectMin().y + ImGui::GetFrameHeight();
+        draw_slider_stops(stops, lo, hi, left + edge, left + width - edge, bottom - std::max(3.f, ImGui::GetFrameHeight() * 0.16f), bottom - 1.f);
+      }
+      return changed;
     }
     // typing a value (Ctrl+click): the ordinary field, so what is typed shows
     if (ImGui::TempInputIsActive(ImGui::GetCurrentWindow()->GetID(label_c))) {
@@ -1678,6 +1709,7 @@ namespace fan::graphics::gui {
       f32_t x = x0 + (x1 - x0) * t;
       list->AddRectFilled(ImVec2(x0, cy - thickness * 0.5f), ImVec2(x1, cy + thickness * 0.5f), track, thickness * 0.5f);
       list->AddRectFilled(ImVec2(x0, cy - thickness * 0.5f), ImVec2(x, cy + thickness * 0.5f), fill, thickness * 0.5f);
+      draw_slider_stops(stops, lo, hi, x0, x1, cy + thickness * 0.5f + 1.f, cy + thickness * 0.5f + 1.f + std::max(2.f, h * 0.12f));
       list->AddCircleFilled(ImVec2(x, cy), radius * (1.f + 0.12f * ImGui::SoftAnimate(ImGui::GetItemID() + 1, hot ? 1.f : 0.f)), ink, 24);
     }
     ImGui::DataTypeFormatString(buf, IM_ARRAYSIZE(buf), data_type, p_data, format);
@@ -4006,6 +4038,9 @@ namespace fan::graphics::gui {
 
 #if defined(FAN_WASM)
   void render(WGPURenderPassEncoder pass) {
+    if (GImGui->FrameCountEnded != GImGui->FrameCount) {
+      end_frame(); // ImGui::Render ends it too, without the notices
+    }
     ImGui::Render();
     ImGui_ImplWGPU_RenderDrawData(ImGui::GetDrawData(), pass);
   }

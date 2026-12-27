@@ -366,6 +366,10 @@ export namespace fan {
     void open(const properties_t& props);
     void close();
     void make_context_current();
+    // How far the wheel turned since the last call, 1 is a notch of a mouse's, up is positive. A touchpad turns it a
+    // little with every frame, as a button that is one long press
+    f64_t take_wheel() { return std::exchange(wheel_turned, 0.0); }
+
     void handle_key_states(); // can be 1 or 2 aka press or repeat
     std::uint32_t handle_events();
 
@@ -403,11 +407,35 @@ export namespace fan {
     // the mouse's own steps while the cursor is disabled, without the system's acceleration (where the system can)
     void set_raw_mouse(bool on);
     bool is_cursor_enabled() const;
+    // the window is in a page: the pointer leaves it at the edges, who steers something with it has to disable the cursor
+    static constexpr bool pointer_needs_lock() {
+    #if defined(__EMSCRIPTEN__)
+      return true;
+    #else
+      return false;
+    #endif
+    }
     void set_display_mode(int mode);
     fan::vec2d get_mouse_position() const;
     int key_state(int key) const;
     bool key_pressed(int key, int press = fan::keyboard_state::press) const;
     fan::vec2 get_gamepad_axis(int key) const;
+    // Called every few ms while a finished frame waits for the screen, on the drawing thread: input that shouldn't wait
+    // for the next one. The gamepad and a held mouse's position are fresh then, nothing may be drawn. Only a browser
+    // does, some draw 30 times a second
+    std::function<void()> while_waiting;
+    // The same for the keys and buttons of a held mouse, each once and in its order among the mouse's movements (the
+    // position is up to there). The next frame sees them as always too
+    std::function<void(int key, bool mouse_button, bool down)> key_while_waiting;
+    // how long the last frame took the drawing thread, without the wait for the screen. 0: not known, only a browser tells
+    f32_t frame_work_ms = 0;
+    // A frame begins just before the screen wants it, not right after the last one: what it shows is newer by most of a
+    // refresh. Where only a browser knows when that is, on a desktop it changes nothing
+    bool late_frames = false;
+    // when the last frame was drawn on the screen, steady_clock's ns. 0: not known
+    std::uint64_t frame_drawn_ns = 0;
+    // the first one of a known kind, also while another window is in front. False: there is none
+    bool get_gamepad(fan::gamepad_state_t& state) const;
     std::uint8_t get_antialiasing() const;
     void set_antialiasing(int samples);
     void set_name(const std::string& name);
@@ -509,6 +537,7 @@ export namespace fan {
       return glfw_window;
     }
 
+    f64_t wheel_turned = 0;
     int prev_key_states[fan::input_last + 1]{};
     int key_states[fan::input_last + 1]{};
     f32_t gamepad_axis_deadzone = 0.12f;
