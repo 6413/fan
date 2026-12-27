@@ -1894,7 +1894,7 @@ export namespace fan::graphics::gui {
 
   // ---- icons, drawn with lines and shapes so they stay sharp at any size ------------------------------------
   // (colours are linear, the window shows them through sRGB: small numbers look lighter on screen)
-  enum class icon_e { gear, fullscreen, exit_fullscreen, plus, server, leave, join, refresh, send_file, eye, monitor, stop, chat, copy, download, users, close, reply, pin, edit, trash, speaker, speaker_muted, mic, mic_muted, chip, palette, lock, camera, phone, headset };
+  enum class icon_e { gear, fullscreen, exit_fullscreen, plus, server, leave, join, refresh, send_file, eye, monitor, stop, chat, copy, download, users, close, reply, pin, edit, trash, speaker, speaker_muted, mic, mic_muted, chip, palette, lock, camera, phone, headset, link };
 
   inline f32_t icon_line(f32_t size) {
     return size * 0.09f < 1.75f ? 1.5f : std::round(size * 0.09f);
@@ -2050,6 +2050,21 @@ export namespace fan::graphics::gui {
         list->AddBezierQuadratic(P(0.15f, -0.2f), P(0.82f, -0.2f), P(0.82f, 0.45f), color, t + grow * 2.f, 12);
         arrow_head(P(-0.7f, -0.2f), fan::vec2(-1, 0));
         break;
+      case icon_e::link: {
+        // two links of a chain on the diagonal, open towards each other, and the bar that holds them
+        fan::vec2 along(0.7071f, -0.7071f);
+        constexpr f32_t pi = 3.14159265f;
+        for (f32_t side : {-1.f, 1.f}) {
+          fan::vec2 middle = c + along * (side * h * 0.46f), open = along * (-side * h * 0.2f);
+          f32_t from = side < 0.f ? pi * 0.25f : pi * 1.25f, r = h * 0.4f;
+          list->PathLineTo(middle + fan::vec2(std::cos(from), std::sin(from)) * r + open);
+          list->PathArcTo(middle, r, from, from + pi, 12);
+          list->PathLineTo(middle + fan::vec2(std::cos(from + pi), std::sin(from + pi)) * r + open);
+          stroke(t);
+        }
+        line(c - along * (h * 0.36f), c + along * (h * 0.36f));
+        break;
+      }
       case icon_e::pin:
         // a push pin: round head, short body, needle
         dot(P(0.22f, -0.38f), h * 0.36f);
@@ -2221,7 +2236,7 @@ export namespace fan::graphics::gui {
     gui::push_style_color(gui::col_tab_selected_overline, clear);
     gui::push_style_color(gui::col_tab_dimmed, clear);
     gui::push_style_color(gui::col_tab_dimmed_selected, clear);
-    gui::push_style_color(gui::col_text, open ? fan::color(1.f, 1.f, 1.f, 1.f) : fan::color(0.36f, 0.36f, 0.38f, 1.f));
+    gui::push_style_color(gui::col_text, open ? fan::color(1.f, 1.f, 1.f, 1.f) : fan::color(0.5f, 0.5f, 0.52f, 1.f));
     return 7;
   }
   // a search box: a magnifying glass, and what it searches while it is empty. True while it is typed in
@@ -2312,6 +2327,8 @@ export namespace fan::graphics::gui {
   // ---- small parts ------------------------------------------------------------------------------------------------
   // an icon in a soft round patch
   void draw_icon_patch(gui::draw_list_t* list, icon_e icon, fan::vec2 middle, f32_t size, std::uint32_t ink);
+  // a dark oval without an edge, under words that lie straight on a picture. half: to where it has faded out
+  void draw_soft_shade(gui::draw_list_t* list, fan::vec2 middle, fan::vec2 half, f32_t strength);
   // What a list or a view shows while it has nothing: an icon, what is so, what to do about it and a button for that,
   // in the middle of the room that is left. True when the button was pressed
   bool empty_state(icon_e icon, const std::string& title, const std::string& text = {}, const char* button = nullptr);

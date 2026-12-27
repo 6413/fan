@@ -1932,6 +1932,37 @@ namespace fan::graphics::gui {
     draw_icon(list, icon, middle, size * 0.5f, with_style_alpha(ink));
   }
 
+  void draw_soft_shade(gui::draw_list_t* list, fan::vec2 middle, fan::vec2 half, f32_t strength) {
+    constexpr int around = 48, rings = 10;
+    ImVec2 white = ImGui::GetFontTexUvWhitePixel();
+    // full to a third of the way, then less and less: no edge to see
+    auto shade = [&](int ring) {
+      f32_t t = std::clamp(((f32_t)ring / rings - 0.33f) / 0.67f, 0.f, 1.f);
+      f32_t left = 1.f - t * t * (3.f - 2.f * t);
+      return with_style_alpha((std::uint32_t)(std::clamp(strength * left, 0.f, 1.f) * 255.f + 0.5f) << 24);
+    };
+    list->PrimReserve(around * 3 + around * (rings - 1) * 6, 1 + around * rings);
+    ImDrawIdx first = (ImDrawIdx)list->_VtxCurrentIdx;
+    auto at = [&](int ring, int i) { return (ImDrawIdx)(first + 1 + (ring - 1) * around + i % around); };
+    for (int i = 0; i < around; ++i) {
+      list->PrimWriteIdx(first);
+      list->PrimWriteIdx(at(1, i));
+      list->PrimWriteIdx(at(1, i + 1));
+      for (int ring = 1; ring < rings; ++ring) {
+        for (ImDrawIdx index : {at(ring, i), at(ring + 1, i), at(ring + 1, i + 1), at(ring, i), at(ring + 1, i + 1), at(ring, i + 1)}) {
+          list->PrimWriteIdx(index);
+        }
+      }
+    }
+    list->PrimWriteVtx(middle, white, shade(0));
+    for (int ring = 1; ring <= rings; ++ring) {
+      for (int i = 0; i < around; ++i) {
+        f32_t angle = 6.2831853f * i / around;
+        list->PrimWriteVtx(middle + fan::vec2(std::cos(angle), std::sin(angle)) * half * ((f32_t)ring / rings), white, shade(ring));
+      }
+    }
+  }
+
   // the icon in a round patch, the title beside its middle
   static void card_header(icon_e icon, const std::string& title, std::uint32_t ink, f32_t times) {
     f32_t font = get_font_size();
