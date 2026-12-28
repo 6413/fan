@@ -10,6 +10,7 @@
 # --engine: a desktop program as it is: `import fan;` with the engine, gui, settings menu and video (fan/web/engine),
 #   main and the threads it starts are real threads that may wait. C++ exceptions work. Includes --network and --audio
 # --modules: folders with the program's own modules (.ixx). --data: files it finds at that path. What it saves in /data stays
+# --static: for a plain file server (GitHub Pages): web/isolate.js beside the page adds the headers threads need
 # --args: main's arguments, for --engine. What follows a # in the page's address is one more, at the end
 import os, re, sys, time, shlex, hashlib, shutil, subprocess, json, concurrent.futures as cf
 
@@ -198,14 +199,33 @@ print(f'linked after {time.time() - began:.0f} s')
 page = open(os.path.abspath(opts.get('shell', os.path.join(root, 'web/shell.html'))), encoding='utf8').read()
 if 'title' in opts: page = re.sub(r'<title>.*?</title>', lambda _: f'<title>{opts["title"]}</title>', page)
 # A plain web server lets the browser keep the files for a while, so a new version showed up late, or its page got the old
-# program. With the version in their addresses new files are new to it. Pages with threads come from web_relay, not kept
-if not threads:
+# program. With the version in their addresses new files are new to it. web_relay has the browser ask each time instead
+if not threads or 'static' in opts:
   came = hashlib.sha256()
   for f in ['index.js', 'index.wasm', 'index.data']:
     if os.path.exists(os.path.join(out, f)): came.update(open(os.path.join(out, f), 'rb').read())
   version = came.hexdigest()[:12]
   page = re.sub(r"(['\"])index\.js\1", lambda m: f'{m[1]}index.js?v={version}{m[1]}', page)
   page = page.replace('var Module = {', f"var Module = {{ locateFile: (name, folder) => folder + name + '?v={version}',", 1)
+if threads and 'static' in opts:
+  shutil.copyfile(os.path.join(root, 'web/isolate.js'), os.path.join(out, 'isolate.js'))
+  ready = "    fail('Loading');\n"
+  if page.count(ready) != 1: sys.exit('--static: the page has no place to wait for isolate.js')
+  page = page.replace(ready, ready + '''    if (!crossOriginIsolated) {
+      // once: the second time the browser has it, or won't
+      if (!navigator.serviceWorker || sessionStorage.fanIsolate) {
+        sessionStorage.removeItem('fanIsolate');
+        return fail('This browser does not let the page use threads. A private window may be why');
+      }
+      try {
+        await navigator.serviceWorker.register('isolate.js');
+        await navigator.serviceWorker.ready;
+      } catch (e) { return fail('This browser does not let the page use threads: ' + e.message); }
+      sessionStorage.fanIsolate = 1;
+      return location.reload();
+    }
+    sessionStorage.removeItem('fanIsolate');
+''')
 open(os.path.join(out, 'index.html'), 'w', encoding='utf8').write(page)
 for f in ['index.wasm', 'index.js', 'index.data']:
   p = os.path.join(out, f)

@@ -1,10 +1,10 @@
 // The live demo of the readme: a cart learns, while you watch, to swing two hanging rods up and keep them balanced.
 // examples/graphics/2D/double_pendulum.cpp is the desktop's, with its network drawn too. The learning is the same code.
-//   python3 web/build.py web/example/pendulum.cpp --release --fast --title="fan live demo" --out=build/pendulum
-//     --fonts=Inter/Inter_18pt-Regular.ttf,Inter/Inter_18pt-Bold.ttf
+// The settings (Esc) are fan's own, as in every program.
+//   python3 web/build.py web/example/pendulum.cpp --engine --static --release --fast --title="fan live demo" --out=build/pendulum
+//     --fonts=Inter/Inter_18pt-Regular.ttf,Inter/Inter_18pt-Bold.ttf --data=icons@/data/icons
 #include <stddef.h>
 #include <stdint.h>
-#include <emscripten/html5.h>
 
 import std;
 import fan;
@@ -16,8 +16,9 @@ import fan;
 namespace gui = fan::graphics::gui;
 
 namespace {
-  constexpr std::uint32_t grey = 0xffb8a298, blue = 0xffff9d4d, orange = 0xff4096ff, green = 0xff87d159, red = 0xff4d48e5;
-  constexpr std::uint32_t faint(std::uint32_t color, std::uint32_t alpha) { return (color & 0xffffff) | alpha << 24; }
+  // as they look on screen, 0xrrggbb
+  constexpr std::uint32_t grey = 0x98a2b8, blue = 0x4d9dff, orange = 0xff9640, green = 0x59d187, red = 0xe5484d;
+  std::uint32_t ink(std::uint32_t color, float alpha = 1) { return gui::pack_color(gui::screen_color(color, alpha)); }
 
   // a cart shown in real time
   struct actor_t {
@@ -46,17 +47,14 @@ namespace {
   struct demo_t {
     dp::trainer_t brain{ dp::task_e::swing_up, std::random_device{}() };
     actor_t hero;
-    std::vector<actor_t> tries{ 8 };
+    std::vector<actor_t> tries{ 5 };
     std::mt19937 noise{ std::random_device{}() };
     std::deque<fan::vec2> trail; // in meters
     float left = 0, best = 0;
     bool pulling = false;
-    // the settings, Esc
-    bool settings = false, show_tries = true, show_trail = true;
-    float speed = 1;
+    bool want_forget = false;
     float scale = 1; // pixels a meter
-    float zoom = 1;  // around the rail's middle: the wheel, and the page's own zoom (Ctrl + wheel)
-    float page_zoom = (float)emscripten_get_device_pixel_ratio();
+    float zoom = 1;  // around the rail's middle, the wheel
     fan::vec2 rail = 0;
 
     demo_t() { place_all(); }
@@ -92,30 +90,27 @@ namespace {
     void draw_cart(gui::draw_list_t* list, const dp::state_t& s, bool shown) {
       fan::vec2 c = at(fan::vec2(s.x, 0)), m = at(joint(s)), t = at(tip(s));
       float width = scale * (shown ? 0.045f : 0.02f);
-      if (shown) list->add_rect_filled(c - fan::vec2(0.19f, 0.09f) * scale, c + fan::vec2(0.19f, 0.09f) * scale, grey, scale * 0.03f);
-      list->add_line(c, m, shown ? blue : faint(blue, 0x38), width);
-      list->add_line(m, t, shown ? orange : faint(orange, 0x38), width);
+      if (shown) list->add_rect_filled(c - fan::vec2(0.19f, 0.09f) * scale, c + fan::vec2(0.19f, 0.09f) * scale, ink(grey), scale * 0.03f);
+      list->add_line(c, m, ink(blue, shown ? 1.f : 0.12f), width);
+      list->add_line(m, t, ink(orange, shown ? 1.f : 0.12f), width);
       if (!shown) return;
       list->add_circle_filled(c, scale * 0.04f, 0xffffffff, 0);
-      list->add_circle_filled(m, scale * 0.068f, blue, 0);
-      list->add_circle_filled(t, scale * 0.08f, orange, 0);
+      list->add_circle_filled(m, scale * 0.068f, ink(blue), 0);
+      list->add_circle_filled(t, scale * 0.08f, ink(orange), 0);
       // how hard it pushes
       fan::vec2 low = c + fan::vec2(0, scale * 0.19f);
-      list->add_line(low, low + fan::vec2(hero.action * scale * 0.5f, 0), green, scale * 0.035f);
+      list->add_line(low, low + fan::vec2(hero.action * scale * 0.5f, 0), ink(green), scale * 0.035f);
     }
 
     void frame(fan::vec2 window, float dt) {
       auto& io = gui::get_io();
-      float page_now = (float)emscripten_get_device_pixel_ratio();
-      // a zoomed page has fewer units for the same window, the scene would stay as it is
-      zoom *= page_now / std::exchange(page_zoom, page_now);
-      if (!io.WantCaptureMouse) zoom *= std::pow(1.15f, std::clamp(io.MouseWheel, -3.f, 3.f));
-      zoom = std::clamp(zoom, 0.25f, 8.f);
+      bool world = !gui::want_io() && !gui::is_any_popup_open();
+      if (world) zoom = std::clamp(zoom * std::pow(1.15f, std::clamp(io.MouseWheel, -3.f, 3.f)), 0.25f, 8.f);
       scale = std::min(window.x / 5.6f, window.y / 3.6f) * zoom;
       rail = window * fan::vec2(0.5f, 0.54f);
 
       fan::vec2 mouse(io.MousePos);
-      pulling = io.MouseDown[0] && (pulling || !io.WantCaptureMouse);
+      pulling = io.MouseDown[0] && (pulling || world);
       dp::pull_t pull;
       if (pulling) {
         fan::vec2 d = (mouse - at(tip(hero.now))) / scale;
@@ -125,79 +120,94 @@ namespace {
       // most of each frame it practices, 64 carts at once
       auto begin = std::chrono::steady_clock::now();
       do { brain.work(); } while (std::chrono::steady_clock::now() - begin < std::chrono::duration<float>(dt * 0.65f));
-      play(dt * speed, pull);
+      play(dt, pull);
 
       auto* list = gui::get_background_draw_list();
       float reach = dp::RAIL + 0.2f;
-      list->add_line(at(fan::vec2(-reach, 0)), at(fan::vec2(reach, 0)), faint(grey, 0x80), scale * 0.03f);
+      list->add_line(at(fan::vec2(-reach, 0)), at(fan::vec2(reach, 0)), ink(grey, 0.25f), scale * 0.03f);
       for (float side : { -reach, reach }) {
-        list->add_line(at(fan::vec2(side, -0.14f)), at(fan::vec2(side, 0.14f)), red, scale * 0.05f);
+        list->add_line(at(fan::vec2(side, -0.14f)), at(fan::vec2(side, 0.14f)), ink(red), scale * 0.05f);
       }
       float part = left / dp::STEP;
-      if (show_tries) for (auto& t : tries) draw_cart(list, t.between(part), false);
-      for (std::size_t i = 1; show_trail && i < trail.size(); ++i) {
-        list->add_line(at(trail[i - 1]), at(trail[i]), faint(orange, std::uint32_t(i * 160 / trail.size())), scale * 0.02f);
+      for (auto& t : tries) draw_cart(list, t.between(part), false);
+      for (std::size_t i = 1; i < trail.size(); ++i) {
+        list->add_line(at(trail[i - 1]), at(trail[i]), ink(orange, 0.5f * i / trail.size()), scale * 0.02f);
       }
       dp::state_t s = hero.between(part);
-      if (pulling) list->add_line(at(tip(s)), mouse, 0x99ffffff, 2.f);
+      if (pulling) list->add_line(at(tip(s)), mouse, ink(0xffffff, 0.35f), 2.f);
       draw_cart(list, s, true);
 
       {
         gui::font_scope_t big(std::clamp(window.y / 14.f, 24.f, 56.f));
         std::string say = hero.held > 0.5f ? std::format("Balanced for {:.1f} s", hero.held) : "Trying to swing up";
         fan::vec2 size = gui::calc_text_size(say);
-        list->add_text(fan::vec2((window.x - size.x) * 0.5f, window.y - size.y * 1.8f), hero.held > 0.5f ? green : grey, say.c_str());
+        list->add_text(fan::vec2((window.x - size.x) * 0.5f, window.y - size.y * 1.8f), ink(hero.held > 0.5f ? green : grey), say.c_str());
       }
 
-      gui::set_next_window_pos(fan::vec2(12, 12), gui::cond_once);
-      gui::begin("It learns while you watch", nullptr, gui::window_flags_always_auto_resize);
-      gui::text("It starts out knowing nothing.");
-      gui::text("The faint carts are its practice tries.");
-      gui::separator();
-      gui::text(std::format("Practiced: {:.1f} hours", brain.steps * dp::STEP / 3600.));
-      gui::text(std::format("Longest balance: {:.1f} s", best));
-      if (gui::button("Drop again")) place_all();
-      gui::same_line();
-      if (gui::button("Forget all")) {
-        brain.reset(dp::task_e::swing_up, noise());
-        best = 0;
-        place_all();
-      }
-      gui::text_disabled("Hold the mouse to pull the tip, scroll to zoom");
-      gui::text_disabled("Esc opens the settings");
-      gui::end();
-      if (gui::is_key_clicked(gui::key_t::key_escape, false)) settings = !settings;
-      if (settings) draw_settings(window);
+      panel();
     }
 
-    void draw_settings(fan::vec2 window) {
-      gui::set_next_window_pos(window * 0.5f, gui::cond_always, fan::vec2(0.5f, 0.5f));
-      gui::begin("Settings", &settings, gui::window_flags_always_auto_resize | gui::window_flags_no_collapse);
-      gui::text("Text size");
+    static void value(const char* name, const std::string& text) {
+      gui::text_disabled(name);
+      gui::same_line(gui::get_font_size() * 9.f);
+      gui::text(text);
+    }
+    static void hint(const char* keys, const char* what) {
+      gui::key_caps(keys);
       gui::same_line();
-      if (gui::button("Smaller")) gui::set_font_scale(gui::get_font_scale() - 0.15f);
+      gui::text_disabled(what);
+    }
+    std::string practiced() const { return std::format("{:.1f} hours", brain.steps * dp::STEP / 3600.); }
+
+    void panel() {
+      const float font = gui::get_font_size();
+      gui::set_next_window_pos(fan::vec2(font, font), gui::cond_once);
+      gui::begin("##panel", nullptr, gui::window_flags_always_auto_resize | gui::window_flags_no_title_bar);
+      gui::title("It learns while you watch", 1.3f);
+      gui::text_disabled("Nobody showed it how. The faint carts are its practice.");
+      gui::spacing();
+      value("Practiced", practiced());
+      value("Longest balance", std::format("{:.1f} s", best));
+      gui::spacing();
+      fan::vec2 half((gui::get_content_region_avail().x - gui::get_style().ItemSpacing.x) * 0.5f, 0);
+      if (gui::primary_button("Drop again", half)) place_all();
       gui::same_line();
-      if (gui::button("Larger")) gui::set_font_scale(gui::get_font_scale() + 0.15f);
-      gui::slider("Speed", &speed, 0.1f, 2.f);
-      gui::checkbox("Practice tries", &show_tries);
-      gui::checkbox("Trail of the tip", &show_trail);
-      if (gui::button("Reset zoom")) zoom = 1;
-      gui::same_line();
-      if (gui::button("Close")) settings = false;
+      if (gui::button("Forget all", half)) want_forget = true;
+      gui::spacing();
+      hint("Mouse", "hold to pull the tip");
+      hint("Wheel", "zoom");
+      hint("Esc", "settings");
+
+      if (std::exchange(want_forget, false)) gui::open_dialog("forget");
+      if (gui::begin_dialog("forget", gui::icon_e::trash, "Forget all it learned?",
+        std::format("It starts again from nothing, {} of practice will be gone.", practiced()), true)) {
+        auto answer = gui::dialog_buttons("Forget", "Keep", true, true);
+        if (answer == gui::dialog_answer_e::yes) {
+          brain.reset(dp::task_e::swing_up, noise());
+          best = 0;
+          place_all();
+        }
+        if (answer != gui::dialog_answer_e::none) gui::close_current_popup();
+        gui::end_dialog();
+      }
       gui::end();
     }
   };
 }
 
 int main() {
-  // small text in a page: a plain font, and grey letter edges as the browser's own text has
+  // small text in a page: a plain font, and at first grey letter edges as the browser's own text has
   gui::set_font_path(gui::font::regular, "fonts/Inter/Inter_18pt-Regular.ttf");
   gui::set_font_path(gui::font::bold, "fonts/Inter/Inter_18pt-Bold.ttf");
-  gui::set_font_subpixel(false);
+  bool first_visit = !std::filesystem::exists("fan_settings.json");
   fan::graphics::engine_t engine;
-  engine.get_clear_color() = fan::color::from_rgb(0x12161f);
+  if (first_visit) {
+    static_cast<gui::settings_menu_t*>(engine.get_settings_menu())->config.interface_.font_subpixel = false;
+    gui::set_font_subpixel(false);
+  }
+  engine.set_clear_color(gui::screen_color(0x12161f));
   demo_t demo;
   engine.loop([&] {
-    demo.frame(engine.viewport_get_size(), std::clamp((float)engine.get_delta_time(), 0.f, 1.f / 30.f));
+    demo.frame(engine.window.get_size(), std::clamp((float)engine.get_delta_time(), 0.f, 1.f / 30.f));
   });
 }

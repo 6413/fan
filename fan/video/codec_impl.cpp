@@ -98,6 +98,42 @@ namespace fan {
       }
     )";
 
+    // Made smaller in one direction, once per direction. The shaders above look at the 4 pixels around one point only:
+    // from 1440p to 1080p some rows and columns then counted more than others, and thin letters came out broken
+    static constexpr const char* shrink_ps = R"(
+      Texture2D image : register(t0);
+      cbuffer shrink_t : register(b0) {
+        int2 axis;     // 1,0 across or 0,1 down
+        float ratio;   // how many of its pixels become one
+        int count;     // its pixels in that direction
+        float radius;  // 1 triangle, 2 bicubic, 3 lanczos
+        float3 unused;
+      };
+      float weight(float x) {
+        x = abs(x);
+        if (x >= radius) return 0;
+        if (radius < 1.5) return 1 - x;
+        if (radius < 2.5) return x < 1 ? (1.5 * x - 2.5) * x * x + 1 : ((-0.5 * x + 2.5) * x - 4) * x + 2;
+        if (x < 0.0001) return 1;
+        float a = 3.14159265 * x;
+        return 3 * sin(a) * sin(a / 3) / (a * a);
+      }
+      float4 main(float4 position : SV_Position) : SV_Target {
+        float at = dot(position.xy, (float2)axis) * ratio;
+        int2 other = (int2)position.xy * (1 - axis);
+        float wide = max(ratio, 1), reach = radius * wide;
+        int last = (int)floor(at + reach - 0.5);
+        float3 sum = 0;
+        float total = 0;
+        [loop] for (int i = (int)ceil(at - reach - 0.5); i <= last; ++i) {
+          float w = weight((i + 0.5 - at) / wide);
+          sum += image.Load(int3(other + axis * clamp(i, 0, count - 1), 0)).rgb * w;
+          total += w;
+        }
+        return float4(saturate(sum / total), 1);
+      }
+    )";
+
     static ComPtr<ID3DBlob> compile_shader(std::string_view source, const char* target) {
       ComPtr<ID3DBlob> code;
       ComPtr<ID3DBlob> errors;
@@ -145,6 +181,16 @@ namespace fan {
       ComPtr<ID3D11PixelShader> luma_shader;
       ComPtr<ID3D11PixelShader> chroma_shader;
       ComPtr<ID3D11SamplerState> sampler;
+      // shrink_texture: across into the first, down into the second
+      struct shrunk_t {
+        ComPtr<ID3D11RenderTargetView> target;
+        ComPtr<ID3D11ShaderResourceView> view;
+      };
+      std::array<shrunk_t, 2> shrunk;
+      fan::vec2i shrunk_from = 0, shrunk_to = 0;
+      bool shrink_failed = false;
+      ComPtr<ID3D11PixelShader> shrink_shader;
+      ComPtr<ID3D11Buffer> shrink_params;
       ID3D11Texture2D* input_texture = nullptr;
       ComPtr<ID3D11ShaderResourceView> input;
       // by surface and slice, the pool can hand out separate textures that are all slice 0
@@ -303,6 +349,77 @@ namespace fan {
       return true;
     }
 
+    ID3D11ShaderResourceView* libav_encoder_t::shrink_texture(encoder_state_t* encoder, ID3D11Texture2D* texture, int width, int height) {
+      auto* gpu = encoder->gpu;
+      auto quality = encoder->config.scaling_quality;
+      D3D11_TEXTURE2D_DESC from;
+      texture->GetDesc(&from);
+      if (gpu->shrink_failed || quality <= codec_config_t::SCALING_FAST || ((int)from.Width <= width && (int)from.Height <= height)) {
+        return nullptr;
+      }
+      auto* device = gpu->d3d_device.Get();
+      auto* context = gpu->context.Get();
+      auto fail = [&](const char* step) -> ID3D11ShaderResourceView* {
+        fan::print_impl("gpu input: no fine scaling, " + std::string(step) + " failed");
+        gpu->shrink_failed = true;
+        return nullptr;
+      };
+      struct params_t {
+        int axis[2];
+        float step;
+        int count;
+        float radius;
+        float unused[3];
+      };
+      if (!gpu->shrink_shader) {
+        auto code = compile_shader(shrink_ps, "ps_5_0");
+        if (!code || FAILED(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &gpu->shrink_shader))) return fail("the shader");
+        D3D11_BUFFER_DESC desc {};
+        desc.ByteWidth = sizeof(params_t);
+        desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        if (FAILED(device->CreateBuffer(&desc, nullptr, &gpu->shrink_params))) return fail("the buffer");
+      }
+      fan::vec2i size_from((int)from.Width, (int)from.Height), size_to(width, height);
+      if (gpu->shrunk_from != size_from || gpu->shrunk_to != size_to) {
+        gpu->shrunk = {};
+        gpu->shrunk_from = gpu->shrunk_to = 0;
+        for (int i = 0; i < 2; ++i) {
+          D3D11_TEXTURE2D_DESC desc {};
+          desc.Width = width;
+          desc.Height = i == 0 ? from.Height : height;
+          desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+          desc.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
+          desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+          ComPtr<ID3D11Texture2D> made;
+          if (FAILED(device->CreateTexture2D(&desc, nullptr, &made)) ||
+            FAILED(device->CreateRenderTargetView(made.Get(), nullptr, &gpu->shrunk[i].target)) ||
+            FAILED(device->CreateShaderResourceView(made.Get(), nullptr, &gpu->shrunk[i].view))) return fail("the texture");
+        }
+        gpu->shrunk_from = size_from;
+        gpu->shrunk_to = size_to;
+        fan::print_impl("gpu input: " + std::to_string(from.Width) + "x" + std::to_string(from.Height) + " made " +
+          std::to_string(width) + "x" + std::to_string(height) + ", " + get_scaling_quality_name(quality));
+      }
+      context->PSSetShader(gpu->shrink_shader.Get(), nullptr, 0);
+      context->PSSetConstantBuffers(0, 1, gpu->shrink_params.GetAddressOf());
+      float radius = quality == codec_config_t::SCALING_HIGHEST ? 3.f : quality == codec_config_t::SCALING_HIGH ? 2.f : 1.f;
+      for (int i = 0; i < 2; ++i) {
+        int count = i == 0 ? size_from.x : size_from.y, into = i == 0 ? width : height;
+        params_t params {{i == 0, i == 1}, (float)count / into, count, radius, {}};
+        context->UpdateSubresource(gpu->shrink_params.Get(), 0, nullptr, &params, 0, 0);
+        D3D11_VIEWPORT viewport {0.f, 0.f, (float)width, (float)(i == 0 ? size_from.y : height), 0.f, 1.f};
+        ID3D11ShaderResourceView* input = i == 0 ? gpu->input.Get() : gpu->shrunk[0].view.Get();
+        // the target first: the texture it was may be the next input
+        context->OMSetRenderTargets(1, gpu->shrunk[i].target.GetAddressOf(), nullptr);
+        context->PSSetShaderResources(0, 1, &input);
+        context->RSSetViewports(1, &viewport);
+        context->Draw(3, 0);
+      }
+      ID3D11RenderTargetView* no_target = nullptr;
+      context->OMSetRenderTargets(1, &no_target, nullptr);
+      return gpu->shrunk[1].view.Get();
+    }
+
     bool libav_encoder_t::convert_texture(encoder_state_t* encoder, ID3D11Texture2D* texture, AVFrame* frame) {
       auto* gpu = encoder->gpu;
 
@@ -364,7 +481,9 @@ namespace fan {
       context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
       context->IASetInputLayout(nullptr);
       context->VSSetShader(gpu->vertex_shader.Get(), nullptr, 0);
-      context->PSSetShaderResources(0, 1, gpu->input.GetAddressOf());
+      ID3D11ShaderResourceView* input = shrink_texture(encoder, texture, frame->width, frame->height);
+      input = input ? input : gpu->input.Get();
+      context->PSSetShaderResources(0, 1, &input);
       context->PSSetSamplers(0, 1, gpu->sampler.GetAddressOf());
 
       auto draw_plane = [&](ID3D11RenderTargetView* target, ID3D11PixelShader* shader, int width, int height) {

@@ -14,6 +14,7 @@ extern "C" {
 }
 #if defined(_WIN32)
 struct ID3D11Device;
+struct ID3D11ShaderResourceView;
 struct ID3D11Texture2D;
 #endif
 #endif
@@ -148,6 +149,8 @@ export namespace fan {
 
       bool open_gpu_state(encoder_state_t* encoder, const codec_config_t& config);
       static bool convert_texture(encoder_state_t* encoder, ID3D11Texture2D* texture, AVFrame* frame);
+      // the picture made smaller with every pixel of it counted, null when the plain way is right
+      static ID3D11ShaderResourceView* shrink_texture(encoder_state_t* encoder, ID3D11Texture2D* texture, int width, int height);
       void fall_back_to_cpu();
     #endif
       static void destroy_gpu_state(encoder_state_t* encoder);
@@ -183,8 +186,12 @@ export namespace fan {
       bool update_scaling_quality(codec_config_t::scaling_quality_e new_quality) {
         encoder_state_t* encoder = active_encoder_.load();
 
-        // the video processor has one quality
-        if (encoder && encoder->gpu) return true;
+        // the graphics card reads it with every frame (shrink_texture)
+        if (encoder && encoder->gpu) {
+          encoder->config.scaling_quality = new_quality;
+          config_.scaling_quality = new_quality;
+          return true;
+        }
 
         if (!encoder || !encoder->sws_ctx) return false;
 
