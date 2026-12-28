@@ -323,10 +323,10 @@ EM_JS(void, fan_web_js_input_open, (), {
       _free(p);
     });
   });
-  // files the user picked or dropped, into the program's own file system
+  // files the user picked or dropped, into the program's own file system. web/saved.js keeps those its settings name
   Module.fanGiveFiles = async (files, done) => {
     const paths = [];
-    const folder = '/tmp/picked/' + Date.now();
+    const folder = '/data/picked/' + Date.now();
     FS.mkdirTree(folder);
     for (const f of files) {
       const path = folder + '/' + f.name.split('/').join('_');

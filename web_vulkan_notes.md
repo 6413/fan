@@ -28,6 +28,9 @@ A page is the desktop program, with the same code. State of 29 December 2026.
 - The Pi has the page from before in `/opt/ecps/server/web_old_engine`. Back to it:
   `cd /opt/ecps/server && sudo mv web web_new_engine && sudo mv web_old_engine web`
 - The Oracle server still has the old page. `ecps_gui/web` in git too: the next release builds and brings the new one.
+- A font or background picture picked in the settings was gone after a reload: picked files were in `/tmp`, only their
+  path was saved. They are in `/data/picked` now, and `web/saved.js` keeps those a .json of the program names. Tested with a
+  reload: font, ClearType switch, background picture and theme colour come back, a file nothing names is not kept. On the Pi.
 - Next: a real share with sound from a normal browser window, Firefox, a phone.
 
 ## Pages in general (29 December 2026)
