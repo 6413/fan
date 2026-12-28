@@ -108,7 +108,7 @@ export namespace fan {
     }
     template <typename T>
     T tanh_derivative(T x) {
-      T t = tanh(x);
+      T t = std::tanh(x);
       return T{ 1 } - t * t;
     }
 
