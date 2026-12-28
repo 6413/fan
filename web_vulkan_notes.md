@@ -53,6 +53,8 @@ Status, newest last. All of it is pushed: fan, BCOL and the game.
   `window_t::get_pixel_scale`, used where viewports are drawn (engine_functions.h), in the shadow overlay and set_material_lighting.
   Tested at 75, 100 and 150 %. Done: progress lines come at once, an unchanged program with shaders takes 2 s, not 30.
 - Done: the desktop tests with this, fan 25 of 25, Fatherload 12 of 12.
+- Done: `Run in browser` while an earlier window still serves the page: the second window waits until the browser is open, then
+  closes after 5 s (web/serve.py). Before, it closed at once and may have taken the browser with it.
 - Build: `web\run.bat C:\Users\123\Documents\GitHub\fatherload\dev\src\main.cpp`
 
 ## Pages in general (29 December 2026)

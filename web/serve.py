@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # shows a built page in the browser: web/serve.py folder [port]. Its headers let the page have threads
-import http.server, os, shlex, shutil, subprocess, sys
+import http.server, os, shlex, shutil, subprocess, sys, time
 
 class handler_t(http.server.SimpleHTTPRequestHandler):
   def end_headers(self):
@@ -14,6 +14,7 @@ port = int(sys.argv[2]) if len(sys.argv) > 2 else 8123
 address = f'http://localhost:{port}/'
 try: server = http.server.ThreadingHTTPServer(('127.0.0.1', port), handler_t)
 except OSError: server = None # an earlier run still serves this folder, the new page is in it
+opening = None
 if 'FAN_WEB_NO_OPEN' not in os.environ:
   windows = '/mnt/c/Windows/explorer.exe'
   opener = windows if os.path.exists(windows) else shutil.which('xdg-open')
@@ -23,8 +24,12 @@ if 'FAN_WEB_NO_OPEN' not in os.environ:
   if opener == windows and os.path.exists(curl):
     show = f'for i in $(seq 50); do {curl} -s -I -o NUL {address} && break; sleep 0.1; done; {show}'
   # beside the server, which has to answer meanwhile
-  if show: subprocess.Popen(['sh', '-c', show], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-print(f'{address}  ' + ('close this window to stop' if server else 'served by the window of an earlier run'), flush=True)
+  if show: opening = subprocess.Popen(['sh', '-c', show], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+print(f'{address}  ' + ('close this window to stop' if server else 'ready, the window of an earlier run shows it. This one closes'), flush=True)
 if server:
   try: server.serve_forever()
   except KeyboardInterrupt: pass
+else:
+  # closed right away this window would take the browser that is being opened with it
+  if opening: opening.wait()
+  time.sleep(5)
