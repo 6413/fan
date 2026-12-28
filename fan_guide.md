@@ -4,10 +4,12 @@ module system:
   // only import in impl what is NOT in the interface:
   //   fan.graphics.physics_shapes   — physics shape sync, impl only
   //   fan.graphics.gui.settings_menu — settings cast, impl only
-  // For module files (.ixx / .cpp), standard includes MUST go inside the global module fragment:
+  // standard library: import std; not #include <vector> etc.
+  // #include only for macros and C / third-party headers; in module files (.ixx / .cpp) inside the global module fragment:
   module;
-  #include <vector>
+  #include <fan/utils/utility.h>
   export module my_module; // or module my_module;
+  import std;
   import fan;
 
 preprocessor style:
@@ -19,9 +21,9 @@ preprocessor style:
   // inside function bodies, #if contents follow function indentation (no extra indent)
 
 error handling in subsystems:
-  fan::throw_error_impl(const char*)  // always available via utility.h preamble include
-  fan::throw_error(std::string)       // requires import fan.print — avoid in subsystems
-  // prefer throw_error_impl in subsystem impls to avoid extra imports
+  // both come from import fan.print.error; (light, no need for fan.print)
+  fan::throw_error_impl(const char*)  // plain message
+  fan::throw_error(args...)           // joins strings and numbers with spaces, then calls throw_error_impl
 
 subsystem module pattern:
   // new subsystem = fan/graphics/X_subsystem.ixx + X_subsystem_impl.cpp
@@ -100,7 +102,7 @@ engine properties / lifecycle:
 loco_t internals:
   // internal access (inside loco_impl.cpp):
   renderer_state.clear_color / renderer_state.lighting / renderer_state.force_line_draw
-  renderer_state.render_shapes_top / renderer_state.reload_renderer_to
+  renderer_state.render_shapes_top
   gui.console / gui.text_logger / gui.gui_draw_cb
   gui.show_fps / gui.allow_docking / gui.enable_overlay / gui.settings_menu / gui.render_settings_menu
   timing.vsync / timing.shape_draw_timer / timing.frame_timer
@@ -128,16 +130,10 @@ loco_t internals:
   input.init(window)
 
   // ctx() pointer updates in bind_global_context():
-  ctx.input_action = &input.input_action;
   ctx.lighting     = &renderer_state.lighting;
-  ctx.console      = &gui.console;
-  ctx.text_logger  = &gui.text_logger;
-
-  // renderer dispatch macros:
-  renderer_set(func, ...)                   // void return, dispatches to gl/vk context
-  renderer_get(type, gl, vk, func, ...)     // non-void return
-  renderer_call(func)                       // calls gl.func() or vk.func()
-  render_context_call_raw(gl_expr, vk_expr) // raw expression dispatch
+  // ctx.input_action = &input.input_action is set separately, during engine init
+  ctx.console      = &gui.console;          // FAN_GUI
+  ctx.text_logger  = &gui.text_logger;      // FAN_GUI
 
 pile (stage system):
   get_delta_time()                     // use this for dt, not a manual clock
@@ -348,12 +344,10 @@ particles:
 
 move_towards:
   // signature: move_towards(target, speed, image_orientation)
-  // image_orientation {-1.f, 0.f} locks Y axis — use for pure horizontal movement
-  // image_orientation {-1.f, 1.f} allows Y drift
-  // flips sprite automatically based on direction sign vs image_orientation sign
-  // image_orientation.y == 0 zeroes tc_size.y — never pass y=0 if moving in Y
-  // fix in move_towards: guard the Y sign line so it only fires when image_orientation.y != 0
-  sprite.move_towards(target_pos, speed, fan::vec2(-1.f, 0.f)); // horizontal only
+  // image_orientation only flips the image, it does not limit movement: x = 1 if the art faces right, -1 if it faces left
+  // image_orientation.y is ignored (no vertical flip)
+  // horizontal only: pass the sprite's own y as the target's y
+  sprite.move_towards(fan::vec2(target_pos.x, sprite.get_position().y), speed, fan::vec2(-1.f, 1.f));
 
 shader_shape_t:
   // sprite with custom GLSL shader
@@ -640,7 +634,7 @@ gui (fan::graphics::gui:: or via using):
   gui::get_window_size() / gui::get_window_pos()  // fan::vec2
   gui::fill_width() / gui::fill_width_except("btn_label")
   gui::set_next_item_width(f32_t)
-  gui::get_style().WindowPadding / .ItemSpacing / .CellPadding / .FramePadding  // camelCase members
+  gui::get_style().WindowPadding / .ItemSpacing / .CellPadding / .FramePadding  // PascalCase members
   gui::set_default_style()                  // the look every program starts with (called by the engine): change get_style() after engine_t
     // gui colors are linear light: a gray that should look like v on screen is pow(v, 2.2f). Shapes and the clear color too:
     // fan::color::to_linear(fan::color::from_rgb(0x12161f)), without it they come out pale
@@ -661,9 +655,9 @@ gui (fan::graphics::gui:: or via using):
   gui::font_scope_t fs(48.f)               // push font size for scope, pops on destruction
     // available sizes: 4,5,6,7,8,9,10,11,12,14,16,18,20,22,24,28,32,36,48,60,72
   gui::push_font(font) / gui::pop_font()
-  gui::get_font(size, bold)
-  gui::get_font_size()                      // returns actual size (fonts loaded at size*2)
-  gui::get_text_line_height()               // returns doubled value — use get_font_size() for centering
+  gui::get_font(size, gui::font::bold)      // font::regular (default) / bold / mono
+  gui::get_font_size()                      // current font size
+  gui::get_text_line_height()               // same value as get_font_size()
 
   // buttons:
   gui::button("label") / gui::button("label", size)   // returns bool
@@ -677,8 +671,6 @@ gui (fan::graphics::gui:: or via using):
   // game ui helpers:
   gui::healthbar(int value, int max, size, fill, bg)
   gui::healthbar_labeled(label, value, max, size, label_color, fill, bg)
-    // use get_font_size() not get_text_line_height() for vertical centering
-    // fonts loaded at size*2, get_text_line_height returns doubled value
   gui::disabled_button_row(labels*, enabled*, count, size, on_click)
   gui::disabled_button_row(span<const str_view_t>, span<const bool>, size, on_click)
 
@@ -762,11 +754,11 @@ input:
   fan::window::get_mouse_position()         // raw screen space
 
   // named actions:
-  fan::window::add_input_action({fan::key_a, fan::key_left}, "move_left")
+  fan::window::add_input_action({fan::key_a, fan::key_left}, "Move Left")
   fan::window::is_input_clicked("Move Left")
   fan::window::is_input_down("Move Left")
   fan::window::is_input_released("Move Left")
-  fan::window::exists("move_left")          // bool
+  fan::window::exists("Move Left")          // bool
 
   // predefined action names (use instead of raw strings):
   fan::actions::move_forward / move_back / move_left / move_right / move_up
@@ -831,10 +823,10 @@ global init order (graphics objects — crash source):
   // main so it's destroyed first, per reverse construction order) sidesteps this.
 
   // THREAD SAFETY — NOT VERIFIED. Guide does not currently know whether shape/image
-  // construction (sprite_t{...}, image_t{...}, etc.) is safe to call off the main/GL
+  // construction (sprite_t{...}, image_t{...}, etc.) is safe to call off the main
   // thread (e.g. from fan::event::thread_create or an async task). Treat as
   // main-thread-only until confirmed; do not construct shapes/images from worker
-  // threads without checking the renderer dispatch (renderer_set/renderer_get) for
+  // threads without checking the Vulkan context (fan/graphics/vulkan) for
   // thread affinity first.
 
 images:
@@ -931,12 +923,10 @@ window (fan::window_t):
   window.get_current_monitor_resolution()    // fan::vec2
   window.get_primary_monitor_resolution()    // fan::vec2
   window.display_mode                        // current mode
-  window.set_display_mode(mode::windowed)    // NOTE: windowed calls set_windowed() which recenters
-                                             // skip calling if already windowed to avoid recenter
-  fan::window_t::mode::windowed              // check what value this is — may be 0 or 1 depending
-                                             // on how display_mode is stored (render uses i+1)
-  fan::window_t::resolutions[]               // predefined resolution list
-  fan::window_t::resolution_labels[]         // matching string labels
+  window.set_display_mode(mode::windowed)    // from borderless/fullscreen: restores the saved position and size
+                                             // already windowed: recenters, so skip the call then
+  fan::window_t::mode                        // not_set = 0, windowed = 1, borderless = 2, fullscreen = 3
+  fan::resolutions[i].size / .label          // predefined list, fan::resolutions.size() entries
 
 settings / config restore order:
   // correct order to restore window state on startup:
@@ -994,10 +984,10 @@ file io (import fan.io.file;):
 
 async / coroutines:
   fan::event::task_t              // fire-and-forget, starts immediately (suspend_never)
-  fan::event::task_suspend_t      // starts suspended, must be co_await'd
-  fan::event::task_resume_t       // alias for task_t
-  fan::event::task_value_t<T>     // coroutine returning T, starts suspended
-  fan::event::task_value_resume_t<T>  // coroutine returning T, starts immediately
+  fan::event::run_t               // same type as task_t
+  fan::event::wait_t              // starts suspended, must be co_await'd
+  fan::event::waitv_t<T>          // coroutine returning T, starts suspended
+  fan::event::runv_t<T>           // coroutine returning T, starts immediately
 
   fan::event::task_t my_coro() { co_await fan::graphics::co_next_frame(); }
   auto task = my_coro();          // starts immediately, self-managing lifetime
@@ -1018,7 +1008,7 @@ async / coroutines:
   fan::event::every(ms, []{ return false; });   // repeat until lambda returns true
   fan::event::when_all(task1, task2, ...);      // wait for all tasks to complete
   fan::event::sleep(ms);                        // BLOCKING sleep — avoid on main thread
-  fan::event::now();                            // uint64_t milliseconds since loop start
+  fan::event::now();                            // uint64_t nanoseconds, millisecond resolution
   fan::event::thread_create([&] { ... })
 
   // signal between coroutines:
@@ -1342,10 +1332,8 @@ io & files:
 ---
 
 new visual studio project (game outside the fan folder):
-  // defines: copy a config that has FAN_SHADERC (gears.vcxproj "Release|x64" does NOT have it)
-  //   without it fan compiles no shaders at start and quits with:
-  //   "missing precompiled shader '....vert.spv' - string shaders and live edits need FAN_SHADERC"
-  //   it also needs shaderc_combined_mt.lib when linking
+  // defines: copy a config that has FAN_SHADERC (gears.vcxproj "Release|x64" does NOT have it), or see
+  //   "without shaderc" below. It also needs shaderc_combined_mt.lib when linking
   // include dirs: C:\libs\fan\third_party\fan\include first (BLL, BCOL, BVEC, WITCH), then the usual ones
   //   never add a folder that has an old copy of fan in it, <fan/...> picks up the old headers
   //   ("memory_profile_malloc_cb is not a member of fan")
@@ -1353,6 +1341,16 @@ new visual studio project (game outside the fan folder):
   // next to the exe / working directory: copy shaders/, fonts/ and audio/*.sac from fan
   // delete the old .pdb when debug info is off, crash stacks show wrong names with it
   // the first start compiles shaders into .shader_cache/, later starts reuse them
+
+without shaderc (a release, the exe is about 2.7 MB smaller; ECPS does this):
+  // leave out FAN_SHADERC and shaderc_combined_mt.lib (xmake: --FAN_SHADERC=n), run  bash shaders/compile.sh  before the build (xmake does it itself)
+  //   it needs glslc, makes x.frag.spv next to each 2D shader and shaders/spirv.txt, only for changed ones (0.2 s when none)
+  //   ship the whole shaders folder: the sources are still read (names and defaults of uniforms, the checksum)
+  // fan compares the source's checksum with spirv.txt: changed or missing = an error in the log and that shape is not
+  //   drawn, no crash. After an edit run compile.sh again
+  // not there without shaderc: shaders from strings, live editing, your own shader files, 3D (ray_tracing) shaders
+  // the .spv are the same bytes as what shaderc makes at run time, as long as the flags in compile.sh and compile_file match
+  // .shader_cache/ is only used with shaderc
 
 replace fan's own sprite / light shader:
   auto nr = gloco()->shader_get_nr(fan::graphics::shape_type_t::sprite);

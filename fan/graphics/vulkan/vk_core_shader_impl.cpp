@@ -358,6 +358,64 @@ void apply_source_member_names(const std::string_view source, std::vector<fan::g
   }
 }
 
+#if !defined(FAN_SHADERC)
+// what the cksum program prints: shaders/compile.sh writes it for every source it compiled
+std::uint32_t posix_cksum(std::string_view data) {
+  std::uint32_t crc = 0;
+  auto add = [&](std::uint8_t byte) {
+    crc ^= (std::uint32_t)byte << 24;
+    for (int i = 0; i < 8; ++i) { crc = (crc << 1) ^ (crc & 0x80000000u ? 0x04c11db7u : 0u); }
+  };
+  for (char c : data) { add((std::uint8_t)c); }
+  for (std::size_t n = data.size(); n; n >>= 8) { add((std::uint8_t)n); }
+  return ~crc;
+}
+
+bool ready_made_from(const std::string& source_name, std::string_view source) {
+  static const std::string list = [] {
+    std::string text;
+    auto path = fan::io::file::find_relative_path("shaders/spirv.txt");
+    if (!path.empty()) { fan::io::file::read(path.string(), &text); }
+    return text;
+  }();
+  return list.contains("\n" + std::to_string(posix_cksum(source)) + " " + std::to_string(source.size()) + " " + source_name + "\n");
+}
+
+// in place of a shader that can't be loaded: the program goes on, what uses it is not drawn
+std::vector<std::uint32_t> empty_shader(int kind) {
+  // void main() { gl_Position = vec4(0, 0, 0, 1); }
+  static constexpr std::uint32_t vertex[] = {
+    0x7230203, 0x10500, 0xd000b, 0x15, 0x0, 0x20011, 0x1, 0x6000b, 0x1, 0x4c534c47, 0x6474732e, 0x3035342e, 0x0, 0x3000e,
+    0x0, 0x1, 0x6000f, 0x0, 0x4, 0x6e69616d, 0x0, 0xd, 0x30047, 0xb, 0x2, 0x50048, 0xb, 0x0,
+    0xb, 0x0, 0x50048, 0xb, 0x1, 0xb, 0x1, 0x50048, 0xb, 0x2, 0xb, 0x3, 0x50048, 0xb,
+    0x3, 0xb, 0x4, 0x20013, 0x2, 0x30021, 0x3, 0x2, 0x30016, 0x6, 0x20, 0x40017, 0x7, 0x6,
+    0x4, 0x40015, 0x8, 0x20, 0x0, 0x4002b, 0x8, 0x9, 0x1, 0x4001c, 0xa, 0x6, 0x9, 0x6001e,
+    0xb, 0x7, 0x6, 0xa, 0xa, 0x40020, 0xc, 0x3, 0xb, 0x4003b, 0xc, 0xd, 0x3, 0x40015,
+    0xe, 0x20, 0x1, 0x4002b, 0xe, 0xf, 0x0, 0x4002b, 0x6, 0x10, 0x0, 0x4002b, 0x6, 0x11,
+    0x3f800000, 0x7002c, 0x7, 0x12, 0x10, 0x10, 0x10, 0x11, 0x40020, 0x13, 0x3, 0x7, 0x50036, 0x2,
+    0x4, 0x0, 0x3, 0x200f8, 0x5, 0x50041, 0x13, 0x14, 0xd, 0xf, 0x3003e, 0x14, 0x12, 0x100fd,
+    0x10038,
+  };
+  // void main() { discard; }
+  static constexpr std::uint32_t fragment[] = {
+    0x7230203, 0x10500, 0xd000b, 0x6, 0x0, 0x20011, 0x1, 0x6000b, 0x1, 0x4c534c47, 0x6474732e, 0x3035342e, 0x0, 0x3000e,
+    0x0, 0x1, 0x5000f, 0x4, 0x4, 0x6e69616d, 0x0, 0x30010, 0x4, 0x7, 0x20013, 0x2, 0x30021, 0x3,
+    0x2, 0x50036, 0x2, 0x4, 0x0, 0x3, 0x200f8, 0x5, 0x100fc, 0x10038,
+  };
+  // void main() {}
+  static constexpr std::uint32_t compute[] = {
+    0x7230203, 0x10500, 0xd000b, 0xa, 0x0, 0x20011, 0x1, 0x6000b, 0x1, 0x4c534c47, 0x6474732e, 0x3035342e, 0x0, 0x3000e,
+    0x0, 0x1, 0x5000f, 0x5, 0x4, 0x6e69616d, 0x0, 0x60010, 0x4, 0x11, 0x1, 0x1, 0x1, 0x40047,
+    0x9, 0xb, 0x19, 0x20013, 0x2, 0x30021, 0x3, 0x2, 0x40015, 0x6, 0x20, 0x0, 0x40017, 0x7,
+    0x6, 0x3, 0x4002b, 0x6, 0x8, 0x1, 0x6002c, 0x7, 0x9, 0x8, 0x8, 0x8, 0x50036, 0x2,
+    0x4, 0x0, 0x3, 0x200f8, 0x5, 0x100fd, 0x10038,
+  };
+  if (kind == fan::vulkan::shader_kind_vertex) { return {std::begin(vertex), std::end(vertex)}; }
+  if (kind == fan::vulkan::shader_kind_compute) { return {std::begin(compute), std::end(compute)}; }
+  return {std::begin(fragment), std::end(fragment)};
+}
+#endif
+
 }
 
 fan::vulkan::shader_t& fan::vulkan::shader_subsystem_t::shader_get(fan::graphics::shader_nr_t nr) {
@@ -403,10 +461,24 @@ std::vector<std::uint32_t> fan::vulkan::shader_subsystem_t::compile_file(const s
 
 std::vector<std::uint32_t> fan::vulkan::shader_subsystem_t::load_or_compile(const std::string& source_name, int kind, const std::string& source) {
 #if !defined(FAN_SHADERC)
-  auto spv_path = source_name.empty() ? std::filesystem::path{} : fan::io::file::find_relative_path(source_name + ".spv");
-  auto spv = spv_path.empty() ? std::vector<std::uint32_t>{} : fan::io::file::read_binary<std::uint32_t>(spv_path);
-  if (spv.empty()) {
-    fan::throw_error("missing precompiled shader '" + source_name + ".spv' - string shaders and live edits need FAN_SHADERC");
+  if (source_name.empty()) {
+    fan::print_error("a shader made from a string needs a build with FAN_SHADERC, it draws nothing");
+    return empty_shader(kind);
+  }
+  auto path = fan::io::file::find_relative_path(source_name);
+  if (path.empty() || source.empty()) {
+    fan::print_error("shader not found: " + source_name + ", it draws nothing");
+    return empty_shader(kind);
+  }
+  path += ".spv";
+  if (!ready_made_from(source_name, source)) {
+    fan::print_error("no ready-made shader for " + source_name + " as it is now (run shaders/compile.sh), it draws nothing");
+    return empty_shader(kind);
+  }
+  auto spv = std::filesystem::exists(path) ? fan::io::file::read_binary<std::uint32_t>(path) : std::vector<std::uint32_t>{};
+  if (spv.empty() || spv[0] != 0x07230203) {
+    fan::print_error("missing or broken ready-made shader " + path.generic_string() + ", it draws nothing");
+    return empty_shader(kind);
   }
   return spv;
 #else
@@ -591,7 +663,12 @@ bool fan::vulkan::shader_subsystem_t::shader_compile(fan::graphics::shader_nr_t 
         fan::io::file::read(resolved.string(), &code);
       }
     }
+  #if defined(FAN_SHADERC)
     if (code.empty()) { return; }
+  #else
+    // a source that is not there: load_or_compile logs it and gives an empty shader
+    if (code.empty() && path.empty()) { return; }
+  #endif
     auto spirv = preloaded_spv.empty() ? load_or_compile(path, kind, code) : std::move(preloaded_spv);
     if (shader.shader_stages[index].module != VK_NULL_HANDLE) {
       VkShaderModule old_module = shader.shader_stages[index].module;

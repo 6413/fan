@@ -854,33 +854,9 @@ if has_config("FAN_2D") then
 
   if has_config("FAN_2D") and not has_config("FAN_SHADERC") then
     before_build(function (target)
-      import("lib.detect.find_tool")
-      local glslc = find_tool("glslc")
-      if not glslc then raise("FAN_SHADERC is disabled: glslc is required to precompile shaders/vulkan") end
-      local failures = {}
-      local compiled, up_to_date = 0, 0
-      cprint("${cyan}[shaders]${clear} started building shaders (shaders/vulkan)")
-      for _, ext in ipairs({"vert", "frag", "comp", "rgen", "rmiss", "rchit", "rahit"}) do
-        for _, src in ipairs(os.files("shaders/vulkan/**." .. ext)) do
-          local dst = src .. ".spv"
-          if not os.isfile(dst) or os.mtime(src) > os.mtime(dst) then
-            compiled = compiled + 1
-            try {
-              function () os.runv(glslc.program, {"--target-env=vulkan1.2", "-O", src, "-o", dst}) end,
-              catch { function (e) table.insert(failures, {src, tostring(e)}) end }
-            }
-          else
-            up_to_date = up_to_date + 1
-          end
-        end
-      end
-      if #failures > 0 then
-        for _, f in ipairs(failures) do
-          cprint("${red}shader precompile failed: %s${clear}\n%s", f[1], f[2])
-        end
-        raise("shader precompilation failed for " .. #failures .. " file(s)")
-      end
-      cprint("${green}[shaders]${clear} finished building shaders: %d compiled, %d up to date", compiled, up_to_date)
+      -- on Windows the bash in PATH can be WSL's
+      local bash = is_host("windows") and path.join(os.getenv("ProgramW6432"), "Git", "bin", "bash.exe") or "bash"
+      os.execv(bash, {"shaders/compile.sh"})
     end)
   end
 
