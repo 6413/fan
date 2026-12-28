@@ -15,10 +15,6 @@ module;
 
 export module fan.window.input_common;
 
-#if defined(FAN_GUI)
-import fan.graphics.gui.core;
-#endif
-
 #if defined (FAN_WINDOW)
 
 import std;
@@ -50,10 +46,6 @@ export namespace fan {
       std::uint16_t convert_scancode_to_fan(int key);
 
       std::uint16_t convert_fan_to_scancode(int key);
-
-      #if defined(FAN_GUI)
-      ImGuiKey to_imgui_key(int key);
-      #endif
     }
   }
 }

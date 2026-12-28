@@ -33,10 +33,6 @@ import fan.window.input_action;
 import fan.graphics.image_load;
 
 
-#if defined(FAN_GUI)
-  import fan.graphics.gui.types;
-#endif
-
 #define __dme_extend \
   static auto get_names_impl() { \
     std::array<fan::ct_string<256>, size()> a{}; \

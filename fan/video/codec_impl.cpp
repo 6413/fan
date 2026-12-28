@@ -1122,30 +1122,27 @@ namespace fan {
         // a driver that hangs in the open leaves this thread running after the timeout below,
         // so everything it touches has to outlive this scope
         struct open_state_t {
-          std::atomic<bool> completed {false};
-          std::atomic<int> result {-1};
+          std::mutex mutex;
+          std::condition_variable done;
+          bool completed = false;
+          int result = -1;
         };
         auto open_state = std::make_shared<open_state_t>();
-        auto& open_completed = open_state->completed;
-        auto& open_result = open_state->result;
 
         std::thread open_thread([open_state, ctx = codec_ctx_, codec = codec_]() {
           int result = avcodec_open2(ctx, codec, nullptr);
-          open_state->result.store(result);
-          open_state->completed.store(true);
+          {
+            std::lock_guard<std::mutex> lock(open_state->mutex);
+            open_state->result = result;
+            open_state->completed = true;
+          }
+          open_state->done.notify_all();
         });
 
-        auto start_time = std::chrono::steady_clock::now();
-        bool timed_out = false;
-
-        while (!open_completed.load()) {
-          std::this_thread::sleep_for(std::chrono::milliseconds(100));
-
-          if (std::chrono::steady_clock::now() - start_time > std::chrono::seconds(2)) {
-            timed_out = true;
-
-            break;
-          }
+        bool timed_out;
+        {
+          std::unique_lock<std::mutex> lock(open_state->mutex);
+          timed_out = !open_state->done.wait_for(lock, std::chrono::seconds(2), [&] { return open_state->completed; });
         }
 
         if (timed_out) {
@@ -1160,7 +1157,7 @@ namespace fan {
 
         if (open_thread.joinable()) open_thread.join();
 
-        if (open_result.load() == 0) {
+        if (open_state->result == 0) {
           codec_name_ = decoder_name;
 
           using_hardware_ = true;

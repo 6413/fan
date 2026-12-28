@@ -34,10 +34,8 @@ import fan.window;
 import fan.utility;
 import fan.print;
 import fan.print.error;
-import fan.graphics.image_load;
 import fan.graphics.common_context;
 
-import fan.math;
 import fan.math.intersection;
 
 import fan.io.file;

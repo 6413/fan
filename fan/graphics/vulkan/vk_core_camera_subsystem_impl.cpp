@@ -15,24 +15,15 @@ module;
 
 module fan.graphics.vulkan.core;
 
-#if defined(FAN_GUI)
-import fan.graphics.gui.core;
-import fan.graphics.gui.vulkan;
-#endif
-
 #if defined(FAN_2D)
 
 import std;
 
-import fan.types.fstring;
 import fan.types.color;
 
 import fan.window;
 
 import fan.utility;
-import fan.print;
-import fan.print.error;
-import fan.graphics.image_load;
 import fan.graphics.common_context;
 
 import fan.math;

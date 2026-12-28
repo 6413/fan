@@ -1386,9 +1386,9 @@ sprite_t::sprite_t(const fan::vec3& position, const fan::vec2& size, const fan::
       if (mouse_inside_viewport) {
       #if defined(FAN_GUI)
         auto* context = fan::graphics::gui::get_context();
-        auto* hovered_window = context->HoveredWindow;
+        auto* hovered_window = context->hovered_window;
         if (hovered_window) {
-          fan::graphics::gui::set_window_focus(hovered_window->Name);
+          fan::graphics::gui::set_window_focus(hovered_window->name);
         }
       #endif
         if (d.button == fan::mouse_scroll_up) {

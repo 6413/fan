@@ -152,15 +152,15 @@ void set_monitors_gamma_contrast(std::vector<HMONITOR>& monitors, f32_t gamma, f
 }
 
 void render_set_gamma(std::vector<HMONITOR>& monitors, f32_t& gamma, f32_t& contrast) {
-  ImGui::Begin("##gamma settings");
+  fan::graphics::gui::core::begin("##gamma settings");
 
-  if (ImGui::SliderFloat("gamma", &gamma, 0.3f, 2.8f, "%.2f")) {
+  if (fan::graphics::gui::core::slider_float("gamma", &gamma, 0.3f, 2.8f, "%.2f")) {
     set_monitors_gamma(monitors, gamma);
   }
-  if (ImGui::SliderFloat("contrast", &contrast, .5f, 2.f)) {
+  if (fan::graphics::gui::core::slider_float("contrast", &contrast, .5f, 2.f)) {
     set_monitors_gamma_contrast(monitors, gamma, contrast);
   }
-  ImGui::End();
+  fan::graphics::gui::core::end();
 }
 
 int main() {

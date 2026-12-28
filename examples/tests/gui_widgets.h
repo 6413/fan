@@ -196,16 +196,16 @@ struct widgets_t {
     gui::dummy(fan::vec2(20, 20));
     fan::vec2 at = gui::get_cursor_screen_pos();
     auto* list = gui::get_window_draw_list();
-    list->AddRectFilled(at, at + fan::vec2(60, 40), 0xff3060ff, 10.f);
-    list->AddRect(at + fan::vec2(70, 0), at + fan::vec2(130, 40), 0xffffffff, 10.f, 0, 2.f);
-    list->AddCircleFilled(at + fan::vec2(160, 20), 20, 0xff60ff60);
-    list->AddCircle(at + fan::vec2(210, 20), 20, 0xffffffff, 0, 3.f);
-    list->AddLine(at + fan::vec2(240, 0), at + fan::vec2(290, 40), 0xff00ffff, 4.f);
-    list->AddTriangleFilled(at + fan::vec2(300, 40), at + fan::vec2(320, 0), at + fan::vec2(340, 40), 0xffff8040);
-    list->AddBezierQuadratic(at + fan::vec2(0, 60), at + fan::vec2(100, 120), at + fan::vec2(200, 60), 0xffff60ff, 3.f);
-    list->PathArcTo(at + fan::vec2(270, 80), 25, 0, 4.f);
-    list->PathStroke(0xff80ffff, 0, 4.f);
-    list->AddText(at + fan::vec2(0, 110), 0xffffffff, "drawn \xc3\xa4\xc3\xb6 \xe2\x82\xac");
+    list->add_rect_filled(at, at + fan::vec2(60, 40), 0xff3060ff, 10.f);
+    list->add_rect(at + fan::vec2(70, 0), at + fan::vec2(130, 40), 0xffffffff, 10.f, 0, 2.f);
+    list->add_circle_filled(at + fan::vec2(160, 20), 20, 0xff60ff60);
+    list->add_circle(at + fan::vec2(210, 20), 20, 0xffffffff, 0, 3.f);
+    list->add_line(at + fan::vec2(240, 0), at + fan::vec2(290, 40), 0xff00ffff, 4.f);
+    list->add_triangle_filled(at + fan::vec2(300, 40), at + fan::vec2(320, 0), at + fan::vec2(340, 40), 0xffff8040);
+    list->add_bezier_quadratic(at + fan::vec2(0, 60), at + fan::vec2(100, 120), at + fan::vec2(200, 60), 0xffff60ff, 3.f);
+    list->path_arc_to(at + fan::vec2(270, 80), 25, 0, 4.f);
+    list->path_stroke(0xff80ffff, 0, 4.f);
+    list->add_text(at + fan::vec2(0, 110), 0xffffffff, "drawn \xc3\xa4\xc3\xb6 \xe2\x82\xac");
     gui::end_child();
     gui::end();
   }
@@ -239,7 +239,7 @@ struct widgets_t {
     if (gui::button("Over")) { ++over_presses; }
     gui::button("Drop here", fan::vec2(200, 60));
     if (gui::begin_drag_drop_target()) {
-      if (auto* got = gui::accept_drag_drop_payload("ITEM")) { dropped = *(const int*)got->Data; }
+      if (auto* got = gui::accept_drag_drop_payload("ITEM")) { dropped = *(const int*)got->data; }
       gui::end_drag_drop_target();
     }
     gui::end();

@@ -11,7 +11,6 @@ import std;
 
 #if defined(FAN_GUI)
 
-
 import fan.window.input_common;
 import fan.window.input;
 import fan.graphics.gui.types;
@@ -32,27 +31,18 @@ namespace fan::graphics::gui::input {
   bool left_click() {
     return gui::get_io().MouseClicked[fan::mouse_left];
   }
-  bool left_down() {
-    return gui::get_io().MouseDown[fan::mouse_left];
-  }
   bool left_released() {
     return gui::get_io().MouseReleased[fan::mouse_left];
   }
   bool right_click() {
     return gui::get_io().MouseClicked[fan::mouse_right];
   }
-  bool right_down() {
-    return gui::get_io().MouseDown[fan::mouse_right];
-  }
-  bool right_released() {
-    return gui::get_io().MouseReleased[fan::mouse_right];
-  }
   f32_t scroll() {
     return gui::get_io().MouseWheel;
   }
   bool number(std::uint32_t& out_number) {
     for (std::uint32_t i = 0; i < 9; ++i) {
-      if (gui::is_key_clicked((gui::key_t)fan::window::input::to_imgui_key(fan::key_1 + i), false)) {
+      if (gui::is_key_clicked((gui::key_t)(core::key_1 + i), false)) {
         out_number = i;
         return true;
       }

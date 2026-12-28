@@ -119,11 +119,11 @@ void update(){
           if (!fsm->render_fsm) {
             return;
           }
-          ImGui::Begin(stages_str, nullptr, ImGuiWindowFlags_DockNodeHost);
-          if (ImGui::Button(stage_name.c_str())) {
+          fan::graphics::gui::core::begin(stages_str, nullptr, fan::graphics::gui::core::window_flags_dock_node_host);
+          if (fan::graphics::gui::core::button(stage_name.c_str())) {
             fsm->current_stage = stage_name;
           }
-          ImGui::End();
+          fan::graphics::gui::core::end();
         })
     {
       stage_name = stage_name_;
@@ -152,24 +152,24 @@ void update(){
         return;
       }
 
-      if (ImGui::Begin(modify_str, nullptr, ImGuiWindowFlags_DockNodeHost)) {
-        if (ImGui::Button("Create new stage")) {
+      if (fan::graphics::gui::core::begin(modify_str, nullptr, fan::graphics::gui::core::window_flags_dock_node_host)) {
+        if (fan::graphics::gui::core::button("Create new stage")) {
 
           create_stage();
         }
-        if (ImGui::Button("Edit GUI")) {
+        if (fan::graphics::gui::core::button("Edit GUI")) {
           if (!current_stage.empty()) {
             render_fsm = false;
           }
           // todo hardcoded
         }
         if (!current_stage.empty()) {
-          ImGui::Text("Rename");
-          ImGui::SameLine();
+          fan::graphics::gui::core::text("Rename");
+          fan::graphics::gui::core::same_line();
           fan::string new_name;
           new_name.resize(20);
-          if (ImGui::InputText("##hidden_label0" "id", new_name.data(), new_name.size())) {
-            if (ImGui::IsItemDeactivatedAfterEdit()) {
+          if (fan::graphics::gui::core::input_text("##hidden_label0" "id", new_name.data(), new_name.size())) {
+            if (fan::graphics::gui::core::is_item_deactivated_after_edit()) {
               new_name = new_name.substr(0, std::strlen(new_name.c_str()));
               fan::string old_name = current_stage;
               if (rename(current_stage, new_name)) {
@@ -179,7 +179,7 @@ void update(){
                     stage_list[it]->stage_name = new_name;
                     break;
                   }
-                  it = it.Next(&stage_list);
+                  it = it.next(&stage_list);
                 }
                 
               }
@@ -188,13 +188,13 @@ void update(){
         }
       }
 
-      ImGui::End();
+      fan::graphics::gui::core::end();
 
       fan::vec2 editor_size;
 
-      if (ImGui::Begin(stages_str, nullptr, ImGuiWindowFlags_DockNodeHost)) {
+      if (fan::graphics::gui::core::begin(stages_str, nullptr, fan::graphics::gui::core::window_flags_dock_node_host)) {
         fan::vec2 window_size = gloco()->window.get_size();
-        fan::vec2 viewport_size = ImGui::GetWindowSize();
+        fan::vec2 viewport_size = fan::graphics::gui::core::get_window_size();
         fan::vec2 ratio = viewport_size / viewport_size.max();
         gloco()->camera_set_ortho(
           gloco()->orthographic_render_view.camera,
@@ -203,12 +203,12 @@ void update(){
         );
         gloco()->viewport_set(
           gloco()->orthographic_render_view.viewport,
-          ImGui::GetWindowPos(), viewport_size, window_size
+          fan::graphics::gui::core::get_window_pos(), viewport_size, window_size
         );
-        editor_size = ImGui::GetContentRegionAvail();
+        editor_size = fan::graphics::gui::core::get_content_region_avail();
       }
 
-      ImGui::End();
+      fan::graphics::gui::core::end();
   });
   /*
   header 4 byte
@@ -242,7 +242,7 @@ void update(){
         return true;
       }
 
-      it = it.Next(&stage_list);
+      it = it.next(&stage_list);
     }
     return false;
   }

@@ -41,7 +41,7 @@ export import fan.i18n;
 import fan.window.input;
 import fan.graphics.gui.core;
 import fan.graphics.gui.gizmo;
-import fan.graphics.gui.types;
+export import fan.graphics.gui.types;
 import fan.types.vector;
 import fan.types.color;
 import fan.types.matrix;
@@ -63,6 +63,36 @@ namespace fan::graphics::gui {
 }
 
 export namespace fan::graphics::gui {
+  // as the core has them
+  using core::align_text_to_frame_padding, core::arrow_button, core::begin_disabled, core::begin_drag_drop_source,
+    core::begin_drag_drop_target, core::begin_group, core::begin_main_menu_bar, core::begin_menu, core::begin_menu_bar,
+    core::begin_tab_item, core::begin_tooltip, core::button, core::button_behavior, core::calc_item_width,
+    core::clear_active_id, core::close_current_popup, core::columns, core::combo, core::drag_scalar_n, core::dummy,
+    core::end, core::end_child, core::end_combo, core::end_disabled, core::end_drag_drop_source,
+    core::end_drag_drop_target, core::end_group, core::end_main_menu_bar, core::end_menu, core::end_menu_bar,
+    core::end_popup, core::end_tab_bar, core::end_tab_item, core::end_table, core::end_tooltip, core::fade_in_window,
+    core::get_animation_speed, core::get_background_draw_list, core::get_color_u32, core::get_column_width,
+    core::get_current_window, core::get_cursor_pos_x, core::get_cursor_pos_y, core::get_drag_drop_payload,
+    core::get_font, core::get_font_size, core::get_foreground_draw_list, core::get_frame_count, core::get_frame_height,
+    core::get_io, core::get_main_viewport, core::get_scroll_max_y, core::get_scroll_x, core::get_scroll_y,
+    core::get_soft_widgets, core::get_state_storage, core::get_style, core::get_text_line_height,
+    core::get_text_line_height_with_spacing, core::get_window_draw_list, core::indent, core::input_float,
+    core::input_int, core::is_any_item_active, core::is_any_item_hovered, core::is_item_active, core::is_item_clicked,
+    core::is_item_deactivated_after_edit, core::is_item_edited, core::is_item_hovered, core::is_item_toggled_open,
+    core::is_mouse_double_clicked, core::is_mouse_dragging, core::is_mouse_hovering_rect, core::is_window_focused,
+    core::is_window_hovered, core::item_add, core::item_size, core::list_box, core::new_line, core::next_column,
+    core::pop_clip_rect, core::pop_font, core::pop_id, core::pop_item_width, core::pop_style_color,
+    core::pop_style_var, core::pop_text_outline_off, core::pop_text_wrap_pos, core::push_clip_rect, core::push_font,
+    core::push_item_width, core::push_style_color, core::push_style_var, core::push_text_outline_off, core::push_text_wrap_pos,
+    core::reset_mouse_drag_delta, core::same_line, core::selectable, core::separator, core::set_animation_speed,
+    core::set_column_width, core::set_cursor_pos, core::set_cursor_pos_x, core::set_cursor_pos_y,
+    core::set_cursor_screen_pos, core::set_item_default_focus, core::set_keyboard_focus_here, core::set_mouse_cursor,
+    core::set_next_item_width, core::set_next_window_bg_alpha, core::set_next_window_class,
+    core::set_next_window_focus, core::set_next_window_pos, core::set_next_window_scroll, core::set_next_window_size,
+    core::set_scroll_here_y, core::set_scroll_x, core::set_scroll_y, core::set_soft_widgets,
+    core::set_text_outline_shadow, core::set_window_font_scale, core::slider_scalar_n, core::spacing,
+    core::table_headers_row, core::table_next_column, core::table_next_row, core::table_set_column_index,
+    core::table_setup_column, core::tree_pop, core::unindent;
 
   inline constexpr std::size_t default_font_size_index = 9;
   inline constexpr f32_t font_sizes[] = {
@@ -97,14 +127,11 @@ export namespace fan::graphics::gui {
   // heavier or lighter letters without another font: the coverage of their edges times weight (1 as the font is,
   // 1.3 about as solid as Windows' own text). Reloads the fonts when it changes
   void set_font_weight(f32_t weight);
-  f32_t get_font_weight();
   // subpixel (ClearType-like) text, the coloured letter edges of Windows' own text. Only where the gpu can draw it
   // (Vulkan with dual-source blending, subpixel_supported); reloads the fonts when it changes
   void set_font_subpixel(bool enabled);
-  bool get_font_subpixel();
   // ClearType-style text for a screen whose stripes go blue, green, red
   void set_font_subpixel_bgr(bool bgr);
-  bool get_font_subpixel_bgr();
   bool subpixel_supported();
   // the program does something of its own with Ctrl + wheel where the mouse is, called every frame that it does.
   // In a browser it zooms the page anywhere else
@@ -121,27 +148,20 @@ export namespace fan::graphics::gui {
   }
   template<typename T>
   constexpr data_type_t get_imgui_data_type() {
-    if constexpr (std::is_same_v<T, std::int8_t>) return ImGuiDataType_S8;
-    else if constexpr (std::is_same_v<T, std::uint8_t>) return ImGuiDataType_U8;
-    else if constexpr (std::is_same_v<T, std::int16_t>) return ImGuiDataType_S16;
-    else if constexpr (std::is_same_v<T, std::uint16_t>) return ImGuiDataType_U16;
-    else if constexpr (std::is_same_v<T, std::int32_t> || std::is_same_v<T, int>) return ImGuiDataType_S32;
-    else if constexpr (std::is_same_v<T, std::uint32_t>) return ImGuiDataType_U32;
-    else if constexpr (std::is_same_v<T, std::int64_t>) return ImGuiDataType_S64;
-    else if constexpr (std::is_same_v<T, std::uint64_t>) return ImGuiDataType_U64;
-    else if constexpr (std::is_same_v<T, f32_t>) return ImGuiDataType_Float;
-    else if constexpr (std::is_same_v<T, double>) return ImGuiDataType_Double;
+    if constexpr (std::is_same_v<T, std::int8_t>) return core::data_type_s8;
+    else if constexpr (std::is_same_v<T, std::uint8_t>) return core::data_type_u8;
+    else if constexpr (std::is_same_v<T, std::int16_t>) return core::data_type_s16;
+    else if constexpr (std::is_same_v<T, std::uint16_t>) return core::data_type_u16;
+    else if constexpr (std::is_same_v<T, std::int32_t> || std::is_same_v<T, int>) return core::data_type_s32;
+    else if constexpr (std::is_same_v<T, std::uint32_t>) return core::data_type_u32;
+    else if constexpr (std::is_same_v<T, std::int64_t>) return core::data_type_s64;
+    else if constexpr (std::is_same_v<T, std::uint64_t>) return core::data_type_u64;
+    else if constexpr (std::is_same_v<T, f32_t>) return core::data_type_float;
+    else if constexpr (std::is_same_v<T, double>) return core::data_type_double;
     else static_assert(!sizeof(T), "Unsupported type for ImGui");
   }
 
-  void push_style_color(col_t index, const fan::color& col);
-  void pop_style_color(int n = 1);
 
-  void push_style_var(style_var_t index, f32_t val);
-  void push_style_var(style_var_t index, const fan::vec2& val);
-  void pop_style_var(int n = 1);
-
-  bool button(str_view_t label, const fan::vec2& size = fan::vec2(0, 0));
   bool button(str_view_t label, const fan::vec2& size, f32_t font_size, font::type_t type = font::regular);
   struct button_centered_args_t {
     fan::vec2 size = fan::vec2(0, 0);
@@ -150,7 +170,6 @@ export namespace fan::graphics::gui {
   };
   bool button_centered(str_view_t label, const button_centered_args_t& args = {});
 
-
   bool button_fill(str_view_t label);
 
   f32_t calc_button_width(str_view_t label);
@@ -158,8 +177,6 @@ export namespace fan::graphics::gui {
   bool invisible_button(str_view_t label, const fan::vec2& size = fan::vec2(0, 0));
   bool invisible_button(const fan::vec2& size = fan::vec2(0, 0));
 
-  bool arrow_button(str_view_t label, dir_t dir);
-  
   struct text_style_t {
     fan::color color = fan::colors::white;
     fan::color outline_color = fan::colors::black;
@@ -184,7 +201,7 @@ export namespace fan::graphics::gui {
   void text(const fan::color& color, const first_t& first, const args_t&... args) {
     gui::push_style_color(col_text, color);
     std::string txt = fan::format_args(first, args...);
-    ImGui::TextUnformatted(txt.c_str());
+    core::text_unformatted(txt.c_str());
     gui::pop_style_color();
   }
 
@@ -207,10 +224,7 @@ export namespace fan::graphics::gui {
   // every text drawn from now on gets an outline (thickness in pixels, 0 turns it off)
   void set_text_outline(f32_t thickness, const fan::color& color = fan::colors::black);
   // the outline as a shadow down right instead of a ring around the letters
-  void set_text_outline_shadow(bool shadow);
   // no outline until the matching pop: text on a solid field (a button) reads without one
-  void push_text_outline_off();
-  void pop_text_outline_off();
   void text_wrapped(std::string_view str, text_style_t style = {});
 
   template <typename... args_t>
@@ -238,16 +252,12 @@ export namespace fan::graphics::gui {
     const fan::color& bg_color = fan::color()
   );
 
-  f32_t calc_item_width();
-  f32_t get_item_width();
-
   bool input_text(str_view_t label, std::string* buf, input_text_flags_t flags = 0, input_text_callback_t callback = nullptr, void* user_data = nullptr);
   bool input_text(std::string* buf, input_text_flags_t flags = 0, input_text_callback_t callback = nullptr, void* user_data = nullptr);
 
   bool input_text_multiline(str_view_t label, std::string* buf, const fan::vec2& size = fan::vec2(0, 0), input_text_flags_t flags = 0, input_text_callback_t callback = nullptr, void* user_data = nullptr);
   bool input_text_multiline(std::string* buf, const fan::vec2& size = fan::vec2(0, 0), input_text_flags_t flags = 0, input_text_callback_t callback = nullptr, void* user_data = nullptr);
 
-  bool input_float(str_view_t label, f32_t* v, f32_t step = 0.0f, f32_t step_fast = 0.0f, const char* format = "%.3f", input_text_flags_t flags = 0);
   bool input_float(str_view_t label, fan::vec2* v, const char* format = "%.3f", input_text_flags_t flags = 0);
   bool input_float(str_view_t label, fan::vec3* v, const char* format = "%.3f", input_text_flags_t flags = 0);
   bool input_float(str_view_t label, fan::vec4* v, const char* format = "%.3f", input_text_flags_t flags = 0);
@@ -256,7 +266,6 @@ export namespace fan::graphics::gui {
   bool input_float(fan::vec3* v, const char* format = "%.3f", input_text_flags_t flags = 0);
   bool input_float(fan::vec4* v, const char* format = "%.3f", input_text_flags_t flags = 0);
 
-  bool input_int(str_view_t label, int* v, int step = 1, int step_fast = 100, input_text_flags_t flags = 0);
   bool input_int(str_view_t label, fan::vec2i* v, input_text_flags_t flags = 0);
   bool input_int(str_view_t label, fan::vec3i* v, input_text_flags_t flags = 0);
   bool input_int(str_view_t label, fan::vec4i* v, input_text_flags_t flags = 0);
@@ -275,71 +284,31 @@ export namespace fan::graphics::gui {
   fan::vec2 get_window_pos();
   fan::vec2 get_window_size();
 
-  void set_next_window_pos(const fan::vec2& position, cond_t cond = cond_none, const fan::vec2& pivot = 0);
-  void set_next_window_size(const fan::vec2& size, cond_t cond = cond_none);
   // 0 every frame: a window that never scrolls, also not to something in it that gets the keyboard
-  void set_next_window_scroll(fan::vec2 scroll);
 
-  void set_next_window_bg_alpha(f32_t a);
-
-  void set_window_font_scale(f32_t scale);
-
-  bool is_mouse_dragging(int button = 0, f32_t threshold = -1.0f);
-
-  bool is_item_deactivated_after_edit();
-
-  void set_mouse_cursor(cursor_t type);
-
-  style_t& get_style();
   fan::vec2 get_frame_padding();
 
   fan::color get_color(col_t idx);
-  std::uint32_t get_color_u32(col_t idx);
-
-  void separator();
-  void spacing();
-
-  io_t& get_io();
 
   template <typename... Args>
   bool tree_node_ex(void* id, tree_node_flags_t flags, const char* fmt, Args&&... args) {
-    return ImGui::TreeNodeEx(id, flags, fmt, std::forward<Args>(args)...);
+    return core::tree_node_ex(id, flags, fmt, std::forward<Args>(args)...);
   }
 
   bool tree_node_ex(str_view_t label, tree_node_flags_t flags = 0);
 
-  void tree_pop();
-
   bool tree_node(str_view_t label);
-
-  bool is_item_toggled_open();
-
-  void dummy(const fan::vec2& size);
 
   void fill_width();
   void fill_width_except(str_view_t next_label);
-  f32_t fill_width_between(f32_t left_w, f32_t right_w);
-  f32_t calc_item_spacing_x();
   void spacing(f32_t px);
 
-  draw_list_t* get_window_draw_list();
-  draw_list_t* get_foreground_draw_list();
-  draw_list_t* get_background_draw_list();
-
-  window_data_t* get_current_window();
   // finds window by name
   window_data_t* find_window(const fan::str_view_t name);
 
-  bool combo(str_view_t label, int* current_item, const char* const items[], int items_count, int popup_max_height_in_items = -1);
-
-  
-  bool combo(str_view_t label, int* current_item, const char* items_separated_by_zeros, int popup_max_height_in_items = -1);
-
-  bool combo(str_view_t label, int* current_item, const char* (*getter)(void* user_data, int idx), void* user_data, int items_count, int popup_max_height_in_items = -1);
-
   bool combo(str_view_t id, int* current, int count, auto&& getter) {
     using F = std::decay_t<decltype(getter)>;
-    return ImGui::Combo(id, current, [](void* d, int i) -> const char* { return (*static_cast<F*>(d))(i); }, static_cast<void*>(&getter), count);
+    return core::combo(id, current, [](void* d, int i) -> const char* { return (*static_cast<F*>(d))(i); }, static_cast<void*>(&getter), count);
   }
 
   bool combo(int* current_item, const char* const items[], int items_count, int popup_max_height_in_items = -1);
@@ -348,11 +317,6 @@ export namespace fan::graphics::gui {
 
   bool checkbox(str_view_t label, bool* v);
   bool checkbox(bool* v);
-
-
-  bool list_box(str_view_t label, int* current_item, const char* const items[], int items_count, int height_in_items = -1);
-
-  bool list_box(str_view_t label, int* current_item, const char* (*getter)(void* user_data, int idx), void* user_data, int items_count, int height_in_items = -1);
 
   bool toggle_button(str_view_t label, bool* v);
 
@@ -374,27 +338,18 @@ export namespace fan::graphics::gui {
   // a switch that is on; alpha 0: a grey made from the text colour
   void set_switch_color(const fan::color& color);
   // pill buttons, one-piece dropdowns with a chevron, underlined text fields, hover that fades (the Lantern look)
-  void set_soft_widgets(bool soft);
-  bool get_soft_widgets();
   // the look every program starts with: flat charcoal windows with round corners, pill buttons, switches. Change
   // get_style() afterwards for another one
   void set_default_style();
   // spacing and round corners grow with the text size (set_font_scale). On with set_default_style, off for a program
   // that brings its own look
   void set_scaling_style(bool scaling);
-  bool get_scaling_style();
-  int get_frame_count(); // gui frames drawn so far
   // right after begin, every frame: the window fades in when it appears. false: only what is in it does
-  void fade_in_window(bool with_background = true);
   // how fast the gui's animations go: 1 as usual, 2 twice as fast, 0 none. Once set, popups fade in too
-  void set_animation_speed(f32_t times);
-  f32_t get_animation_speed();
   // the tab bar being drawn, for what tab_underline remembers; tabs drawn by hand share the id scope they are in
-  ImGuiID tab_line_id();
-  bool slider_scalar_n(str_view_t label, data_type_t data_type, void* p_data, int components, const void* p_min, const void* p_max, const char* format = NULL, slider_flags_t flags = 0);
+  core::id_t tab_line_id();
 
   bool drag_scalar(str_view_t label, data_type_t data_type, void* p_data, f32_t v_speed = 1.0f, const void* p_min = NULL, const void* p_max = NULL, const char* format = NULL, slider_flags_t flags = 0);
-  bool drag_scalar_n(str_view_t label, data_type_t data_type, void* p_data, int components, f32_t v_speed = 1.0f, const void* p_min = NULL, const void* p_max = NULL, const char* format = NULL, slider_flags_t flags = 0);
 
   struct font_scope_t {
     font_scope_t() = default;
@@ -403,7 +358,7 @@ export namespace fan::graphics::gui {
     ~font_scope_t();
     bool active = false;
   };
-  
+
   struct crisp_font_scope_t {
     crisp_font_scope_t(f32_t base_size, f32_t ideal_scale, font::type_t type = font::regular);
     ~crisp_font_scope_t();
@@ -452,18 +407,6 @@ export namespace fan::graphics::gui {
     const fan::color& tint_col = fan::color(1, 1, 1, 1)
   );
 
-  bool image_text_button(
-    fan::graphics::image_t img,
-    std::string_view text,
-    const fan::color& color,
-    const fan::vec2& size,
-    const fan::vec2& uv0 = fan::vec2(0, 0),
-    const fan::vec2& uv1 = fan::vec2(1, 1),
-    int frame_padding = -1,
-    const fan::color& bg_col = fan::color(0, 0, 0, 0),
-    const fan::color& tint_col = fan::color(1, 1, 1, 1)
-  );
-
   bool image_button(
     str_view_t str_id,
     texture_id_t texture,
@@ -474,53 +417,29 @@ export namespace fan::graphics::gui {
     const fan::color& tint_col = fan::colors::white
   );
 
-  bool item_add(const rect_t& bb, id_t id, const rect_t* nav_bb = NULL, item_flags_t extra_flags = 0);
-
   int is_key_clicked(key_t key, bool repeat = true);
   int get_pressed_key();
   wcharacter_t get_char_pressed();
 
-  void set_next_window_class(const class_t* c);
-
-  bool begin_drag_drop_source();
   bool set_drag_drop_payload(str_view_t type, const void* data, std::size_t sz, cond_t cond = cond_none);
 
-  void end_drag_drop_source();
-
-  bool begin_drag_drop_target();
-
   const payload_t* accept_drag_drop_payload(str_view_t type);
-
-  void end_drag_drop_target();
-
-  const payload_t* get_drag_drop_payload();
 
   bool begin_popup(str_view_t id, window_flags_t flags = 0);
 
   bool begin_popup_modal(str_view_t id, window_flags_t flags = 0);
 
-  void end_popup();
-
   void open_popup(str_view_t id);
-
-  void close_current_popup();
 
   bool is_popup_open(str_view_t id);
   bool is_any_popup_open();
 
-  void begin_disabled(bool disabled = true);
-  void end_disabled();
-
   id_t get_id(str_view_t str_id);
   id_t get_id(int id);
-
-  storage_t* get_state_storage();
 
   f32_t get_line_height_with_spacing();
 
   void dock_space_over_viewport(id_t dockspace_id = 0, const gui::viewport_t* viewport = NULL, int flags = 0, const void* window_class = NULL);
-
-  bool is_mouse_hovering_rect(const fan::vec2& min, const fan::vec2& max, bool clip = true);
 
   context_t* get_context();
 
@@ -599,61 +518,17 @@ export namespace fan::graphics::gui {
   );
 #endif
 
-  void profile_heap(void* (*dynamic_malloc)(std::size_t, void*), void (*dynamic_free)(void*, void*));
-
   bool begin(str_view_t window_name, bool* p_open = 0, window_flags_t window_flags = 0);
-  void end();
 
   bool begin_child(str_view_t window_name, const fan::vec2& size = fan::vec2(0, 0), child_window_flags_t child_window_flags = 0, window_flags_t window_flags = 0);
-  void end_child();
-
-  bool begin_tab_item(str_view_t label, bool* p_open = 0, window_flags_t window_flags = 0);
-  void end_tab_item();
 
   bool begin_tab_bar(str_view_t tab_bar_name, window_flags_t window_flags = 0);
-  void end_tab_bar();
-
-  bool begin_main_menu_bar();
-  void end_main_menu_bar();
-
-  bool begin_menu_bar();
-  void end_menu_bar();
-
-  bool begin_menu(str_view_t label, bool enabled = true);
-  void end_menu();
-
-  void begin_group();
-  void end_group();
-
-  void table_setup_column(str_view_t label, table_column_flags_t flags = 0, f32_t init_width_or_weight = 0.0f, id_t user_id = 0);
-
-  void table_headers_row();
-  bool table_set_column_index(int column_n);
-  f32_t table_get_column_offset(int column_n = -1);
-  f32_t table_get_cell_width(f32_t init_width = 0.f);
 
   bool collapsing_header(str_view_t label, bool* p_open = nullptr, tree_node_flags_t flags = 0);
-
-  void push_clip_rect(const fan::vec2& min, const fan::vec2& max, bool intersect_with_current_clip_rect);
-  void pop_clip_rect();
-
-  bool button_behavior(const gui::rect_t& bb, gui::id_t id, bool* out_hovered, bool* out_held, int flags = 0);
-
-  void rect_with_border(
-    const fan::vec2& size = 0.f,
-    const fan::color border_color = -1.f,
-    f32_t border_thickness = 1.f,
-    f32_t rounding = 0.f
-  );
-
-  gui::table_data_t* get_current_table();
-
 
   bool menu_item(str_view_t label, std::string_view shortcut = {}, bool selected = false, bool enabled = true);
 
   bool begin_combo(str_view_t label, std::string_view preview_value, int flags = 0);
-
-  void end_combo();
 
   /// <summary>
   /// RAII containers for gui windows.
@@ -694,106 +569,31 @@ export namespace fan::graphics::gui {
     bool is_open;
   };
 
-  void set_item_default_focus();
-
-  void same_line(f32_t offset_from_start_x = 0.f, f32_t spacing_w = -1.f);
-  void new_line();
-  void align_text_to_frame_padding();
-
   viewport_rect_t get_viewport_rect();
-  viewport_t* get_main_viewport();
 
   void set_viewport(fan::graphics::viewport_t viewport);
   void set_viewport(const fan::graphics::render_view_t& render_view = fan::graphics::get_orthographic_render_view());
-  void set_viewport_fit(const fan::graphics::render_view_t& render_view = fan::graphics::get_orthographic_render_view());
-
-  f32_t get_frame_height();
-  f32_t get_text_line_height_with_spacing();
 
   fan::vec2 get_mouse_pos();
-
-  bool selectable(str_view_t label, bool selected = false, selectable_flag_t flags = 0, const fan::vec2& size = fan::vec2(0, 0));
-
-  bool selectable(str_view_t label, bool* p_selected, selectable_flag_t flags = 0, const fan::vec2& size = fan::vec2(0, 0));
-  bool is_mouse_double_clicked(int button = 0);
 
   fan::vec2 get_content_region_avail();
   fan::vec2 get_content_region_max();
   fan::vec2 get_item_rect_min();
   fan::vec2 get_item_rect_max();
 
-  void item_size(const fan::vec2& s);
-  void item_size(const rect_t& bb, f32_t text_baseline_y = -1.0f);
-
-  void push_item_width(f32_t item_width);
-  void pop_item_width();
-
-  void set_cursor_screen_pos(const fan::vec2& pos);
-
   void push_id(str_view_t str_id);
   void push_id(int int_id);
   void push_id(const void* ptr_id);
 
-  void pop_id();
-
-  void set_next_item_width(f32_t width);
-
-  void push_text_wrap_pos(f32_t local_pos = 0);
-  void pop_text_wrap_pos();
-
-  bool is_item_hovered(hovered_flag_t flags = 0);
-  bool is_any_item_hovered();
-  bool is_any_item_active();
-  bool is_item_clicked(int mouse_button = 0);
   bool is_item_held(int mouse_button = 0);
-
-  void begin_tooltip();
-  void end_tooltip();
 
   void set_tooltip(std::string_view tooltip);
 
-  void tooltip_on_hover(std::string_view text, const fan::color& color = fan::colors::white);
-
   bool begin_table(str_view_t str_id, int columns, table_flags_t flags = 0, const fan::vec2& outer_size = fan::vec2(0.0f, 0.0f), f32_t inner_width = 0.0f);
-
-  void end_table();
-
-  void table_next_row(table_row_flags_t row_flags = 0, f32_t min_row_height = 0.0f);
-  bool table_next_column();
-
-  void columns(int count = 1, const char* id = nullptr, bool borders = true);
-
-  void next_column();
-
-  template <typename T>
-  void table_cell(T&& v) {
-    if constexpr (std::is_arithmetic_v<std::remove_cvref_t<T>>)
-      gui::text(std::to_string(v));
-    else
-      gui::text(std::forward<T>(v));
-  }
-
-  template <typename... Columns>
-  void table_row(Columns&&... cols) {
-    gui::table_next_row();
-    (( gui::table_next_column(), table_cell(std::forward<Columns>(cols)) ), ...);
-  }
-
-  void clear_active_id();
-
-
-  void push_font(font_t* font);
-  void pop_font();
 
   void set_font(f32_t size);
 
-  font_t* get_font();
   font_t* get_font(f32_t font_size, font::type_t type = font::regular);
-  f32_t get_font_size();
-  f32_t get_text_line_height();
-
-  void indent(f32_t indent_w = 0.0f);
-  void unindent(f32_t indent_w = 0.0f);
 
   fan::vec2 calc_text_size(std::string_view text, const char* text_end = NULL, bool hide_text_after_double_hash = false, f32_t wrap_width = -1.0f);
 
@@ -801,23 +601,10 @@ export namespace fan::graphics::gui {
 
   fan::vec2 text_size(std::string_view text, const char* text_end = NULL, bool hide_text_after_double_hash = false, f32_t wrap_width = -1.0f);
 
-  fan::vec2 calc_input_size(std::string_view text);
-
-  void set_cursor_pos_x(f32_t pos);
-  void set_cursor_pos_y(f32_t pos);
-  void set_cursor_pos(const fan::vec2& pos);
-
   fan::vec2 get_cursor_pos();
-  f32_t get_cursor_pos_x();
-  f32_t get_cursor_pos_y();
 
   fan::vec2 get_cursor_screen_pos();
   fan::vec2 get_cursor_start_pos();
-
-  bool is_window_hovered(hovered_flag_t hovered_flags = 0);
-  bool is_window_focused();
-
-  void set_next_window_focus();
 
   void set_window_focus(str_view_t name);
 
@@ -826,35 +613,17 @@ export namespace fan::graphics::gui {
   fan::vec2 get_window_content_region_min();
   fan::vec2 get_window_content_region_max();
 
-  f32_t get_column_width(int index = -1);
-  void set_column_width(int index, f32_t width);
-
-  bool is_item_active();
-  bool is_item_edited();
-
   bool want_io();
   bool& force_want_io_for_frame();
 
   void set_want_io(
-    bool flag = ImGui::GetIO().WantCaptureMouse ||
-      ImGui::GetIO().WantCaptureKeyboard ||
-      ImGui::GetIO().WantTextInput,
+    bool flag = core::get_io().WantCaptureMouse ||
+      core::get_io().WantCaptureKeyboard ||
+      core::get_io().WantTextInput,
     bool op_or = false
   );
 
-  void set_keyboard_focus_here(int offset = 0);
-
   fan::vec2 get_mouse_drag_delta(int button = 0, f32_t lock_threshold = -1.0f);
-  void reset_mouse_drag_delta(int button = 0);
-
-  void set_scroll_x(f32_t scroll_x);
-  void set_scroll_y(f32_t scroll_y);
-
-  void set_scroll_here_y();
-
-  f32_t get_scroll_x();
-  f32_t get_scroll_y();
-  f32_t get_scroll_max_y();
 
   struct window {
     window(str_view_t title, fan::graphics::gui::window_flags_t flags);
@@ -906,7 +675,7 @@ export namespace fan::graphics::gui {
   private:
     table_t tbl;
   };
-  
+
   gui::window fullscreen_window(str_view_t id, window_flags_t extra_flags = 0);
 
   gui::window centered_window(
@@ -950,7 +719,6 @@ export namespace fan::graphics::gui {
 
   style_scope_t make_invisible_input_style();
 
-
   struct floating_toolbar {
     floating_toolbar(str_view_t name, const fan::vec2& size, f32_t bottom_offset = 20.f);
 
@@ -962,7 +730,7 @@ export namespace fan::graphics::gui {
     gui::style_scope_t style_scope;
     std::optional<gui::window> wnd;
   };
-  
+
   struct scale_window_t {
     scale_window_t(str_view_t title, window_flags_t flags = 0);
     ~scale_window_t();
@@ -982,18 +750,6 @@ export namespace fan::graphics::gui {
     window_t wnd;
     style_scope_t style_scope;
   };
-
-  template <typename container_t, typename mapper_t>
-  bool combo_mapped(str_view_t label, int* current, const container_t& items, mapper_t mapper) {
-    const char* labels[256];
-    int count = 0;
-
-    for (const auto& item : items) {
-      labels[count++] = mapper(item);
-    }
-
-    return gui::combo(label, current, labels, count);
-  }
 
   template<typename T>
   constexpr const char* get_default_format() {
@@ -1224,34 +980,15 @@ export namespace fan::graphics::gui {
   }
 
   void window_anchor_top_left(const fan::vec2& offset = 0.f);
-  void window_anchor_top_center(const fan::vec2& offset = 0.f);
-  void window_anchor_top_right(const fan::vec2& offset = 0.f);
-  void window_anchor_center_left(const fan::vec2& offset = 0.f);
-  void window_anchor_center(const fan::vec2& offset = 0.f);
-  void window_anchor_center_right(const fan::vec2& offset = 0.f);
-  void window_anchor_bottom_left(const fan::vec2& offset = 0.f);
   void window_anchor_bottom_center(const fan::vec2& offset = 0.f);
-  void window_anchor_bottom_right(const fan::vec2& offset = 0.f);
 
-  void anchor_top_left(const fan::vec2& offset = 0.f);
-  void anchor_top_center(const fan::vec2& offset = 0.f);
-  void anchor_top_right(const fan::vec2& offset = 0.f);
-  void anchor_center_left(const fan::vec2& offset = 0.f);
-  void anchor_screen_center(const fan::vec2& offset = 0.f);
-  void anchor_center_right(const fan::vec2& offset = 0.f);
   void anchor_bottom_left(const fan::vec2& offset = 0.f);
   void anchor_bottom_center(const fan::vec2& offset = 0.f);
-  void anchor_bottom_right(const fan::vec2& offset = 0.f);
   void anchor_center(const fan::vec2& window_size, const fan::vec2& item_size = 0.f, int item_count = 1);
   fan::vec2 get_display_size();
 
-  void align_center_x(f32_t item_width);
-
   void window_move_title_bar_only();
 
-  fan::vec2 image_fit(fan::graphics::image_t img, fan::vec2 avail);
-  void image_centered_fit(fan::graphics::image_t img, f32_t reserved_height = 0.f);
-  
   void add_image(draw_list_t* draw_list, texture_id_t tex, const fan::vec2& min, const fan::vec2& max);
 
   void add_image(draw_list_t* draw_list, texture_id_t tex, const fan::vec2& min, const fan::vec2& max);
@@ -1382,7 +1119,7 @@ export namespace fan::graphics::gui {
     gui::grid(id, state, images.size(), cols, base_cell_size, item_spacing, [&](int i, fan::vec2 cpos, fan::vec2 sprite_size, bool selected) {
       auto* draw_list = gui::get_window_draw_list();
       gui::texture_id_t tex = (gui::texture_id_t)fan::graphics::image_get_handle(images[i]);
-      
+
       fan::vec2 img_size = images[i].get_size();
       f32_t scale = std::min(sprite_size.x / img_size.x, sprite_size.y / img_size.y);
       fan::vec2 render_size = img_size * scale;
@@ -1434,8 +1171,8 @@ export namespace fan::graphics::gui {
     fan::vec2 at = gui::get_cursor_screen_pos() - fan::vec2(0, pad.y * 0.5f);
     fan::vec2 box = size + pad;
     box.x = std::max(box.x, min_width);
-    gui::get_window_draw_list()->AddRectFilled(at, at + box, fill, box.y * 0.5f);
-    gui::get_window_draw_list()->AddText(at + fan::vec2((box.x - size.x) * 0.5f, pad.y * 0.5f), ink, label.c_str());
+    gui::get_window_draw_list()->add_rect_filled(at, at + box, fill, box.y * 0.5f);
+    gui::get_window_draw_list()->add_text(at + fan::vec2((box.x - size.x) * 0.5f, pad.y * 0.5f), ink, label.c_str());
     gui::dummy(fan::vec2(box.x, size.y));
   }
 
@@ -1449,13 +1186,13 @@ export namespace fan::graphics::gui {
     fan::vec2 box = size + pad;
     box.x = std::max(box.x, min_width);
     auto* list = gui::get_window_draw_list();
-    list->AddRectFilled(at, at + box, fill, box.y * 0.5f);
+    list->add_rect_filled(at, at + box, fill, box.y * 0.5f);
     if (level > 0.f) {
-      list->PushClipRect(at, at + fan::vec2(box.x * std::min(level, 1.f), box.y), true);
-      list->AddRectFilled(at, at + box, meter, box.y * 0.5f);
-      list->PopClipRect();
+      list->push_clip_rect(at, at + fan::vec2(box.x * std::min(level, 1.f), box.y), true);
+      list->add_rect_filled(at, at + box, meter, box.y * 0.5f);
+      list->pop_clip_rect();
     }
-    list->AddText(at + fan::vec2((box.x - size.x) * 0.5f, pad.y * 0.5f), ink, label.c_str());
+    list->add_text(at + fan::vec2((box.x - size.x) * 0.5f, pad.y * 0.5f), ink, label.c_str());
     gui::dummy(fan::vec2(box.x, size.y));
   }
 
@@ -1492,19 +1229,19 @@ export namespace fan::graphics::gui {
   }
   // a value of a widget on its way to target, kept with the window by the widget's id: 0 to 1 in about a tenth of a
   // second, the first time it is there at once
-  inline f32_t slide_to(ImGuiID id, f32_t target) {
-    return approach(*ImGui::GetStateStorage()->GetFloatRef(id ^ 0x51de51deu, target), target, 18.f, 0.004f);
+  inline f32_t slide_to(core::id_t id, f32_t target) {
+    return approach(*core::get_state_storage()->get_float_ref(id ^ 0x51de51deu, target), target, 18.f, 0.004f);
   }
   inline f32_t slide_to(const char* id, f32_t target) {
-    return slide_to(ImGui::GetID(id), target);
+    return slide_to(core::get_id(id), target);
   }
   // a size or a place
   inline fan::vec2 slide_to(const char* id, const fan::vec2& target) {
-    ImGuiID key = ImGui::GetID(id);
+    core::id_t key = core::get_id(id);
     return fan::vec2(slide_to(key + 1, target.x), slide_to(key + 2, target.y));
   }
   inline fan::color slide_to(const char* id, const fan::color& target) {
-    ImGuiID key = ImGui::GetID(id);
+    core::id_t key = core::get_id(id);
     return fan::color(slide_to(key + 3, target.r), slide_to(key + 4, target.g), slide_to(key + 5, target.b), slide_to(key + 6, target.a));
   }
   // a colour with less of its alpha, for what fades in
@@ -1539,19 +1276,6 @@ export namespace fan::graphics::gui {
       }) != text.end();
     };
     return !has(label, settings_filter) && (extra.empty() || !has(extra, settings_filter));
-  }
-
-  // a section title: small, in the accent, with a thin line under it
-  inline void settings_section(const char* title) {
-    title = fan::tr(title);
-    if (settings_filtering()) {
-      return;
-    }
-    gui::dummy(fan::vec2(0, 6.f));
-    gui::text(palette_color(widget_palette.accent_text), title);
-    fan::vec2 at = gui::get_cursor_screen_pos() - fan::vec2(0, 4.f);
-    gui::get_window_draw_list()->AddLine(at, at + fan::vec2(gui::get_content_region_avail().x, 0), (widget_palette.accent & 0x00ffffffu) | 0x50000000u, 1.f);
-    gui::dummy(fan::vec2(0, 1.f));
   }
 
   // the lines a text takes to fit room
@@ -1618,49 +1342,10 @@ export namespace fan::graphics::gui {
     // A popup has no width yet on the frame that measures it: broken there, each word had a line of its own, and the
     // popup was placed for that height, at the top edge of the window instead of beside the button. A usual width then
     f32_t room = gui::get_font_size() * 20.f;
-    bool measuring = ImGui::IsWindowAppearing() && gui::get_content_region_avail().x < gui::get_font_size() * 4.f;
+    bool measuring = core::is_window_appearing() && gui::get_content_region_avail().x < gui::get_font_size() * 4.f;
     gui::push_text_wrap_pos(measuring ? gui::get_cursor_pos_x() + std::min(room, gui::calc_text_size(text).x + 1.f) : 0.f);
     gui::text_disabled(text);
     gui::pop_text_wrap_pos();
-  }
-
-  inline void render_vertical_splitter(const char* id, f32_t content_height,
-    f32_t& unclamped_width, f32_t& clamped_width,
-    f32_t min_width, f32_t max_width, bool& is_resizing) {
-    gui::push_style_color(gui::col_button, fan::vec4(0.5f, 0.5f, 0.5f, 0.3f));
-    gui::push_style_color(gui::col_button_hovered, fan::vec4(0.7f, 0.7f, 0.7f, 0.5f));
-    gui::push_style_color(gui::col_button_active, fan::vec4(0.8f, 0.8f, 0.8f, 0.7f));
-
-    f32_t hitbox_width = 8.0f;
-    f32_t splitter_width = 2.0f;
-    f32_t visual_offset = (hitbox_width - splitter_width) * 0.5f;
-
-    if (gui::invisible_button(id, fan::vec2(hitbox_width, content_height))) {}
-
-    if (gui::is_item_active() && gui::is_mouse_dragging(0)) {
-      unclamped_width -= gui::get_io().MouseDelta.x;
-      clamped_width = std::clamp(unclamped_width, min_width, max_width);
-      is_resizing = true;
-      gui::set_mouse_cursor(gui::mouse_cursor_resize_ew);
-    }
-    else if (is_resizing && !gui::is_mouse_dragging(0)) {
-      is_resizing = false;
-    }
-
-    if (gui::is_item_hovered()) {
-      gui::set_mouse_cursor(gui::mouse_cursor_resize_ew);
-    }
-
-    fan::vec2 splitter_pos = gui::get_item_rect_min();
-    splitter_pos.x += visual_offset;
-    fan::vec2 splitter_max = fan::vec2(splitter_pos.x + splitter_width, splitter_pos.y + content_height);
-
-    gui::get_window_draw_list()->AddRectFilled(
-      splitter_pos, splitter_max,
-      gui::is_item_hovered() ? gui::get_color_u32(gui::col_button_hovered) : gui::get_color_u32(gui::col_button)
-    );
-
-    gui::pop_style_color(3);
   }
 
   // an on/off switch with its name at the left, the whole row is clickable
@@ -1691,7 +1376,7 @@ export namespace fan::graphics::gui {
     fan::vec2 at = gui::get_cursor_screen_pos();
     gui::push_id(label);
     bool clicked = gui::invisible_button("##switch", fan::vec2(width, height));
-    ImGuiID switch_id = ImGui::GetItemID();
+    core::id_t switch_id = core::get_item_id();
     gui::pop_id();
     bool hovered = gui::is_item_hovered();
     if (clicked) {
@@ -1708,27 +1393,20 @@ export namespace fan::graphics::gui {
       if (hovered && !tooltip && shown != line) {
         gui::set_tooltip(label);
       }
-      list->AddText(at + fan::vec2(0, line_y), hovered ? widget_palette.text_hot : widget_palette.text, shown.c_str());
+      list->add_text(at + fan::vec2(0, line_y), hovered ? widget_palette.text_hot : widget_palette.text, shown.c_str());
       line_y += gui::get_font_size();
     }
     fan::vec2 track = at + fan::vec2(width - track_width - 2.f, (height - track_height) * 0.5f);
     f32_t on = slide_to(switch_id, *value ? 1.f : 0.f);
-    list->AddRectFilled(track, track + fan::vec2(track_width, track_height), hovered ? widget_palette.track_hover : widget_palette.track, track_height * 0.5f);
+    list->add_rect_filled(track, track + fan::vec2(track_width, track_height), hovered ? widget_palette.track_hover : widget_palette.track, track_height * 0.5f);
     if (on > 0.f) {
       std::uint32_t lit = hovered ? accent_hover : accent;
-      list->AddRectFilled(track, track + fan::vec2(track_width, track_height),
+      list->add_rect_filled(track, track + fan::vec2(track_width, track_height),
         (lit & 0x00ffffffu) | ((std::uint32_t)((lit >> 24) * on) << 24), track_height * 0.5f);
     }
     f32_t knob_x = track_height * 0.5f + (track_width - track_height) * on;
-    list->AddCircleFilled(track + fan::vec2(knob_x, track_height * 0.5f), track_height * 0.5f - 2.5f, *value ? 0xffffffffu : 0xffb0b0b0u);
+    list->add_circle_filled(track + fan::vec2(knob_x, track_height * 0.5f), track_height * 0.5f - 2.5f, *value ? 0xffffffffu : 0xffb0b0b0u);
     return clicked;
-  }
-
-  // a title with a separator under it, for panels that use the plain look
-  inline void simple_section(const char* title) {
-    gui::spacing();
-    gui::text(palette_color(widget_palette.accent_text), title);
-    gui::separator();
   }
 
   // the half-extent of a picture fitted into an area, keeping its aspect (16:9 until one is decoded)
@@ -1740,17 +1418,6 @@ export namespace fan::graphics::gui {
     return full / 2;
   }
 
-  // a slider in a settings row that writes the value back when the edit ends
-  template <typename F>
-  void saved_slider(const char* label, const char* id, f32_t* value, f32_t max, F&& on_commit) {
-    gui::settings_row(label, [&] {
-      gui::slider(id, value, 0.f, max, gui::slider_flags_always_clamp);
-      if (gui::is_item_deactivated_after_edit()) {
-        on_commit();
-      }
-    });
-  }
-
   // A colour for the draw list that follows the window's fade. Widgets drawn with the draw list don't get the style
   // alpha by themselves, so a bar that fades out would leave them at full strength
   inline std::uint32_t with_style_alpha(std::uint32_t color) {
@@ -1759,30 +1426,6 @@ export namespace fan::graphics::gui {
       return color;
     }
     return (color & 0x00ffffffu) | ((std::uint32_t)((f32_t)(color >> 24) * std::max(alpha, 0.f)) << 24);
-  }
-
-  // The tab strip drawn over a bar: labels, the selected index and a click callback. No app state is kept here.
-  template <typename Fade, typename Click>
-  void nav_tabs(gui::draw_list_t* list, std::initializer_list<const char*> labels, int selected,
-    f32_t frame_height, f32_t y_offset, std::uint32_t accent, Fade&& fade, Click&& click) {
-    int index = 0;
-    for (const char* label : labels) {
-      bool active = selected == index;
-      fan::vec2 text = gui::calc_text_size(label);
-      fan::vec2 at = gui::get_cursor_screen_pos();
-      bool clicked = gui::invisible_button(label, fan::vec2(text.x + 24.f, frame_height));
-      bool hovered = gui::is_item_hovered();
-      std::uint32_t color = active ? 0xffffffffu : hovered ? 0xffd0d0d0u : 0xff6e6e6eu;
-      list->AddText(at + fan::vec2(12.f, (frame_height - gui::get_font_size()) * 0.5f), fade(color), label);
-      if (active) {
-        list->AddRectFilled(at + fan::vec2(12.f, frame_height - 3.f), at + fan::vec2(text.x + 12.f, frame_height - 1.f), fade(accent), 1.f);
-      }
-      gui::same_line(0, 2.f);
-      if (clicked && !active) {
-        click(index);
-      }
-      ++index;
-    }
   }
 
   enum class icon_button_style_t { plain, danger, accent, overlay };
@@ -1803,26 +1446,26 @@ export namespace fan::graphics::gui {
     auto* list = gui::get_window_draw_list();
     fan::vec2 c = at + fan::vec2(size, size) * 0.5f;
     const auto& p = widget_palette;
-    f32_t hot = slide_to(ImGui::GetItemID(), hovered || held ? 1.f : 0.f);
+    f32_t hot = slide_to(core::get_item_id(), hovered || held ? 1.f : 0.f);
     std::uint32_t icon_color = mix_color(p.accent_text, p.text_hot, hot);
     f32_t rounding = size * 0.28f;
     switch (style) {
       case icon_button_style_t::plain:
         // only the icon until the mouse is on it
         if (hot > 0.f) {
-          list->AddRectFilled(at, at + fan::vec2(size, size), with_style_alpha(faded(held ? 0x24ffffffu : 0x14ffffffu, hot)), rounding);
+          list->add_rect_filled(at, at + fan::vec2(size, size), with_style_alpha(faded(held ? 0x24ffffffu : 0x14ffffffu, hot)), rounding);
         }
         break;
       case icon_button_style_t::danger:
-        list->AddRectFilled(at, at + fan::vec2(size, size), with_style_alpha(held ? 0xff0c0c70u : hovered ? 0xff0a0a52u : 0xff05051au), rounding);
+        list->add_rect_filled(at, at + fan::vec2(size, size), with_style_alpha(held ? 0xff0c0c70u : hovered ? 0xff0a0a52u : 0xff05051au), rounding);
         icon_color = hovered ? 0xffffffffu : 0xff6a6affu;
         break;
       case icon_button_style_t::accent:
-        list->AddRectFilled(at, at + fan::vec2(size, size), with_style_alpha((p.accent_hover & 0x00ffffffu) | (held ? 0x50000000u : hovered ? 0x40000000u : 0x28000000u)), rounding);
+        list->add_rect_filled(at, at + fan::vec2(size, size), with_style_alpha((p.accent_hover & 0x00ffffffu) | (held ? 0x50000000u : hovered ? 0x40000000u : 0x28000000u)), rounding);
         icon_color = hovered ? p.text_hot : p.accent_hover;
         break;
       case icon_button_style_t::overlay:
-        list->AddCircleFilled(icon_center(c, size * 0.56f), size * 0.5f, with_style_alpha(hovered ? 0xb4000000u : 0x64000000u), 0);
+        list->add_circle_filled(icon_center(c, size * 0.56f), size * 0.5f, with_style_alpha(hovered ? 0xb4000000u : 0x64000000u), 0);
         icon_color = hovered ? 0xffffffffu : 0xffe0e0e0u;
         break;
     }
@@ -1849,7 +1492,7 @@ export namespace fan::graphics::gui {
     bool hovered = gui::is_item_hovered(gui::hovered_flags_allow_when_disabled);
     auto* list = gui::get_window_draw_list();
     std::uint32_t fill = with_style_alpha(!enabled ? 0xff141414u : hovered ? hover_color : color);
-    list->AddRectFilled(at, at + fan::vec2(width, height), fill, height * 0.5f);
+    list->add_rect_filled(at, at + fan::vec2(width, height), fill, height * 0.5f);
     f32_t icon_size = height * 0.62f;
     f32_t content = icon_size + (text.empty() ? 0.f : 8.f) + gui::calc_text_size(text).x;
     fan::vec2 start = at + fan::vec2((width - content) * 0.5f, 0);
@@ -1857,7 +1500,7 @@ export namespace fan::graphics::gui {
     draw_icon(list, start + fan::vec2(icon_size * 0.5f, height * 0.5f), icon_size * 0.8f, ink, false);
     std::string label(text);
     gui::push_text_outline_off(); // on its own solid fill
-    list->AddText(start + fan::vec2(icon_size + 8.f, (height - gui::get_font_size()) * 0.5f), ink, label.c_str());
+    list->add_text(start + fan::vec2(icon_size + 8.f, (height - gui::get_font_size()) * 0.5f), ink, label.c_str());
     gui::pop_text_outline_off();
     return clicked && enabled;
   }
@@ -1899,7 +1542,7 @@ export namespace fan::graphics::gui {
 
   // ---- pictures with round corners -------------------------------------------------------------------------------
   inline void draw_image_rounded(gui::draw_list_t* list, fan::graphics::image_t image, fan::vec2 min, fan::vec2 max, f32_t rounding) {
-    list->AddImageRounded((gui::texture_id_t)fan::graphics::image_get_handle(image), min, max,
+    list->add_image_rounded((gui::texture_id_t)fan::graphics::image_get_handle(image), min, max,
       fan::vec2(0, 0), fan::vec2(1, 1), 0xffffffffu, rounding);
   }
   // on the current line, like image(). A round picture: rounding half its size
@@ -1912,7 +1555,7 @@ export namespace fan::graphics::gui {
   inline void box(const char* id, const fan::vec2& size, const fan::color& color, f32_t rounding = 8.f) {
     fan::vec2 at = gui::get_cursor_screen_pos();
     fan::vec2 shown = slide_to(id, size);
-    gui::get_window_draw_list()->AddRectFilled(at, at + shown, with_style_alpha(pack_color(slide_to(id, color))), rounding);
+    gui::get_window_draw_list()->add_rect_filled(at, at + shown, with_style_alpha(pack_color(slide_to(id, color))), rounding);
     gui::dummy(shown);
   }
 
@@ -1944,23 +1587,23 @@ export namespace fan::graphics::gui {
       f32_t r = (thickness < 0 ? t : thickness + grow * 2.f) * 0.5f;
       f32_t angle = std::atan2(b.y - a.y, b.x - a.x);
       constexpr f32_t half_pi = 1.57079633f;
-      list->PathArcTo(b, r, angle - half_pi, angle + half_pi, 8);
-      list->PathArcTo(a, r, angle + half_pi, angle + half_pi * 3.f, 8);
-      list->PathFillConvex(color);
+      list->path_arc_to(b, r, angle - half_pi, angle + half_pi, 8);
+      list->path_arc_to(a, r, angle + half_pi, angle + half_pi * 3.f, 8);
+      list->path_fill_convex(color);
     };
-    auto dot = [&](fan::vec2 at, f32_t radius) { list->AddCircleFilled(at, radius + grow, color, 0); };
+    auto dot = [&](fan::vec2 at, f32_t radius) { list->add_circle_filled(at, radius + grow, color, 0); };
     // an open path with round ends
     auto stroke = [&](f32_t thickness) {
       auto first = list->_Path.front();
       auto last = list->_Path.back();
-      list->PathStroke(color, 0, thickness);
-      list->AddCircleFilled(first, thickness * 0.5f, color, 0);
-      list->AddCircleFilled(last, thickness * 0.5f, color, 0);
+      list->path_stroke(color, 0, thickness);
+      list->add_circle_filled(first, thickness * 0.5f, color, 0);
+      list->add_circle_filled(last, thickness * 0.5f, color, 0);
     };
     // a rounded box on the same pixels as the lines (AddRect sits half a pixel off)
     auto box = [&](fan::vec2 a, fan::vec2 b, f32_t rounding, f32_t thickness) {
-      list->PathRect(a, b, rounding);
-      list->PathStroke(color, 1, thickness);
+      list->path_rect(a, b, rounding);
+      list->path_stroke(color, 1, thickness);
     };
     auto arrow_head = [&](fan::vec2 tip, fan::vec2 dir) {
       fan::vec2 side(-dir.y, dir.x);
@@ -1969,7 +1612,7 @@ export namespace fan::graphics::gui {
     };
     switch (icon) {
       case icon_e::gear: {
-        list->AddCircle(c, h * 0.5f, color, 0, h * 0.28f + grow * 2.f);
+        list->add_circle(c, h * 0.5f, color, 0, h * 0.28f + grow * 2.f);
         for (int i = 0; i < 8; ++i) {
           f32_t a = i * 3.14159265f / 4.f;
           fan::vec2 d(std::cos(a), std::sin(a));
@@ -2017,30 +1660,30 @@ export namespace fan::graphics::gui {
       case icon_e::refresh: {
         f32_t r = h * 0.68f;
         f32_t a0 = 3.14159265f * 0.15f, a1 = 3.14159265f * 1.72f;
-        list->PathArcTo(c, r, a0, a1, 24);
+        list->path_arc_to(c, r, a0, a1, 24);
         stroke(t);
         fan::vec2 e = c + fan::vec2(std::cos(a1), std::sin(a1)) * r;
         fan::vec2 tangent(-std::sin(a1), std::cos(a1));
         fan::vec2 normal(std::cos(a1), std::sin(a1));
-        list->AddTriangleFilled(e + tangent * (h * 0.38f), e + normal * (h * 0.34f + grow), e - normal * (h * 0.34f + grow), color);
+        list->add_triangle_filled(e + tangent * (h * 0.38f), e + normal * (h * 0.34f + grow), e - normal * (h * 0.34f + grow), color);
         break;
       }
       case icon_e::send_file:
-        list->PathLineTo(P(-0.62f, -0.88f));
-        list->PathLineTo(P(0.22f, -0.88f));
-        list->PathLineTo(P(0.62f, -0.48f));
-        list->PathLineTo(P(0.62f, 0.88f));
-        list->PathLineTo(P(-0.62f, 0.88f));
-        list->PathStroke(color, 1, t);
+        list->path_line_to(P(-0.62f, -0.88f));
+        list->path_line_to(P(0.22f, -0.88f));
+        list->path_line_to(P(0.62f, -0.48f));
+        list->path_line_to(P(0.62f, 0.88f));
+        list->path_line_to(P(-0.62f, 0.88f));
+        list->path_stroke(color, 1, t);
         line(P(0, 0.52f), P(0, -0.28f));
         arrow_head(P(0, -0.28f), fan::vec2(0, -1));
         break;
       case icon_e::eye:
-        list->PathLineTo(P(-0.95f, 0));
-        list->PathBezierQuadraticCurveTo(P(0, -1.2f), P(0.95f, 0), 20);
-        list->PathBezierQuadraticCurveTo(P(0, 1.2f), P(-0.95f, 0), 20);
+        list->path_line_to(P(-0.95f, 0));
+        list->path_bezier_quadratic_curve_to(P(0, -1.2f), P(0.95f, 0), 20);
+        list->path_bezier_quadratic_curve_to(P(0, 1.2f), P(-0.95f, 0), 20);
         list->_Path.pop_back(); // the same point as the first
-        list->PathStroke(color, 1, t);
+        list->path_stroke(color, 1, t);
         dot(c, h * 0.27f);
         break;
       case icon_e::monitor:
@@ -2051,7 +1694,7 @@ export namespace fan::graphics::gui {
         arrow_head(P(0, -0.48f), fan::vec2(0, -1));
         break;
       case icon_e::stop:
-        list->AddRectFilled(P(-0.5f, -0.5f), P(0.5f, 0.5f), color, h * 0.12f);
+        list->add_rect_filled(P(-0.5f, -0.5f), P(0.5f, 0.5f), color, h * 0.12f);
         break;
       case icon_e::copy:
         // two sheets: the front one whole, the back one's top and right edges
@@ -2071,7 +1714,7 @@ export namespace fan::graphics::gui {
       case icon_e::reply:
         // an arrow turning back: left along the top, then down and round to the right
         line(P(-0.62f, -0.2f), P(0.15f, -0.2f));
-        list->AddBezierQuadratic(P(0.15f, -0.2f), P(0.82f, -0.2f), P(0.82f, 0.45f), color, t + grow * 2.f, 12);
+        list->add_bezier_quadratic(P(0.15f, -0.2f), P(0.82f, -0.2f), P(0.82f, 0.45f), color, t + grow * 2.f, 12);
         arrow_head(P(-0.7f, -0.2f), fan::vec2(-1, 0));
         break;
       case icon_e::link: {
@@ -2081,9 +1724,9 @@ export namespace fan::graphics::gui {
         for (f32_t side : {-1.f, 1.f}) {
           fan::vec2 middle = c + along * (side * h * 0.46f), open = along * (-side * h * 0.2f);
           f32_t from = side < 0.f ? pi * 0.25f : pi * 1.25f, r = h * 0.4f;
-          list->PathLineTo(middle + fan::vec2(std::cos(from), std::sin(from)) * r + open);
-          list->PathArcTo(middle, r, from, from + pi, 12);
-          list->PathLineTo(middle + fan::vec2(std::cos(from + pi), std::sin(from + pi)) * r + open);
+          list->path_line_to(middle + fan::vec2(std::cos(from), std::sin(from)) * r + open);
+          list->path_arc_to(middle, r, from, from + pi, 12);
+          list->path_line_to(middle + fan::vec2(std::cos(from + pi), std::sin(from + pi)) * r + open);
           stroke(t);
         }
         line(c - along * (h * 0.36f), c + along * (h * 0.36f));
@@ -2098,7 +1741,7 @@ export namespace fan::graphics::gui {
       case icon_e::edit:
         // a pencil on the diagonal, with its tip at the lower left
         line(P(-0.3f, 0.3f), P(0.62f, -0.62f), t * 2.2f);
-        list->AddTriangleFilled(P(-0.82f, 0.82f), P(-0.58f, 0.22f), P(-0.22f, 0.58f), color);
+        list->add_triangle_filled(P(-0.82f, 0.82f), P(-0.58f, 0.22f), P(-0.22f, 0.58f), color);
         break;
       case icon_e::trash:
         // lid with a handle, and a bin under it
@@ -2118,40 +1761,40 @@ export namespace fan::graphics::gui {
       case icon_e::users:
         // a head over rounded shoulders
         dot(P(0, -0.42f), h * 0.3f);
-        list->PathLineTo(P(-0.78f, 0.82f));
-        list->PathBezierQuadraticCurveTo(P(-0.78f, 0.1f), P(0, 0.1f));
-        list->PathBezierQuadraticCurveTo(P(0.78f, 0.1f), P(0.78f, 0.82f));
+        list->path_line_to(P(-0.78f, 0.82f));
+        list->path_bezier_quadratic_curve_to(P(-0.78f, 0.1f), P(0, 0.1f));
+        list->path_bezier_quadratic_curve_to(P(0.78f, 0.1f), P(0.78f, 0.82f));
         stroke(t);
         break;
       case icon_e::download: {
         // an arrow down into an open tray: an update to get
         line(P(0, -0.85f), P(0, 0.38f));
         arrow_head(P(0, 0.38f), fan::vec2(0, 1));
-        list->PathLineTo(P(-0.86f, 0.12f));
-        list->PathLineTo(P(-0.86f, 0.86f));
-        list->PathLineTo(P(0.86f, 0.86f));
-        list->PathLineTo(P(0.86f, 0.12f));
+        list->path_line_to(P(-0.86f, 0.12f));
+        list->path_line_to(P(-0.86f, 0.86f));
+        list->path_line_to(P(0.86f, 0.86f));
+        list->path_line_to(P(0.86f, 0.12f));
         stroke(t * 1.25f);
         break;
       }
       case icon_e::speaker:
       case icon_e::speaker_muted: {
         // a speaker box with its cone opening to the right, and sound leaving it
-        list->PathLineTo(P(-0.85f, -0.22f));
-        list->PathLineTo(P(-0.45f, -0.22f));
-        list->PathLineTo(P(0.02f, -0.62f));
-        list->PathLineTo(P(0.02f, 0.62f));
-        list->PathLineTo(P(-0.45f, 0.22f));
-        list->PathLineTo(P(-0.85f, 0.22f));
-        list->PathStroke(color, 1, t);
+        list->path_line_to(P(-0.85f, -0.22f));
+        list->path_line_to(P(-0.45f, -0.22f));
+        list->path_line_to(P(0.02f, -0.62f));
+        list->path_line_to(P(0.02f, 0.62f));
+        list->path_line_to(P(-0.45f, 0.22f));
+        list->path_line_to(P(-0.85f, 0.22f));
+        list->path_stroke(color, 1, t);
         if (icon == icon_e::speaker_muted) {
           line(P(0.3f, -0.32f), P(0.82f, 0.32f));
           line(P(0.3f, 0.32f), P(0.82f, -0.32f));
         }
         else {
-          list->PathArcTo(P(0.12f, 0), h * 0.36f, -0.9f, 0.9f, 12);
+          list->path_arc_to(P(0.12f, 0), h * 0.36f, -0.9f, 0.9f, 12);
           stroke(t);
-          list->PathArcTo(P(0.12f, 0), h * 0.66f, -0.75f, 0.75f, 16);
+          list->path_arc_to(P(0.12f, 0), h * 0.66f, -0.75f, 0.75f, 16);
           stroke(t);
         }
         break;
@@ -2160,7 +1803,7 @@ export namespace fan::graphics::gui {
       case icon_e::mic_muted: {
         // a capsule head, a holder around its bottom and a small stand
         box(P(-0.28f, -0.85f), P(0.28f, -0.05f), h * 0.28f, t);
-        list->PathArcTo(P(0, 0.05f), h * 0.5f, 0.f, 3.14159265f, 16);
+        list->path_arc_to(P(0, 0.05f), h * 0.5f, 0.f, 3.14159265f, 16);
         stroke(t);
         line(P(0, 0.55f), P(0, 0.82f));
         line(P(-0.32f, 0.82f), P(0.32f, 0.82f));
@@ -2182,7 +1825,7 @@ export namespace fan::graphics::gui {
         break;
       }
       case icon_e::palette:
-        list->AddCircle(c, h * 0.8f, color, 0, t);
+        list->add_circle(c, h * 0.8f, color, 0, t);
         dot(P(-0.3f, -0.26f), h * 0.13f);
         dot(P(0.04f, -0.4f), h * 0.13f);
         dot(P(0.34f, -0.08f), h * 0.13f);
@@ -2190,7 +1833,7 @@ export namespace fan::graphics::gui {
         break;
       case icon_e::lock: {
         box(P(-0.6f, -0.05f), P(0.6f, 0.85f), h * 0.12f, t);
-        list->PathArcTo(P(0, -0.05f), h * 0.42f, 3.14159265f, 2.f * 3.14159265f, 16);
+        list->path_arc_to(P(0, -0.05f), h * 0.42f, 3.14159265f, 2.f * 3.14159265f, 16);
         stroke(t);
         dot(P(0, 0.36f), h * 0.1f);
         line(P(0, 0.36f), P(0, 0.52f), t * 0.8f);
@@ -2199,16 +1842,16 @@ export namespace fan::graphics::gui {
       case icon_e::camera: {
         // a camcorder body and the cone of its lens
         box(P(-0.85f, -0.4f), P(0.25f, 0.4f), h * 0.16f, t);
-        list->AddTriangleFilled(P(0.25f, -0.35f), P(0.85f, 0), P(0.25f, 0.35f), color);
+        list->add_triangle_filled(P(0.25f, -0.35f), P(0.85f, 0), P(0.25f, 0.35f), color);
         dot(P(-0.55f, 0), h * 0.1f);
         break;
       }
       case icon_e::headset: {
         // a headset: the band over the head and an ear cup on each side (the voice chat)
-        list->PathArcTo(P(0, 0.1f), h * 0.72f, 3.14159265f, 2.f * 3.14159265f, 20);
+        list->path_arc_to(P(0, 0.1f), h * 0.72f, 3.14159265f, 2.f * 3.14159265f, 20);
         stroke(t);
-        list->AddRectFilled(P(-0.86f, 0.0f) - fan::vec2(grow, grow), P(-0.5f, 0.62f) + fan::vec2(grow, grow), color, h * 0.12f);
-        list->AddRectFilled(P(0.5f, 0.0f) - fan::vec2(grow, grow), P(0.86f, 0.62f) + fan::vec2(grow, grow), color, h * 0.12f);
+        list->add_rect_filled(P(-0.86f, 0.0f) - fan::vec2(grow, grow), P(-0.5f, 0.62f) + fan::vec2(grow, grow), color, h * 0.12f);
+        list->add_rect_filled(P(0.5f, 0.0f) - fan::vec2(grow, grow), P(0.86f, 0.62f) + fan::vec2(grow, grow), color, h * 0.12f);
         break;
       }
       case icon_e::gamepad: {
@@ -2281,7 +1924,7 @@ export namespace fan::graphics::gui {
     // the field itself is drawn here, rounded: the input's own frame is off
     fan::vec2 size(gui::calc_item_width(), gui::get_font_size() + padding.y * 2.f);
     f32_t round = std::min(size.y * 0.5f, 14.f);
-    list->AddRectFilled(at, at + size, gui::with_style_alpha(tone::field), round);
+    list->add_rect_filled(at, at + size, gui::with_style_alpha(tone::field), round);
     gui::push_style_var(gui::style_var_frame_padding, padding);
     gui::push_style_var(gui::style_var_frame_border_size, 0.f);
     gui::push_style_color(gui::col_frame_bg, fan::color(0.f, 0.f, 0.f, 0.f));
@@ -2289,16 +1932,16 @@ export namespace fan::graphics::gui {
     gui::pop_style_color();
     gui::pop_style_var(2);
     bool active = gui::is_item_active();
-    list->AddRect(at, at + size, gui::with_style_alpha(active ? (widget_palette.accent_hover & 0x00ffffffu) | 0xc0000000u : tone::border), round, 0, 1.f);
+    list->add_rect(at, at + size, gui::with_style_alpha(active ? (widget_palette.accent_hover & 0x00ffffffu) | 0xc0000000u : tone::border), round, 0, 1.f);
     std::uint32_t dim = gui::get_color_u32(gui::col_text_disabled);
     std::uint32_t ink = active ? gui::get_color_u32(gui::col_text) : dim;
     fan::vec2 c = at + fan::vec2(font * 0.9f, padding.y + font * 0.46f);
     f32_t r = font * 0.28f;
     f32_t thick = std::max(1.5f, font * 0.08f);
-    list->AddCircle(c, r, ink, 20, thick);
-    list->AddLine(c + fan::vec2(r * 0.75f), c + fan::vec2(r * 1.75f), ink, thick);
+    list->add_circle(c, r, ink, 20, thick);
+    list->add_line(c + fan::vec2(r * 0.75f), c + fan::vec2(r * 1.75f), ink, thick);
     if (text->empty() && !active) {
-      list->AddText(at + padding, dim, gui::fit_title(hint, size.x - padding.x - font * 0.5f).c_str());
+      list->add_text(at + padding, dim, gui::fit_title(hint, size.x - padding.x - font * 0.5f).c_str());
     }
     return active;
   }
@@ -2306,7 +1949,7 @@ export namespace fan::graphics::gui {
   inline void active_mark(fan::vec2 min, fan::vec2 max) {
     f32_t half = (max.x - min.x) * 0.16f;
     f32_t x = (min.x + max.x) * 0.5f;
-    gui::get_window_draw_list()->AddRectFilled(fan::vec2(x - half, max.y - 2.f), fan::vec2(x + half, max.y + 1.f),
+    gui::get_window_draw_list()->add_rect_filled(fan::vec2(x - half, max.y - 2.f), fan::vec2(x + half, max.y + 1.f),
       gui::with_style_alpha(gui::widget_palette.accent_hover), 1.5f);
   }
   // the accent to fill something with: a light accent is made darker until white words on it read well
@@ -2377,11 +2020,11 @@ export namespace fan::graphics::gui {
     f32_t inset = std::min(gui::get_font_size() * 0.35f, (max.x - min.x) * 0.25f);
     f32_t thick = std::max(2.f, std::round(gui::get_font_size() * 0.1f));
     // it slides over from the tab open before. From the window's edge: a window that moves takes it along
-    ImGuiID id = tab_line_id();
+    core::id_t id = tab_line_id();
     f32_t window_x = gui::get_window_pos().x;
     f32_t left = window_x + slide_to(id, min.x + inset - window_x);
     f32_t right = window_x + slide_to(id + 1, max.x - inset - window_x);
-    gui::get_window_draw_list()->AddRectFilled(fan::vec2(left, max.y - thick), fan::vec2(right, max.y),
+    gui::get_window_draw_list()->add_rect_filled(fan::vec2(left, max.y - thick), fan::vec2(right, max.y),
       gui::widget_palette.accent_hover, thick * 0.5f);
   }
   // ---- the settings menu's look -----------------------------------------------------------------------------------
@@ -2464,7 +2107,7 @@ export namespace fan::graphics::gui {
     if (!first) {
       gui::dummy(fan::vec2(0.f, space));
       fan::vec2 at = gui::get_cursor_screen_pos();
-      gui::get_window_draw_list()->AddLine(at, at + fan::vec2(gui::get_content_region_avail().x, 0.f), tone::line, 1.f);
+      gui::get_window_draw_list()->add_line(at, at + fan::vec2(gui::get_content_region_avail().x, 0.f), tone::line, 1.f);
       gui::dummy(fan::vec2(0.f, space));
     }
     text_scale_t small(0.8f);
@@ -2504,13 +2147,13 @@ export namespace fan::graphics::gui {
     auto* list = gui::get_window_draw_list();
     f32_t round = height * 0.5f;
     int clicked = -1;
-    list->AddRectFilled(at, at + fan::vec2(width, height), gui::with_style_alpha(tone::field), round);
-    list->AddRect(at, at + fan::vec2(width, height), gui::with_style_alpha(tone::border), round, 0, 1.f);
+    list->add_rect_filled(at, at + fan::vec2(width, height), gui::with_style_alpha(tone::field), round);
+    list->add_rect(at, at + fan::vec2(width, height), gui::with_style_alpha(tone::border), round, 0, 1.f);
     gui::push_id(id);
     if (chosen >= 0 && chosen < count) {
       // the chosen part's fill, sliding over from the one before
-      fan::vec2 a = at + fan::vec2(part * slide_to(ImGui::GetID("##slide"), (f32_t)chosen), 0.f);
-      list->AddRectFilled(a + 3.f, a + fan::vec2(part, height) - 3.f, gui::with_style_alpha(pack_color(accent_fill())), round - 3.f);
+      fan::vec2 a = at + fan::vec2(part * slide_to(core::get_id("##slide"), (f32_t)chosen), 0.f);
+      list->add_rect_filled(a + 3.f, a + fan::vec2(part, height) - 3.f, gui::with_style_alpha(pack_color(accent_fill())), round - 3.f);
     }
     for (int i = 0; i < count; ++i) {
       bool usable = i != unusable;
@@ -2533,11 +2176,11 @@ export namespace fan::graphics::gui {
       }
       fan::vec2 inset(3.f, 3.f);
       if (i != chosen && hovered && usable) {
-        list->AddRectFilled(a + inset, b - inset, gui::with_style_alpha(tone::hover), round - 3.f);
+        list->add_rect_filled(a + inset, b - inset, gui::with_style_alpha(tone::hover), round - 3.f);
       }
       std::string text = gui::fit_title(labels[i], part - 8.f);
       fan::vec2 size = gui::calc_text_size(text);
-      list->AddText(a + (b - a) * 0.5f - size * 0.5f,
+      list->add_text(a + (b - a) * 0.5f - size * 0.5f,
         gui::with_style_alpha(i == chosen ? 0xffffffffu : usable ? 0xffb0b0b0u : 0x60b0b0b0u), text.c_str());
     }
     gui::pop_id();
@@ -2568,12 +2211,7 @@ export namespace fan::graphics::gui::plot {
 
   void setup_axis_format(axis_t idx, std::string_view format);
 
-  void setup_axis_links(axis_t idx, double* min_lnk, double* max_lnk);
-
   void setup_axis_format(axis_t idx, formatter_t formatter, void* data);
-
-  void setup_legend(location_t location, int flags = 0);
-  void setup_finish();
 
   void plot_line(
     str_view_t label,
@@ -2652,7 +2290,6 @@ export namespace fan::graphics::gui::plot {
   void push_style_var(int idx, const fan::vec2& val);
   void pop_style_var(int count = 1);
 
-  void set_next_line_style(const fan::color& col = fan::color(0, 0, 0, -1), f32_t weight = -1.0f);
   void set_next_fill_style(const fan::color& col = fan::color(0, 0, 0, -1), f32_t alpha_mod = -1.0f);
 
   void set_next_marker_style(
@@ -2667,7 +2304,6 @@ export namespace fan::graphics::gui::plot {
   fan::vec2 get_plot_size();
 
   bool is_plot_hovered();
-  bool is_axis_hovered(axis_t axis);
 
   fan::vec2 pixels_to_plot(const fan::vec2& pix, axis_t x_axis = plot_auto, axis_t y_axis = plot_auto);
   fan::vec2 plot_to_pixels(double x, double y, axis_t x_axis = plot_auto, axis_t y_axis = plot_auto);
@@ -2683,16 +2319,9 @@ export namespace fan::graphics::gui::plot {
     std::string_view text
   );
 
-  void tag_x(double x, const fan::color& col, std::string_view text = {});
-
   void tag_y(double y, const fan::color& col, std::string_view text = {});
 
   void plot_text(std::string_view text, double x, double y, const fan::vec2& pix_offset = fan::vec2(0, 0), int flags = 0);
-
-  void plot_dummy(str_view_t label_id, int flags = 0);
-
-  fan::color next_colormap_color();
-  fan::color get_last_item_color();
 
   void setup_axis_ticks(axis_t axis, const double* values, int n_ticks, const char* const labels[] = nullptr, bool keep_default = false);
   void setup_axis_ticks(axis_t axis, double v_min, double v_max, int n_ticks, const char* const labels[] = nullptr, bool keep_default = false);
@@ -2746,21 +2375,6 @@ export namespace fan::graphics::gui::plot {
 #if defined (FAN_AUDIO)
 export namespace fan::graphics::gui {
 
-  /// <summary>
-  /// Draws the specified button, with its position influenced by other GUI elements.
-  /// Plays default hover and click audio piece if none specified.
-  /// </summary>
-  /// <param name="label">Name of the button. Draws the given label next to the button. The label is hideable using "##hidden_label".</param>
-  /// <param name="piece_hover">Audio piece that is played when hovering the button.</param>
-  /// <param name="piece_click">Audio piece that is played when clicking and releasing the button.</param>
-  /// <param name="size">Size of the button (defaults to automatic).</param>
-  /// <returns></returns>
-  bool audio_button(
-    str_view_t label,
-    fan::audio::piece_t piece_hover = fan::audio::piece_invalid,
-    fan::audio::piece_t piece_click = fan::audio::piece_invalid,
-    const fan::vec2& size = fan::vec2(0, 0)
-  );
 } // namespace fan::graphics::gui
 #endif
 
@@ -2824,16 +2438,8 @@ export namespace fan::graphics::gui::gizmo {
     const fan::mat4* bounds_snap = nullptr
   );
 
-  bool is_using();
   bool is_over();
   bool is_using_any();
-
-  void draw_grid(
-    const fan::mat4& view,
-    const fan::mat4& projection,
-    const fan::mat4& matrix,
-    float size
-  );
 
 } // namespace fan::graphics::gui::gizmo
 

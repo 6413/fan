@@ -229,10 +229,10 @@ int main() {
   int prev_rot = 0;
 
   gloco()->m_post_draw.push_back([&] {
-    ImGui::Checkbox("pause", &pause);
+    fan::graphics::gui::core::checkbox("pause", &pause);
 
     static bool shuffle = true;
-    ImGui::Checkbox("shuffle", &shuffle);
+    fan::graphics::gui::core::checkbox("shuffle", &shuffle);
 
     do {
       f32_t rot_count = (angle - prev_angle);
@@ -268,7 +268,7 @@ int main() {
 
     //ImGui::Text(fan::format("rotations:{}", rotation_count).c_str());
     static bool full_speed = false;
-    ImGui::Checkbox("full speed", &full_speed);
+    fan::graphics::gui::core::checkbox("full speed", &full_speed);
 
     if (full_speed && !pause) {
       angle += fan::math::pi / 2;
@@ -276,7 +276,7 @@ int main() {
     }
     else {
       static f32_t speed = 1;
-      ImGui::DragFloat("speed", &speed);
+      fan::graphics::gui::core::drag_float("speed", &speed);
 
       prev_angle = angle;
       if (!pause)
@@ -284,7 +284,7 @@ int main() {
     }
 
     model.draw();
-    ImGui::End();
+    fan::graphics::gui::core::end();
   });
 
   auto& camera = gloco()->camera_get(gloco()->perspective_camera.camera);
@@ -292,7 +292,7 @@ int main() {
   fan::vec2 motion = 0;
   loco.window.add_mouse_motion([&](const auto& d) {
     motion = d.motion;
-    if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
+    if (fan::graphics::gui::core::is_mouse_down(fan::graphics::gui::core::mouse_button_right)) {
       camera.rotate_camera(d.motion);
     }
     });
@@ -302,7 +302,7 @@ int main() {
   loco.loop([&] {
 
     model.fms.x += gloco()->delta_time;
-    ImGui::Begin("window");
+    fan::graphics::gui::core::begin("window");
 
     fan::mat4 rot = fan::mat4(1).rotate(loco.delta_time, 1);
     //global_angle += loco.delta_time;
@@ -313,17 +313,17 @@ int main() {
 
     fan::ray3_t ray = gloco()->convert_mouse_to_ray(camera.position, camera.m_projection, camera.m_view);
 
-    if (!ImGui::IsAnyItemActive()) {
-      if (ImGui::IsKeyDown(ImGuiKey_LeftArrow)) {
+    if (!fan::graphics::gui::core::is_any_item_active()) {
+      if (fan::graphics::gui::core::is_key_down(fan::graphics::gui::core::key_left_arrow)) {
         camera.rotate_camera(fan::vec2(-0.01, 0));
       }
-      if (ImGui::IsKeyDown(ImGuiKey_RightArrow)) {
+      if (fan::graphics::gui::core::is_key_down(fan::graphics::gui::core::key_right_arrow)) {
         camera.rotate_camera(fan::vec2(0.01, 0));
       }
-      if (ImGui::IsKeyDown(ImGuiKey_UpArrow)) {
+      if (fan::graphics::gui::core::is_key_down(fan::graphics::gui::core::key_up_arrow)) {
         camera.rotate_camera(fan::vec2(0, -0.01));
       }
-      if (ImGui::IsKeyDown(ImGuiKey_DownArrow)) {
+      if (fan::graphics::gui::core::is_key_down(fan::graphics::gui::core::key_down_arrow)) {
         camera.rotate_camera(fan::vec2(0, 0.01));
       }
       camera.move(100);

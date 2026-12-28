@@ -36,20 +36,15 @@ export namespace fan::graphics::gui {
 
     std::vector<text_t> floating_texts;
     std::vector<text_t> static_texts;
-    
+
     std::vector<text_t> pending_floating;
     std::vector<text_t> pending_static;
-    
+
     std::vector<f32_t> max_column_widths;
     bool column_widths_dirty = true;
 
-    void set_text_fade_time(f32_t seconds);
     void add_floating(const std::string& text, const fan::color& color = fan::colors::orange);
     void add_static(const std::string& text, const fan::color& color = fan::colors::orange);
-    void clear_static();
-    
-    void queue_floating_formatted(const std::string& raw_text, std::streamsize tab_width, const fan::color& color = fan::colors::orange);
-    void queue_static_formatted(const std::string& raw_text, std::streamsize tab_width, const fan::color& color = fan::colors::orange);
 
     void calculate_max_column_widths();
     std::string format_with_max_widths(const std::vector<std::string>& columns, std::streamsize tab_width);
@@ -86,8 +81,6 @@ export namespace fan::graphics::gui {
     void print_static(const fan::color& color, const Args&... args) {
       add_static(fan::format_args(args...) + "\n", color);
     }
-
-    void clear_static_text();
 
     int render_text_with_background(gui::draw_list_t* draw_list, const std::string& text, const fan::color& color, fan::vec2 position);
     void render();
@@ -130,8 +123,6 @@ export namespace fan::graphics::gui {
     ((text_logger_t*)fan::graphics::ctx().text_logger)->print(fan::colors::green, std::forward<args_t>(args)...);
   }
 
-  void set_text_fade_time(f32_t seconds);
-
   template <typename ...Args>
   void print_static(const Args&... args) {
     ((text_logger_t*)fan::graphics::ctx().text_logger)->print_static(args...);
@@ -142,14 +133,9 @@ export namespace fan::graphics::gui {
     ((text_logger_t*)fan::graphics::ctx().text_logger)->print_static(color, args...);
   }
 
-  void clear_static_text();
 }
 
 export namespace fan {
-  template <typename ...Args>
-  void gprint(const Args&... args) {
-    fan::graphics::gui::print(args...);
-  }
 }
 
 #endif

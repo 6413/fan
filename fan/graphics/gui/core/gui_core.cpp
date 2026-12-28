@@ -12,2077 +12,1894 @@ module;
 #include <stdlib.h>
 #include <string.h>
 #if defined(_WIN32)
-  #define WIN32_LEAN_AND_MEAN
-  #ifndef NOMINMAX
-    #define NOMINMAX
-  #endif
-  #include <windows.h>
-  #include <imm.h>
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <imm.h>
 #endif
 
 module fan.graphics.gui.core;
 
-ImGuiContext* GImGui = NULL;
-void (*GTestItemAdd)(ImGuiID id, const ImRect& bb) = NULL;
-void (*GTestItemInfo)(ImGuiID id, const char* label) = NULL;
+import std;
 
-// in gui_windows.cpp
-namespace ImGui
-{
-    void WindowsNewFrame();             // hovered window, moving, the wheel
-    void WindowsEndFrame();
-    void WindowsRender();
-    void NavNewFrame();
-    void WindowSettingsStartup();
-    void WindowSettingsShutdown();
-}
-void NavAddItem(ImGuiWindow* window, ImGuiID id, const ImRect& rect, ImGuiItemFlags flags);
+namespace fan::graphics::gui::core {
 
-//------------------------------------------------------- memory, text, numbers
+  context_t* gui_context = NULL;
+  void (*g_test_item_add)(id_t id, const fan::rect_t& bb) = NULL;
+  void (*g_test_item_info)(id_t id, const char* label) = NULL;
 
-static ImGuiMemAllocFunc alloc_func = [](size_t size, void*) -> void* { return malloc(size); };
-static ImGuiMemFreeFunc  free_func = [](void* p, void*) { free(p); };
-static void*             alloc_data = NULL;
+  // in gui_windows.cpp
 
-void* ImGui::MemAlloc(size_t size) { return alloc_func(size, alloc_data); }
-void  ImGui::MemFree(void* p) { if (p) free_func(p, alloc_data); }
-void  ImGui::SetAllocatorFunctions(ImGuiMemAllocFunc a, ImGuiMemFreeFunc f, void* user_data) { alloc_func = a; free_func = f; alloc_data = user_data; }
+  void windows_new_frame(); // hovered window, moving, the wheel
+  void windows_end_frame();
+  void windows_render();
+  void nav_new_frame();
+  void window_settings_startup();
+  void window_settings_shutdown();
 
-struct CrcTable
-{
-    ImU32 At[256];
-    constexpr CrcTable() : At()
-    {
-        for (ImU32 i = 0; i < 256; i++)
-        {
-            ImU32 c = i;
-            for (int k = 0; k < 8; k++)
-                c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-            At[i] = c;
-        }
+  void nav_add_item(window_t* window, id_t id, const fan::rect_t& rect, item_flags_t flags);
+
+  //------------------------------------------------------- memory, text, numbers
+
+  static mem_alloc_func alloc_func = [](size_t size, void*) -> void* { return malloc(size); };
+  static mem_free_func free_func = [](void* p, void*) { free(p); };
+  static void* alloc_data = NULL;
+
+  void* mem_alloc(size_t size) { return alloc_func(size, alloc_data); }
+  void mem_free(void* p) {
+    if (p) { free_func(p, alloc_data); }
+  }
+
+  struct crc_table_t {
+    std::uint32_t at[256];
+    constexpr crc_table_t() : at() {
+      for (std::uint32_t i = 0; i < 256; i++) {
+        std::uint32_t c = i;
+        for (int k = 0; k < 8; k++) { c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1; }
+        at[i] = c;
+      }
     }
-};
-static constexpr CrcTable crc_table;
+  };
+  static constexpr crc_table_t crc_table;
 
-ImGuiID ImHashData(const void* data, size_t size, ImGuiID seed)
-{
-    ImU32 crc = ~seed;
-    for (const unsigned char *p = (const unsigned char*)data, *end = p + size; p < end; p++)
-        crc = (crc >> 8) ^ crc_table.At[(crc & 0xFF) ^ *p];
+  id_t hash_data(const void* data, size_t size, id_t seed) {
+    std::uint32_t crc = ~seed;
+    for (const unsigned char *p = (const unsigned char*)data, *end = p + size; p < end; p++) {
+      crc = (crc >> 8) ^ crc_table.at[(crc & 0xFF) ^ *p];
+    }
     return ~crc;
-}
+  }
 
-ImGuiID ImHashStr(const char* text, size_t size, ImGuiID seed)
-{
+  id_t hash_str(const char* text, size_t size, id_t seed) {
     seed = ~seed;
-    ImU32 crc = seed;
+    std::uint32_t crc = seed;
     const char* end = size ? text + size : NULL;
-    for (const char* p = text; end ? p < end : *p != 0; p++)
-    {
-        if (p[0] == '#' && (!end || end - p >= 3) && p[1] == '#' && p[2] == '#')
-            crc = seed;
-        crc = (crc >> 8) ^ crc_table.At[(crc & 0xFF) ^ (unsigned char)*p];
+    for (const char* p = text; end ? p < end : *p != 0; p++) {
+      if (p[0] == '#' && (!end || end - p >= 3) && p[1] == '#' && p[2] == '#') { crc = seed; }
+      crc = (crc >> 8) ^ crc_table.at[(crc & 0xFF) ^ (unsigned char)*p];
     }
     return ~crc;
-}
+  }
 
-int ImFormatStringV(char* buf, size_t size, const char* fmt, va_list args)
-{
+  int format_string_v(char* buf, size_t size, const char* fmt, va_list args) {
     int n = vsnprintf(buf, size, fmt, args);
-    if (buf == NULL)
-        return n;
-    if (n < 0 || n >= (int)size)
-        n = (int)size - 1;
+    if (buf == NULL) { return n; }
+    if (n < 0 || n >= (int)size) { n = (int)size - 1; }
     buf[n] = 0;
     return n;
-}
-int ImFormatString(char* buf, size_t size, const char* fmt, ...)
-{
+  }
+  int format_string(char* buf, size_t size, const char* fmt, ...) {
     va_list args;
     va_start(args, fmt);
-    const int n = ImFormatStringV(buf, size, fmt, args);
+    const int n = format_string_v(buf, size, fmt, args);
     va_end(args);
     return n;
-}
-void ImStrncpy(char* to, const char* from, size_t size)
-{
-    if (size == 0)
-        return;
-    const size_t n = ImMin(strlen(from), size - 1);
+  }
+  void copy_text(char* to, const char* from, size_t size) {
+    if (size == 0) { return; }
+    const size_t n = min_of(strlen(from), size - 1);
     memmove(to, from, n);
     to[n] = 0;
-}
+  }
 
-// what is not a letter comes as one byte of U+FFFD
-int ImTextCharFromUtf8(unsigned int* out, const char* text, const char* end)
-{
+  // what is not a letter comes as one byte of U+FFFD
+  int text_char_from_utf8(unsigned int* out, const char* text, const char* end) {
     const unsigned char* s = (const unsigned char*)text;
     const int n = s[0] < 0x80 ? 1 : s[0] < 0xC2 ? 0 : s[0] < 0xE0 ? 2 : s[0] < 0xF0 ? 3 : s[0] < 0xF5 ? 4 : 0;
-    if (n == 1)
-    {
-        *out = s[0];
-        return s[0] ? 1 : 0;
+    if (n == 1) {
+      *out = s[0];
+      return s[0] ? 1 : 0;
     }
-    *out = IM_UNICODE_CODEPOINT_INVALID;
-    if (n == 0)
-        return 1;
+    *out = unicode_codepoint_invalid;
+    if (n == 0) { return 1; }
     unsigned int c = s[0] & (0xFF >> (n + 1));
-    for (int i = 1; i < n; i++)
-    {
-        if ((end && text + i >= end) || (s[i] & 0xC0) != 0x80)
-            return i;
-        c = c << 6 | (s[i] & 0x3F);
+    for (int i = 1; i < n; i++) {
+      if ((end && text + i >= end) || (s[i] & 0xC0) != 0x80) { return i; }
+      c = c << 6 | (s[i] & 0x3F);
     }
-    if (!(n == 3 && c < 0x800) && !(n == 4 && (c < 0x10000 || c > IM_UNICODE_CODEPOINT_MAX)) && !(c >= 0xD800 && c < 0xE000))
-        *out = c;
+    if (!(n == 3 && c < 0x800) && !(n == 4 && (c < 0x10000 || c > unicode_codepoint_max)) && !(c >= 0xD800 && c < 0xE000)) {
+      *out = c;
+    }
     return n;
-}
-int ImTextCountUtf8BytesFromChar(unsigned int c) { return c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : c <= IM_UNICODE_CODEPOINT_MAX ? 4 : 3; }
-const char* ImTextCharToUtf8(char out[5], unsigned int c)
-{
-    const int n = ImTextCountUtf8BytesFromChar(c);
-    if (c > IM_UNICODE_CODEPOINT_MAX)
-        c = IM_UNICODE_CODEPOINT_INVALID;
-    for (int i = n - 1; i > 0; i--, c >>= 6)
-        out[i] = (char)(0x80 | (c & 0x3F));
+  }
+  int text_count_utf8_bytes_from_char(unsigned int c) {
+    return c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : c <= unicode_codepoint_max ? 4 : 3;
+  }
+  const char* text_char_to_utf8(char out[5], unsigned int c) {
+    const int n = text_count_utf8_bytes_from_char(c);
+    if (c > unicode_codepoint_max) { c = unicode_codepoint_invalid; }
+    for (int i = n - 1; i > 0; i--, c >>= 6) { out[i] = (char)(0x80 | (c & 0x3F)); }
     out[0] = (char)(n == 1 ? c : (0xF00 >> n & 0xFF) | c);
     out[n] = 0;
     return out;
-}
-const char* ImTextFindPreviousUtf8Codepoint(const char* begin, const char* at)
-{
-    while (at > begin)
-        if ((*--at & 0xC0) != 0x80)
-            return at;
+  }
+  const char* text_find_previous_utf8_codepoint(const char* begin, const char* at) {
+    while (at > begin) {
+      if ((*--at & 0xC0) != 0x80) { return at; }
+    }
     return begin;
-}
+  }
 
-const char* ImGui::FormatTemp(const char** end, const char* fmt, va_list args)
-{
-    ImGuiContext& g = *GImGui;
-    if (fmt[0] == '%' && fmt[1] == 's' && fmt[2] == 0)      // as it is, however long
+  const char* format_temp(const char** end, const char* fmt, va_list args) {
+    context_t& g = *gui_context;
+    if (fmt[0] == '%' && fmt[1] == 's' && fmt[2] == 0) // as it is, however long
     {
-        const char* text = va_arg(args, const char*);
-        if (text == NULL)
-            text = "(null)";
-        if (end) *end = text + strlen(text);
-        return text;
+      const char* text = va_arg(args, const char*);
+      if (text == NULL) { text = "(null)"; }
+      if (end) { *end = text + strlen(text); }
+      return text;
     }
     va_list again;
     va_copy(again, args);
-    if (g.TempBuffer.Size < 1024)
-        g.TempBuffer.resize(1024);
-    int n = vsnprintf(g.TempBuffer.Data, (size_t)g.TempBuffer.Size, fmt, args);
-    if (n >= g.TempBuffer.Size)
-    {
-        g.TempBuffer.resize(n + 1);
-        n = vsnprintf(g.TempBuffer.Data, (size_t)g.TempBuffer.Size, fmt, again);
+    if (g.temp_buffer.size < 1024) { g.temp_buffer.resize(1024); }
+    int n = vsnprintf(g.temp_buffer.data, (size_t)g.temp_buffer.size, fmt, args);
+    if (n >= g.temp_buffer.size) {
+      g.temp_buffer.resize(n + 1);
+      n = vsnprintf(g.temp_buffer.data, (size_t)g.temp_buffer.size, fmt, again);
     }
     va_end(again);
-    n = ImMax(n, 0);
-    g.TempBuffer.Data[n] = 0;
-    if (end) *end = g.TempBuffer.Data + n;
-    return g.TempBuffer.Data;
-}
+    n = max_of(n, 0);
+    g.temp_buffer.data[n] = 0;
+    if (end) { *end = g.temp_buffer.data + n; }
+    return g.temp_buffer.data;
+  }
 
-void ImGui::AppendF(ImVector<char>* out, const char* fmt, ...)
-{
+  void append_f(vector_t<char>* out, const char* fmt, ...) {
     va_list args, again;
     va_start(args, fmt);
     va_copy(again, args);
-    const int n = vsnprintf(NULL, 0, fmt, args), at = out->Size;
-    if (n > 0)
-    {
-        out->resize(at + n + 1);
-        vsnprintf(out->Data + at, (size_t)n + 1, fmt, again);
-        out->Size--;
+    const int n = vsnprintf(NULL, 0, fmt, args), at = out->size;
+    if (n > 0) {
+      out->resize(at + n + 1);
+      vsnprintf(out->data + at, (size_t)n + 1, fmt, again);
+      out->size--;
     }
     va_end(again);
     va_end(args);
-}
+  }
 
-ImGuiStorage::Pair* ImGuiStorage::Find(ImGuiID key) const
-{
-    int a = 0, b = Data.Size;
-    while (a < b)
-    {
-        const int m = (a + b) / 2;
-        if (Data.Data[m].Key < key) a = m + 1; else b = m;
+  storage_t::pair_t* storage_t::find(id_t key) const {
+    int a = 0, b = data.size;
+    while (a < b) {
+      const int m = (a + b) / 2;
+      if (data.data[m].key < key) { a = m + 1; }
+      else { b = m; }
     }
-    return a < Data.Size && Data.Data[a].Key == key ? Data.Data + a : NULL;
-}
-ImGuiStorage::Pair* ImGuiStorage::Make(ImGuiID key, bool* added)
-{
-    int a = 0, b = Data.Size;
-    while (a < b)
-    {
-        const int m = (a + b) / 2;
-        if (Data.Data[m].Key < key) a = m + 1; else b = m;
+    return a < data.size && data.data[a].key == key ? data.data + a : NULL;
+  }
+  storage_t::pair_t* storage_t::make(id_t key, bool* added) {
+    int a = 0, b = data.size;
+    while (a < b) {
+      const int m = (a + b) / 2;
+      if (data.data[m].key < key) { a = m + 1; }
+      else { b = m; }
     }
-    *added = a == Data.Size || Data.Data[a].Key != key;
-    if (*added)
-    {
-        Pair p;
-        p.Key = key;
-        p.P = NULL;
-        Data.insert(Data.Data + a, p);
+    *added = a == data.size || data.data[a].key != key;
+    if (*added) {
+      pair_t p;
+      p.key = key;
+      p.P = NULL;
+      data.insert(data.data + a, p);
     }
-    return Data.Data + a;
-}
+    return data.data + a;
+  }
 
-//------------------------------------------------------- input
+  //------------------------------------------------------- input
 
-ImGuiIO::ImGuiIO() { for (int i = 0; i < 5; i++) MouseDownDuration[i] = MouseDownDurationPrev[i] = -1.0f; }
+  io_t::io_t() {
+    for (int i = 0; i < 5; i++) { MouseDownDuration[i] = MouseDownDurationPrev[i] = -1.0f; }
+  }
 
-static ImGuiIO::KeyData* key_data(ImGuiKey key)
-{
-    if (key & ImGuiMod_Mask_)
-        key = key == ImGuiMod_Ctrl ? ImGuiKey_ReservedForModCtrl : key == ImGuiMod_Shift ? ImGuiKey_ReservedForModShift : key == ImGuiMod_Alt ? ImGuiKey_ReservedForModAlt : ImGuiKey_ReservedForModSuper;
-    return &GImGui->IO.KeysData[key - ImGuiKey_NamedKey_BEGIN];
-}
-static int      key_index(ImGuiKey key) { return (int)(key_data(key) - GImGui->IO.KeysData); }
-static bool     is_named(ImGuiKey key) { return (key & ImGuiMod_Mask_) != 0 || (key >= ImGuiKey_NamedKey_BEGIN && key < ImGuiKey_NamedKey_END); }
-static ImGuiKey mouse_key(int button) { return (ImGuiKey)(ImGuiKey_MouseLeft + button); }
+  static io_t::key_data_t* key_data(key_t key) {
+    if (key & mod_mask) {
+      key = key == mod_ctrl    ? key_reserved_for_mod_ctrl
+            : key == mod_shift ? key_reserved_for_mod_shift
+            : key == mod_alt   ? key_reserved_for_mod_alt
+                               : key_reserved_for_mod_super;
+    }
+    return &gui_context->io.KeysData[key - key_named_key_begin];
+  }
+  static int key_index(key_t key) { return (int)(key_data(key) - gui_context->io.KeysData); }
+  static bool is_named(key_t key) { return (key & mod_mask) != 0 || (key >= key_named_key_begin && key < key_named_key_end); }
+  static key_t mouse_key(int button) { return (key_t)(key_mouse_left + button); }
 
-static ImGuiInputEvent* last_event(ImGuiContext& g, ImGuiInputEvent::Type kind, int code)
-{
-    for (int i = g.InputEvents.Size - 1; i >= 0; i--)
-        if (g.InputEvents[i].Kind == kind && g.InputEvents[i].Code == code)
-            return &g.InputEvents[i];
+  static input_event_t* last_event(context_t& g, input_event_t::type_t kind, int code) {
+    for (int i = g.input_events.size - 1; i >= 0; i--) {
+      if (g.input_events[i].kind == kind && g.input_events[i].code == code) { return &g.input_events[i]; }
+    }
     return NULL;
-}
-static void push_event(ImGuiContext& g, ImGuiInputEvent::Type kind, int code, bool down, float x = 0.0f, float y = 0.0f)
-{
-    ImGuiInputEvent e;
-    e.Kind = kind;
-    e.Code = code;
+  }
+  static void push_event(context_t& g, input_event_t::type_t kind, int code, bool down, float x = 0.0f, float y = 0.0f) {
+    input_event_t e;
+    e.kind = kind;
+    e.code = code;
     e.Down = down;
     e.X = x;
     e.Y = y;
-    e.Source = g.EventMouseSource;
-    g.InputEvents.push_back(e);
-}
+    e.source = g.event_mouse_source;
+    g.input_events.push_back(e);
+  }
 
-void ImGuiIO::AddKeyEvent(ImGuiKey key, bool down)
-{
-    if (key == ImGuiKey_None || !is_named(key))
-        return;
-    const ImGuiInputEvent* e = last_event(*Ctx, ImGuiInputEvent::Key, key);
-    if ((e ? e->Down : key_data(key)->Down) != down)
-        push_event(*Ctx, ImGuiInputEvent::Key, key, down);
-}
-void ImGuiIO::AddMousePosEvent(float x, float y)
-{
-    const ImVec2 p(x > -FLT_MAX ? ImFloor(x) : x, y > -FLT_MAX ? ImFloor(y) : y);
-    const ImGuiInputEvent* e = last_event(*Ctx, ImGuiInputEvent::MousePos, 0);
-    if ((e ? ImVec2(e->X, e->Y) : MousePos) != p)
-        push_event(*Ctx, ImGuiInputEvent::MousePos, 0, false, p.x, p.y);
-}
-void ImGuiIO::AddMouseButtonEvent(int button, bool down)
-{
-    if (button < 0 || button >= 5)
-        return;
-    const ImGuiInputEvent* e = last_event(*Ctx, ImGuiInputEvent::MouseButton, button);
-    if ((e ? e->Down : MouseDown[button]) != down)
-        push_event(*Ctx, ImGuiInputEvent::MouseButton, button, down);
-}
-void ImGuiIO::AddMouseWheelEvent(float x, float y) { if (x != 0.0f || y != 0.0f) push_event(*Ctx, ImGuiInputEvent::MouseWheel, 0, false, x, y); }
-void ImGuiIO::AddMouseSourceEvent(ImGuiMouseSource source) { Ctx->EventMouseSource = source; }
-void ImGuiIO::AddFocusEvent(bool focused)
-{
-    const ImGuiInputEvent* e = last_event(*Ctx, ImGuiInputEvent::Focus, 0);
-    if ((e ? e->Down : !AppFocusLost) != focused || !focused)
-        push_event(*Ctx, ImGuiInputEvent::Focus, 0, focused);
-}
-void ImGuiIO::AddInputCharacter(unsigned int c) { if (c != 0) push_event(*Ctx, ImGuiInputEvent::Char, (int)c, false); }
-void ImGuiIO::AddInputCharactersUTF8(const char* text)
-{
-    while (*text)
-    {
-        unsigned int c = 0;
-        text += ImTextCharFromUtf8(&c, text, NULL);
-        AddInputCharacter(c);
+  void io_t::add_key_event(key_t key, bool down) {
+    if (key == key_none || !is_named(key)) { return; }
+    const input_event_t* e = last_event(*Ctx, input_event_t::key, key);
+    if ((e ? e->Down : key_data(key)->Down) != down) { push_event(*Ctx, input_event_t::key, key, down); }
+  }
+  void io_t::add_mouse_pos_event(float x, float y) {
+    const fan::vec2 p(x > -FLT_MAX ? floor(x) : x, y > -FLT_MAX ? floor(y) : y);
+    const input_event_t* e = last_event(*Ctx, input_event_t::mouse_pos, 0);
+    if ((e ? fan::vec2(e->X, e->Y) : MousePos) != p) { push_event(*Ctx, input_event_t::mouse_pos, 0, false, p.x, p.y); }
+  }
+  void io_t::add_mouse_button_event(int button, bool down) {
+    if (button < 0 || button >= 5) { return; }
+    const input_event_t* e = last_event(*Ctx, input_event_t::mouse_button, button);
+    if ((e ? e->Down : MouseDown[button]) != down) { push_event(*Ctx, input_event_t::mouse_button, button, down); }
+  }
+  void io_t::add_mouse_wheel_event(float x, float y) {
+    if (x != 0.0f || y != 0.0f) { push_event(*Ctx, input_event_t::mouse_wheel, 0, false, x, y); }
+  }
+  void io_t::add_mouse_source_event(mouse_source_t source) { Ctx->event_mouse_source = source; }
+  void io_t::add_focus_event(bool focused) {
+    const input_event_t* e = last_event(*Ctx, input_event_t::focus, 0);
+    if ((e ? e->Down : !AppFocusLost) != focused || !focused) { push_event(*Ctx, input_event_t::focus, 0, focused); }
+  }
+  void io_t::add_input_character(unsigned int c) {
+    if (c != 0) { push_event(*Ctx, input_event_t::char_, (int)c, false); }
+  }
+  void io_t::clear_input_keys() {
+    for (int i = 0; i < key_named_key_count; i++) {
+      if (i < key_mouse_left - key_named_key_begin || i > key_mouse_wheel_y - key_named_key_begin) {
+        KeysData[i] = io_t::key_data_t();
+      }
     }
-}
-void ImGuiIO::ClearEventsQueue() { Ctx->InputEvents.clear(); }
-void ImGuiIO::ClearInputKeys()
-{
-    for (int i = 0; i < ImGuiKey_NamedKey_COUNT; i++)
-        if (i < ImGuiKey_MouseLeft - ImGuiKey_NamedKey_BEGIN || i > ImGuiKey_MouseWheelY - ImGuiKey_NamedKey_BEGIN)
-            KeysData[i] = KeyData();
     KeyCtrl = KeyShift = KeyAlt = KeySuper = false;
-    Ctx->KeyMods = 0;
+    Ctx->key_mods = 0;
     InputQueueCharacters.resize(0);
-}
-void ImGuiIO::ClearInputMouse()
-{
-    MousePos = ImVec2(-FLT_MAX, -FLT_MAX);
-    for (int i = 0; i < 5; i++)
-    {
-        MouseDown[i] = false;
-        MouseDownDuration[i] = MouseDownDurationPrev[i] = -1.0f;
-        KeysData[ImGuiKey_MouseLeft - ImGuiKey_NamedKey_BEGIN + i] = KeyData();
+  }
+  void io_t::clear_input_mouse() {
+    MousePos = fan::vec2(-FLT_MAX, -FLT_MAX);
+    for (int i = 0; i < 5; i++) {
+      MouseDown[i] = false;
+      MouseDownDuration[i] = MouseDownDurationPrev[i] = -1.0f;
+      KeysData[key_mouse_left - key_named_key_begin + i] = io_t::key_data_t();
     }
     MouseWheel = MouseWheelH = 0.0f;
-}
+  }
 
-static bool can_type(const ImGuiIO& io, ImGuiKey key)
-{
-    if (io.KeyCtrl && !io.KeyAlt)
-        return false;
-    return key == ImGuiKey_Space || (key >= ImGuiKey_0 && key <= ImGuiKey_Z) || (key >= ImGuiKey_Apostrophe && key <= ImGuiKey_GraveAccent) || (key >= ImGuiKey_Keypad0 && key <= ImGuiKey_KeypadAdd) || key == ImGuiKey_KeypadEqual;
-}
+  static bool can_type(const io_t& io, key_t key) {
+    if (io.KeyCtrl && !io.KeyAlt) { return false; }
+    return key == key_space || (key >= key_0 && key <= key_z) || (key >= key_apostrophe && key <= key_grave_accent) ||
+           (key >= key_keypad0 && key <= key_keypad_add) || key == key_keypad_equal;
+  }
 
-// Takes the events in. What would be lost within one frame (a click shorter than a frame, moving before a click) waits
-// for the next one
-static void take_events()
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiIO& io = g.IO;
+  // Takes the events in. What would be lost within one frame (a click shorter than a frame, moving before a click) waits
+  // for the next one
+  static void take_events() {
+    context_t& g = *gui_context;
+    io_t& io = g.io;
     const bool one_by_one = io.ConfigInputTrickleEventQueue, typing = one_by_one && io.WantTextInput;
     bool moved = false, wheeled = false, keyed = false, other_key = false, typed = false;
     int buttons = 0, n = 0;
-    ImU64 keys[4] = {};
-    for (; n < g.InputEvents.Size; n++)
-    {
-        const ImGuiInputEvent& e = g.InputEvents[n];
-        if (e.Kind == ImGuiInputEvent::MousePos)
-        {
-            if (one_by_one && (buttons || wheeled || keyed || typed))
-                break;
-            io.MousePos = ImVec2(e.X, e.Y);
-            io.MouseSource = e.Source;
-            moved = true;
-        }
-        else if (e.Kind == ImGuiInputEvent::MouseButton)
-        {
-            if (one_by_one && ((buttons & (1 << e.Code)) || wheeled || (e.Source == ImGuiMouseSource_TouchScreen && moved)))
-                break;
-            io.MouseDown[e.Code] = e.Down;
-            io.MouseSource = e.Source;
-            buttons |= 1 << e.Code;
-        }
-        else if (e.Kind == ImGuiInputEvent::MouseWheel)
-        {
-            if (one_by_one && (moved || buttons))
-                break;
-            io.MouseWheelH += e.X;
-            io.MouseWheel += e.Y;
-            io.MouseSource = e.Source;
-            wheeled = true;
-        }
-        else if (e.Kind == ImGuiInputEvent::Key)
-        {
-            if (io.ConfigFlags & ImGuiConfigFlags_NoKeyboard)
-                continue;
-            ImGuiIO::KeyData* key = key_data((ImGuiKey)e.Code);
-            const int i = key_index((ImGuiKey)e.Code);
-            const bool types = can_type(io, (ImGuiKey)e.Code);
-            if (one_by_one && key->Down != e.Down && ((keys[i / 64] >> (i % 64) & 1) || buttons))
-                break;
-            if (typing && typed && !types)
-                break;
-            key->Down = e.Down;
-            keys[i / 64] |= 1ull << (i % 64);
-            keyed = true;
-            other_key |= typing && !types;
-        }
-        else if (e.Kind == ImGuiInputEvent::Char)
-        {
-            if (io.ConfigFlags & ImGuiConfigFlags_NoKeyboard)
-                continue;
-            if (one_by_one && (buttons || moved || wheeled || other_key))
-                break;
-            io.InputQueueCharacters.push_back(e.Code <= IM_UNICODE_CODEPOINT_MAX ? (ImWchar)e.Code : IM_UNICODE_CODEPOINT_INVALID);
-            typed |= typing;
-        }
-        else if (e.Kind == ImGuiInputEvent::Focus)
-            io.AppFocusLost = !e.Down;
+    std::uint64_t keys[4] = {};
+    for (; n < g.input_events.size; n++) {
+      const input_event_t& e = g.input_events[n];
+      if (e.kind == input_event_t::mouse_pos) {
+        if (one_by_one && (buttons || wheeled || keyed || typed)) { break; }
+        io.MousePos = fan::vec2(e.X, e.Y);
+        io.MouseSource = e.source;
+        moved = true;
+      }
+      else if (e.kind == input_event_t::mouse_button) {
+        if (one_by_one && ((buttons & (1 << e.code)) || wheeled || (e.source == mouse_source_touch_screen && moved))) { break; }
+        io.MouseDown[e.code] = e.Down;
+        io.MouseSource = e.source;
+        buttons |= 1 << e.code;
+      }
+      else if (e.kind == input_event_t::mouse_wheel) {
+        if (one_by_one && (moved || buttons)) { break; }
+        io.MouseWheelH += e.X;
+        io.MouseWheel += e.Y;
+        io.MouseSource = e.source;
+        wheeled = true;
+      }
+      else if (e.kind == input_event_t::key) {
+        if (io.ConfigFlags & config_flags_no_keyboard) { continue; }
+        io_t::key_data_t* key = key_data((key_t)e.code);
+        const int i = key_index((key_t)e.code);
+        const bool types = can_type(io, (key_t)e.code);
+        if (one_by_one && key->Down != e.Down && ((keys[i / 64] >> (i % 64) & 1) || buttons)) { break; }
+        if (typing && typed && !types) { break; }
+        key->Down = e.Down;
+        keys[i / 64] |= 1ull << (i % 64);
+        keyed = true;
+        other_key |= typing && !types;
+      }
+      else if (e.kind == input_event_t::char_) {
+        if (io.ConfigFlags & config_flags_no_keyboard) { continue; }
+        if (one_by_one && (buttons || moved || wheeled || other_key)) { break; }
+        io.InputQueueCharacters.push_back(e.code <= unicode_codepoint_max ? (code_t)e.code : unicode_codepoint_invalid);
+        typed |= typing;
+      }
+      else if (e.kind == input_event_t::focus) { io.AppFocusLost = !e.Down; }
     }
-    if (n == g.InputEvents.Size)
-        g.InputEvents.resize(0);
-    else if (n > 0)
-    {
-        memmove((void*)g.InputEvents.Data, g.InputEvents.Data + n, (size_t)(g.InputEvents.Size - n) * sizeof(ImGuiInputEvent));
-        g.InputEvents.Size -= n;
+    if (n == g.input_events.size) { g.input_events.resize(0); }
+    else if (n > 0) {
+      memmove((void*)g.input_events.data, g.input_events.data + n, (size_t)(g.input_events.size - n) * sizeof(input_event_t));
+      g.input_events.size -= n;
     }
-    if (io.AppFocusLost)
-    {
-        io.ClearInputKeys();
-        io.ClearInputMouse();
+    if (io.AppFocusLost) {
+      io.clear_input_keys();
+      io.clear_input_mouse();
     }
-}
+  }
 
-static void update_keys()
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiIO& io = g.IO;
-    for (int i = 0; i < 5; i++)
-        key_data(mouse_key(i))->Down = io.MouseDown[i];
-    key_data(ImGuiKey_MouseWheelX)->Down = io.MouseWheelH != 0.0f;
-    key_data(ImGuiKey_MouseWheelY)->Down = io.MouseWheel != 0.0f;
-    io.KeyCtrl = key_data(ImGuiMod_Ctrl)->Down;
-    io.KeyShift = key_data(ImGuiMod_Shift)->Down;
-    io.KeyAlt = key_data(ImGuiMod_Alt)->Down;
-    io.KeySuper = key_data(ImGuiMod_Super)->Down;
-    g.KeyMods = (io.KeyCtrl ? ImGuiMod_Ctrl : 0) | (io.KeyShift ? ImGuiMod_Shift : 0) | (io.KeyAlt ? ImGuiMod_Alt : 0) | (io.KeySuper ? ImGuiMod_Super : 0);
-    for (int i = 0; i < ImGuiKey_NamedKey_COUNT; i++)
-    {
-        ImGuiIO::KeyData& key = io.KeysData[i];
-        key.DownDurationPrev = key.DownDuration;
-        key.DownDuration = !key.Down ? -1.0f : key.DownDuration < 0.0f ? 0.0f : key.DownDuration + io.DeltaTime;
-        g.KeyOwner[i] = g.KeyOwnerNext[i];
-        if (!key.Down)
-            g.KeyOwnerNext[i] = ImGuiKeyOwner_NoOwner;
+  static void update_keys() {
+    context_t& g = *gui_context;
+    io_t& io = g.io;
+    for (int i = 0; i < 5; i++) { key_data(mouse_key(i))->Down = io.MouseDown[i]; }
+    key_data(key_mouse_wheel_x)->Down = io.MouseWheelH != 0.0f;
+    key_data(key_mouse_wheel_y)->Down = io.MouseWheel != 0.0f;
+    io.KeyCtrl = key_data(mod_ctrl)->Down;
+    io.KeyShift = key_data(mod_shift)->Down;
+    io.KeyAlt = key_data(mod_alt)->Down;
+    io.KeySuper = key_data(mod_super)->Down;
+    g.key_mods =
+      (io.KeyCtrl ? mod_ctrl : 0) | (io.KeyShift ? mod_shift : 0) | (io.KeyAlt ? mod_alt : 0) | (io.KeySuper ? mod_super : 0);
+    for (int i = 0; i < key_named_key_count; i++) {
+      io_t::key_data_t& key = io.KeysData[i];
+      key.DownDurationPrev = key.DownDuration;
+      key.DownDuration = !key.Down ? -1.0f : key.DownDuration < 0.0f ? 0.0f : key.DownDuration + io.DeltaTime;
+      g.key_owner[i] = g.key_owner_next[i];
+      if (!key.Down) { g.key_owner_next[i] = key_owner_no_owner; }
     }
-}
+  }
 
-static void update_mouse()
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiIO& io = g.IO;
-    if (ImGui::IsMousePosValid(&io.MousePos))
-        io.MousePos = g.MouseLastValidPos = ImFloor(io.MousePos);
-    io.MouseDelta = ImGui::IsMousePosValid(&io.MousePos) && ImGui::IsMousePosValid(&io.MousePosPrev) ? io.MousePos - io.MousePosPrev : ImVec2(0, 0);
-    const float still = io.MouseSource == ImGuiMouseSource_Mouse ? 2.0f : 3.0f;
-    g.MouseStationaryTimer = ImLengthSqr(io.MouseDelta) <= still * still ? g.MouseStationaryTimer + io.DeltaTime : 0.0f;
-    if (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)
-        g.NavDisableMouseHover = false;
-    for (int i = 0; i < 5; i++)
-    {
-        io.MouseClicked[i] = io.MouseDown[i] && io.MouseDownDuration[i] < 0.0f;
-        io.MouseReleased[i] = !io.MouseDown[i] && io.MouseDownDuration[i] >= 0.0f;
-        io.MouseClickedCount[i] = 0;
-        io.MouseDownDurationPrev[i] = io.MouseDownDuration[i];
-        io.MouseDownDuration[i] = !io.MouseDown[i] ? -1.0f : io.MouseDownDuration[i] < 0.0f ? 0.0f : io.MouseDownDuration[i] + io.DeltaTime;
-        const ImVec2 from_click = ImGui::IsMousePosValid(&io.MousePos) ? io.MousePos - io.MouseClickedPos[i] : ImVec2(0, 0);
-        if (io.MouseClicked[i])
-        {
-            const bool again = (float)(g.Time - io.MouseClickedTime[i]) < io.MouseDoubleClickTime && ImLengthSqr(from_click) < io.MouseDoubleClickMaxDist * io.MouseDoubleClickMaxDist;
-            io.MouseClickedLastCount[i] = again ? io.MouseClickedLastCount[i] + 1 : 1;
-            io.MouseClickedCount[i] = io.MouseClickedLastCount[i];
-            io.MouseClickedTime[i] = g.Time;
-            io.MouseClickedPos[i] = io.MousePos;
-            io.MouseDragMaxDistanceSqr[i] = 0.0f;
-            g.NavDisableMouseHover = false;
-        }
-        else if (io.MouseDown[i])
-            io.MouseDragMaxDistanceSqr[i] = ImMax(io.MouseDragMaxDistanceSqr[i], ImLengthSqr(from_click));
-        io.MouseDoubleClicked[i] = io.MouseClickedCount[i] == 2;
+  static void update_mouse() {
+    context_t& g = *gui_context;
+    io_t& io = g.io;
+    if (is_mouse_pos_valid(&io.MousePos)) { io.MousePos = g.mouse_last_valid_pos = floor(io.MousePos); }
+    io.MouseDelta =
+      is_mouse_pos_valid(&io.MousePos) && is_mouse_pos_valid(&io.MousePosPrev) ? io.MousePos - io.MousePosPrev : fan::vec2(0, 0);
+    const float still = io.MouseSource == mouse_source_mouse ? 2.0f : 3.0f;
+    g.mouse_stationary_timer = io.MouseDelta.length_squared() <= still * still ? g.mouse_stationary_timer + io.DeltaTime : 0.0f;
+    if (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f) { g.nav_disable_mouse_hover = false; }
+    for (int i = 0; i < 5; i++) {
+      io.MouseClicked[i] = io.MouseDown[i] && io.MouseDownDuration[i] < 0.0f;
+      io.MouseReleased[i] = !io.MouseDown[i] && io.MouseDownDuration[i] >= 0.0f;
+      io.MouseClickedCount[i] = 0;
+      io.MouseDownDurationPrev[i] = io.MouseDownDuration[i];
+      io.MouseDownDuration[i] = !io.MouseDown[i]                 ? -1.0f
+                                : io.MouseDownDuration[i] < 0.0f ? 0.0f
+                                                                 : io.MouseDownDuration[i] + io.DeltaTime;
+      const fan::vec2 from_click = is_mouse_pos_valid(&io.MousePos) ? io.MousePos - io.MouseClickedPos[i] : fan::vec2(0, 0);
+      if (io.MouseClicked[i]) {
+        const bool again = (float)(g.time - io.MouseClickedTime[i]) < io.MouseDoubleClickTime &&
+                           from_click.length_squared() < io.MouseDoubleClickMaxDist * io.MouseDoubleClickMaxDist;
+        io.MouseClickedLastCount[i] = again ? io.MouseClickedLastCount[i] + 1 : 1;
+        io.MouseClickedCount[i] = io.MouseClickedLastCount[i];
+        io.MouseClickedTime[i] = g.time;
+        io.MouseClickedPos[i] = io.MousePos;
+        io.MouseDragMaxDistanceSqr[i] = 0.0f;
+        g.nav_disable_mouse_hover = false;
+      }
+      else if (io.MouseDown[i]) { io.MouseDragMaxDistanceSqr[i] = max_of(io.MouseDragMaxDistanceSqr[i], from_click.length_squared()); }
+      io.MouseDoubleClicked[i] = io.MouseClickedCount[i] == 2;
     }
-}
+  }
 
-// a key somebody took is only theirs
-static bool may_use(ImGuiKey key, ImGuiID owner)
-{
-    if (owner == ImGuiKeyOwner_Any)
-        return true;
-    const ImGuiID has = GImGui->KeyOwner[key_index(key)];
-    return has == owner || has == ImGuiKeyOwner_NoOwner;
-}
+  // a key somebody took is only theirs
+  static bool may_use(key_t key, id_t owner) {
+    if (owner == key_owner_any) { return true; }
+    const id_t has = gui_context->key_owner[key_index(key)];
+    return has == owner || has == key_owner_no_owner;
+  }
 
-int ImGui::CalcTypematicRepeatAmount(float t0, float t1, float delay, float rate)
-{
-    if (t1 == 0.0f)
-        return 1;
-    if (t0 >= t1)
-        return 0;
-    if (rate <= 0.0f)
-        return t0 < delay && t1 >= delay;
+  int calc_typematic_repeat_amount(float t0, float t1, float delay, float rate) {
+    if (t1 == 0.0f) { return 1; }
+    if (t0 >= t1) { return 0; }
+    if (rate <= 0.0f) { return t0 < delay && t1 >= delay; }
     return (t1 < delay ? -1 : (int)((t1 - delay) / rate)) - (t0 < delay ? -1 : (int)((t0 - delay) / rate));
-}
+  }
 
-bool ImGui::IsKeyDown(ImGuiKey key, ImGuiID owner) { return is_named(key) && key_data(key)->Down && may_use(key, owner); }
-bool ImGui::IsKeyDown(ImGuiKey key) { return IsKeyDown(key, ImGuiKeyOwner_Any); }
-bool ImGui::IsKeyPressed(ImGuiKey key, ImGuiInputFlags flags, ImGuiID owner)
-{
-    if (!is_named(key))
-        return false;
-    const ImGuiIO& io = GImGui->IO;
+  bool is_key_down(key_t key, id_t owner) { return is_named(key) && key_data(key)->Down && may_use(key, owner); }
+  bool is_key_down(key_t key) { return is_key_down(key, key_owner_any); }
+  bool is_key_pressed(key_t key, input_flags_t flags, id_t owner) {
+    if (!is_named(key)) { return false; }
+    const io_t& io = gui_context->io;
     const float t = key_data(key)->DownDuration;
-    if (t < 0.0f || !may_use(key, owner))
-        return false;
-    if (t == 0.0f)
-        return true;
-    return (flags & ImGuiInputFlags_Repeat) && t > io.KeyRepeatDelay && CalcTypematicRepeatAmount(t - io.DeltaTime, t, io.KeyRepeatDelay, io.KeyRepeatRate) > 0;
-}
-bool ImGui::IsKeyPressed(ImGuiKey key, bool repeat) { return IsKeyPressed(key, repeat ? ImGuiInputFlags_Repeat : 0, ImGuiKeyOwner_Any); }
-bool ImGui::IsKeyReleased(ImGuiKey key) { return is_named(key) && key_data(key)->DownDurationPrev >= 0.0f && !key_data(key)->Down; }
-bool ImGui::IsKeyChordPressed(ImGuiKeyChord chord, bool repeat)
-{
-    return GImGui->KeyMods == (chord & ImGuiMod_Mask_) && IsKeyPressed((ImGuiKey)(chord & ~ImGuiMod_Mask_), repeat);
-}
-void ImGui::SetKeyOwner(ImGuiKey key, ImGuiID owner, ImGuiInputFlags) { GImGui->KeyOwner[key_index(key)] = GImGui->KeyOwnerNext[key_index(key)] = owner; }
-void ImGui::SetItemKeyOwner(ImGuiKey key)
-{
-    ImGuiContext& g = *GImGui;
-    if (g.LastItemData.ID != 0 && (g.HoveredId == g.LastItemData.ID || g.ActiveId == g.LastItemData.ID))
-        SetKeyOwner(key, g.LastItemData.ID);
-}
-float ImGui::GetNavTweakPressedAmount(ImGuiAxis axis)
-{
-    const ImGuiKey less = axis == ImGuiAxis_X ? ImGuiKey_LeftArrow : ImGuiKey_UpArrow, more = axis == ImGuiAxis_X ? ImGuiKey_RightArrow : ImGuiKey_DownArrow;
-    const ImGuiIO& io = GImGui->IO;
-    auto amount = [&](ImGuiKey key) { const float t = key_data(key)->DownDuration; return t < 0.0f ? 0.0f : (float)CalcTypematicRepeatAmount(t - io.DeltaTime, t, io.KeyRepeatDelay * 0.72f, io.KeyRepeatRate * 0.30f); };
+    if (t < 0.0f || !may_use(key, owner)) { return false; }
+    if (t == 0.0f) { return true; }
+    return (flags & input_flags_repeat) && t > io.KeyRepeatDelay &&
+           calc_typematic_repeat_amount(t - io.DeltaTime, t, io.KeyRepeatDelay, io.KeyRepeatRate) > 0;
+  }
+  bool is_key_pressed(key_t key, bool repeat) { return is_key_pressed(key, repeat ? input_flags_repeat : 0, key_owner_any); }
+  bool is_key_released(key_t key) { return is_named(key) && key_data(key)->DownDurationPrev >= 0.0f && !key_data(key)->Down; }
+  bool is_key_chord_pressed(key_chord_t chord, bool repeat) {
+    return gui_context->key_mods == (chord & mod_mask) && is_key_pressed((key_t)(chord & ~mod_mask), repeat);
+  }
+  void set_key_owner(key_t key, id_t owner, input_flags_t) {
+    gui_context->key_owner[key_index(key)] = gui_context->key_owner_next[key_index(key)] = owner;
+  }
+  float get_nav_tweak_pressed_amount(axis_t axis) {
+    const key_t less = axis == axis_x ? key_left_arrow : key_up_arrow, more = axis == axis_x ? key_right_arrow : key_down_arrow;
+    const io_t& io = gui_context->io;
+    auto amount = [&](key_t key) {
+      const float t = key_data(key)->DownDuration;
+      return t < 0.0f
+               ? 0.0f
+               : (float)calc_typematic_repeat_amount(t - io.DeltaTime, t, io.KeyRepeatDelay * 0.72f, io.KeyRepeatRate * 0.30f);
+    };
     return amount(more) - amount(less);
-}
+  }
 
-bool ImGui::IsMouseDown(ImGuiMouseButton button, ImGuiID owner) { return GImGui->IO.MouseDown[button] && may_use(mouse_key(button), owner); }
-bool ImGui::IsMouseDown(ImGuiMouseButton button) { return GImGui->IO.MouseDown[button]; }
-bool ImGui::IsMouseClicked(ImGuiMouseButton button, ImGuiInputFlags flags, ImGuiID owner)
-{
-    const ImGuiIO& io = GImGui->IO;
+  bool is_mouse_down(mouse_button_t button, id_t owner) {
+    return gui_context->io.MouseDown[button] && may_use(mouse_key(button), owner);
+  }
+  bool is_mouse_down(mouse_button_t button) { return gui_context->io.MouseDown[button]; }
+  bool is_mouse_clicked(mouse_button_t button, input_flags_t flags, id_t owner) {
+    const io_t& io = gui_context->io;
     const float t = io.MouseDownDuration[button];
-    if (t < 0.0f || !may_use(mouse_key(button), owner))
-        return false;
-    return t == 0.0f || ((flags & ImGuiInputFlags_Repeat) && t > io.KeyRepeatDelay && CalcTypematicRepeatAmount(t - io.DeltaTime, t, io.KeyRepeatDelay, io.KeyRepeatRate) > 0);
-}
-bool ImGui::IsMouseClicked(ImGuiMouseButton button, bool repeat) { return IsMouseClicked(button, repeat ? ImGuiInputFlags_Repeat : 0, ImGuiKeyOwner_Any); }
-bool ImGui::IsMouseReleased(ImGuiMouseButton button) { return GImGui->IO.MouseReleased[button]; }
-bool ImGui::IsMouseDoubleClicked(ImGuiMouseButton button, ImGuiID owner) { return GImGui->IO.MouseClickedCount[button] == 2 && may_use(mouse_key(button), owner); }
-bool ImGui::IsMouseDoubleClicked(ImGuiMouseButton button) { return GImGui->IO.MouseClickedCount[button] == 2; }
-bool ImGui::IsMouseHoveringRect(const ImVec2& min, const ImVec2& max, bool clip)
-{
-    ImGuiContext& g = *GImGui;
-    ImRect r(min, max);
-    if (clip && g.CurrentWindow)
-        r.ClipWith(g.CurrentWindow->ClipRect);
-    const ImVec2 pad = g.Style.TouchExtraPadding;
-    return ImRect(r.Min - pad, r.Max + pad).Contains(g.IO.MousePos) && g.MainViewport.GetMainRect().Overlaps(r);
-}
-bool   ImGui::IsMousePosValid(const ImVec2* p) { if (!p) p = &GImGui->IO.MousePos; return p->x >= -256000.0f && p->y >= -256000.0f; }
-ImVec2 ImGui::GetMousePos() { return GImGui->IO.MousePos; }
-bool   ImGui::IsMouseDragPastThreshold(ImGuiMouseButton button, float threshold)
-{
-    const ImGuiIO& io = GImGui->IO;
+    if (t < 0.0f || !may_use(mouse_key(button), owner)) { return false; }
+    return t == 0.0f || ((flags & input_flags_repeat) && t > io.KeyRepeatDelay &&
+                          calc_typematic_repeat_amount(t - io.DeltaTime, t, io.KeyRepeatDelay, io.KeyRepeatRate) > 0);
+  }
+  bool is_mouse_clicked(mouse_button_t button, bool repeat) {
+    return is_mouse_clicked(button, repeat ? input_flags_repeat : 0, key_owner_any);
+  }
+  bool is_mouse_released(mouse_button_t button) { return gui_context->io.MouseReleased[button]; }
+  bool is_mouse_double_clicked(mouse_button_t button, id_t owner) {
+    return gui_context->io.MouseClickedCount[button] == 2 && may_use(mouse_key(button), owner);
+  }
+  bool is_mouse_double_clicked(mouse_button_t button) { return gui_context->io.MouseClickedCount[button] == 2; }
+  bool is_mouse_hovering_rect(const fan::vec2& min, const fan::vec2& max, bool clip) {
+    context_t& g = *gui_context;
+    fan::rect_t r(min, max);
+    if (clip && g.current_window) { r.clip_with(g.current_window->clip_rect); }
+    const fan::vec2 pad = g.style.TouchExtraPadding;
+    return fan::rect_t(r.min - pad, r.max + pad).contains(g.io.MousePos) && g.main_viewport.get_main_rect().overlaps(r);
+  }
+  bool is_mouse_pos_valid(const fan::vec2* p) {
+    if (!p) { p = &gui_context->io.MousePos; }
+    return p->x >= -256000.0f && p->y >= -256000.0f;
+  }
+  fan::vec2 get_mouse_pos() { return gui_context->io.MousePos; }
+  bool is_mouse_drag_past_threshold(mouse_button_t button, float threshold) {
+    const io_t& io = gui_context->io;
     threshold = threshold < 0.0f ? io.MouseDragThreshold : threshold;
     return io.MouseDragMaxDistanceSqr[button] >= threshold * threshold;
-}
-bool   ImGui::IsMouseDragging(ImGuiMouseButton button, float threshold) { return GImGui->IO.MouseDown[button] && IsMouseDragPastThreshold(button, threshold); }
-ImVec2 ImGui::GetMouseDragDelta(ImGuiMouseButton button, float threshold)
-{
-    const ImGuiIO& io = GImGui->IO;
-    if ((io.MouseDown[button] || io.MouseReleased[button]) && IsMouseDragPastThreshold(button, threshold) && IsMousePosValid(&io.MousePos) && IsMousePosValid(&io.MouseClickedPos[button]))
-        return io.MousePos - io.MouseClickedPos[button];
-    return ImVec2(0, 0);
-}
-void ImGui::ResetMouseDragDelta(ImGuiMouseButton button) { GImGui->IO.MouseClickedPos[button] = GImGui->IO.MousePos; }
-ImGuiMouseCursor ImGui::GetMouseCursor() { return GImGui->MouseCursor; }
-void ImGui::SetMouseCursor(ImGuiMouseCursor cursor) { GImGui->MouseCursor = cursor; }
-void ImGui::SetNextFrameWantCaptureMouse(bool want) { GImGui->WantCaptureMouseNextFrame = want; }
+  }
+  bool is_mouse_dragging(mouse_button_t button, float threshold) {
+    return gui_context->io.MouseDown[button] && is_mouse_drag_past_threshold(button, threshold);
+  }
+  fan::vec2 get_mouse_drag_delta(mouse_button_t button, float threshold) {
+    const io_t& io = gui_context->io;
+    if ((io.MouseDown[button] || io.MouseReleased[button]) && is_mouse_drag_past_threshold(button, threshold) &&
+        is_mouse_pos_valid(&io.MousePos) && is_mouse_pos_valid(&io.MouseClickedPos[button])) {
+      return io.MousePos - io.MouseClickedPos[button];
+    }
+    return fan::vec2(0, 0);
+  }
+  void reset_mouse_drag_delta(mouse_button_t button) { gui_context->io.MouseClickedPos[button] = gui_context->io.MousePos; }
+  mouse_cursor_t get_mouse_cursor() { return gui_context->mouse_cursor; }
+  void set_mouse_cursor(mouse_cursor_t cursor) { gui_context->mouse_cursor = cursor; }
+  void set_next_frame_want_capture_mouse(bool want) { gui_context->want_capture_mouse_next_frame = want; }
 
-const char* ImGui::GetClipboardText() { ImGuiContext& g = *GImGui; return g.PlatformIO.Platform_GetClipboardTextFn ? g.PlatformIO.Platform_GetClipboardTextFn(&g) : ""; }
-void ImGui::SetClipboardText(const char* text) { ImGuiContext& g = *GImGui; if (g.PlatformIO.Platform_SetClipboardTextFn) g.PlatformIO.Platform_SetClipboardTextFn(&g, text); }
+  const char* get_clipboard_text() {
+    context_t& g = *gui_context;
+    return g.platform_io.platform_get_clipboard_text_fn ? g.platform_io.platform_get_clipboard_text_fn(&g) : "";
+  }
+  void set_clipboard_text(const char* text) {
+    context_t& g = *gui_context;
+    if (g.platform_io.platform_set_clipboard_text_fn) { g.platform_io.platform_set_clipboard_text_fn(&g, text); }
+  }
 
-//------------------------------------------------------- the frame
+  //------------------------------------------------------- the frame
 
-static void set_ime_position(ImGuiContext* ctx, ImGuiViewport* viewport, ImGuiPlatformImeData* data);
+  static void set_ime_position(context_t* ctx, viewport_t* viewport, platform_ime_data_t* data);
 
-ImGuiContext* ImGui::CreateContext(ImFontAtlas* atlas)
-{
-    ImGuiContext* before = GImGui;
-    ImGuiContext* ctx = IM_NEW<ImGuiContext>(atlas ? atlas : IM_NEW<ImFontAtlas>());
-    GImGui = ctx;
-    ImGuiContext& g = *ctx;
-    g.PlatformImeDataPrev.InputPos = ImVec2(-1.0f, -1.0f);      // another one, so the first is given
-    g.PlatformIO.Platform_SetImeDataFn = set_ime_position;
-    g.PlatformIO.Viewports.push_back(&g.MainViewport);
-    g.MainViewport.Flags = ImGuiViewportFlags_IsPlatformWindow;
-    g.BackgroundDrawList = IM_NEW<ImDrawList>(&g.DrawListSharedData);
-    g.ForegroundDrawList = IM_NEW<ImDrawList>(&g.DrawListSharedData);
-    g.BackgroundDrawList->_OwnerName = "##Background";
-    g.ForegroundDrawList->_OwnerName = "##Foreground";
+  context_t* create_context(font_atlas_t* atlas) {
+    context_t* before = gui_context;
+    context_t* ctx = new_<context_t>(atlas ? atlas : new_<font_atlas_t>());
+    gui_context = ctx;
+    context_t& g = *ctx;
+    g.platform_ime_data_prev.input_pos = fan::vec2(-1.0f, -1.0f); // another one, so the first is given
+    g.platform_io.platform_set_ime_data_fn = set_ime_position;
+    g.platform_io.viewports.push_back(&g.main_viewport);
+    g.main_viewport.flags = viewport_flags_is_platform_window;
+    g.background_draw_list = new_<draw_list_t>(&g.draw_list_shared_data);
+    g.foreground_draw_list = new_<draw_list_t>(&g.draw_list_shared_data);
+    g.background_draw_list->_OwnerName = "##Background";
+    g.foreground_draw_list->_OwnerName = "##Foreground";
 #ifdef __APPLE__
-    g.IO.ConfigMacOSXBehaviors = true;
+    g.io.ConfigMacOSXBehaviors = true;
 #endif
-    WindowSettingsStartup();
-    TableStartup();
-    DockStartup();
-    g.Initialized = true;
-    if (before)
-        GImGui = before;
+    window_settings_startup();
+    table_startup();
+    dock_startup();
+    g.initialized = true;
+    if (before) { gui_context = before; }
     return ctx;
-}
+  }
 
-static ImVector<ImGui::SettingsPart> settings_parts;
-static void save_settings(const char* path);
+  static vector_t<settings_part_t> settings_parts;
+  static void save_settings(const char* path);
 
-void ImGui::DestroyContext(ImGuiContext* ctx)
-{
-    ImGuiContext* before = GImGui;
-    if (ctx == NULL)
-        ctx = before;
-    if (ctx == NULL)
-        return;
-    GImGui = ctx;
-    ImGuiContext& g = *ctx;
-    if (g.SettingsLoaded && g.IO.IniFilename)
-        save_settings(g.IO.IniFilename);
-    EditShutdown();
-    DockShutdown();
-    TableShutdown();
-    WindowSettingsShutdown();
+  void destroy_context(context_t* ctx) {
+    context_t* before = gui_context;
+    if (ctx == NULL) { ctx = before; }
+    if (ctx == NULL) { return; }
+    gui_context = ctx;
+    context_t& g = *ctx;
+    if (g.settings_loaded && g.io.IniFilename) { save_settings(g.io.IniFilename); }
+    edit_shutdown();
+    dock_shutdown();
+    table_shutdown();
+    window_settings_shutdown();
     settings_parts.clear();
-    g.Windows.clear_delete();
-    g.TabBars.clear_delete();
-    IM_DELETE(g.BackgroundDrawList);
-    IM_DELETE(g.ForegroundDrawList);
-    IM_DELETE(g.IO.Fonts);
-    IM_DELETE(ctx);
-    GImGui = before != ctx ? before : NULL;
-}
-ImGuiContext*    ImGui::GetCurrentContext() { return GImGui; }
-void             ImGui::SetCurrentContext(ImGuiContext* ctx) { GImGui = ctx; }
-ImGuiIO&         ImGui::GetIO() { return GImGui->IO; }
-ImGuiPlatformIO& ImGui::GetPlatformIO() { return GImGui->PlatformIO; }
-ImGuiStyle&      ImGui::GetStyle() { return GImGui->Style; }
-ImDrawData*      ImGui::GetDrawData() { return GImGui->DrawData.Valid ? &GImGui->DrawData : NULL; }
-double           ImGui::GetTime() { return GImGui->Time; }
-int              ImGui::GetFrameCount() { return GImGui->FrameCount; }
-ImGuiViewport*   ImGui::GetMainViewport() { return &GImGui->MainViewport; }
-ImGuiViewport*   ImGui::FindViewportByPlatformHandle(void*) { return &GImGui->MainViewport; }
+    g.windows.clear_delete();
+    g.tab_bars.clear_delete();
+    delete_(g.background_draw_list);
+    delete_(g.foreground_draw_list);
+    delete_(g.io.Fonts);
+    delete_(ctx);
+    gui_context = before != ctx ? before : NULL;
+  }
+  context_t* get_current_context() { return gui_context; }
+  io_t& get_io() { return gui_context->io; }
+  platform_io_t& get_platform_io() { return gui_context->platform_io; }
+  style_t& get_style() { return gui_context->style; }
+  draw_data_t* get_draw_data() { return gui_context->draw_data.valid ? &gui_context->draw_data : NULL; }
+  double get_time() { return gui_context->time; }
+  int get_frame_count() { return gui_context->frame_count; }
+  viewport_t* get_main_viewport() { return &gui_context->main_viewport; }
 
-// drawn in for the first time in this frame
-static ImDrawList* fresh_list(ImDrawList* list)
-{
-    ImGuiContext& g = *GImGui;
-    if (list->CmdBuffer.Size == 0)
-    {
-        list->_ResetForNewFrame();
-        list->PushTextureID(g.IO.Fonts->TexID);
-        list->PushClipRect(g.MainViewport.Pos, g.MainViewport.Pos + g.MainViewport.Size, false);
+  // drawn in for the first time in this frame
+  static draw_list_t* fresh_list(draw_list_t* list) {
+    context_t& g = *gui_context;
+    if (list->cmd_buffer.size == 0) {
+      list->_ResetForNewFrame();
+      list->push_texture_id(g.io.Fonts->tex_id);
+      list->push_clip_rect(g.main_viewport.pos, g.main_viewport.pos + g.main_viewport.size, false);
     }
     return list;
-}
-ImDrawList* ImGui::GetBackgroundDrawList(ImGuiViewport*) { return fresh_list(GImGui->BackgroundDrawList); }
-ImDrawList* ImGui::GetForegroundDrawList(ImGuiViewport*) { return fresh_list(GImGui->ForegroundDrawList); }
+  }
+  draw_list_t* get_background_draw_list(viewport_t*) { return fresh_list(gui_context->background_draw_list); }
+  draw_list_t* get_foreground_draw_list(viewport_t*) { return fresh_list(gui_context->foreground_draw_list); }
 
-static void set_font(ImFont* font)
-{
-    ImGuiContext& g = *GImGui;
-    g.Font = font;
-    g.FontBaseSize = ImMax(1.0f, g.IO.FontGlobalScale * font->FontSize * font->Scale);
-    g.FontSize = g.CurrentWindow ? g.CurrentWindow->CalcFontSize() : 0.0f;
-    g.FontScale = g.FontSize / font->FontSize;
-    g.DrawListSharedData.Font = font;
-    g.DrawListSharedData.FontSize = g.FontSize;
-    g.DrawListSharedData.FontScale = g.FontScale;
-}
-static ImFont* default_font() { ImGuiIO& io = GImGui->IO; return io.FontDefault ? io.FontDefault : io.Fonts->Fonts[0]; }
+  static void set_font(font_t* font) {
+    context_t& g = *gui_context;
+    g.font = font;
+    g.font_base_size = max_of(1.0f, g.io.FontGlobalScale * font->font_size * font->scale);
+    g.font_size = g.current_window ? g.current_window->calc_font_size() : 0.0f;
+    g.font_scale = g.font_size / font->font_size;
+    g.draw_list_shared_data.font = font;
+    g.draw_list_shared_data.font_size = g.font_size;
+    g.draw_list_shared_data.font_scale = g.font_scale;
+  }
+  static font_t* default_font() {
+    io_t& io = gui_context->io;
+    return io.FontDefault ? io.FontDefault : io.Fonts->Fonts[0];
+  }
 
-static void update_hovered_and_active()
-{
-    ImGuiContext& g = *GImGui;
-    const float dt = g.IO.DeltaTime;
-    if (g.DragDropActive && g.DragDropPayload.SourceId == g.ActiveId)       // it may not be drawn any more
-        ImGui::KeepAliveID(g.ActiveId);
+  static void update_hovered_and_active() {
+    context_t& g = *gui_context;
+    const float dt = g.io.DeltaTime;
+    if (g.drag_drop_active && g.drag_drop_payload.source_id == g.active_id) { // it may not be drawn any more
+      keep_alive_id(g.active_id);
+    }
 
-    if (!g.HoveredIdPreviousFrame)
-        g.HoveredIdTimer = 0.0f;
-    if (g.HoveredId)
-        g.HoveredIdTimer += dt;
-    g.HoveredIdPreviousFrame = g.HoveredId;
-    g.HoveredIdPreviousFrameItemCount = 0;
-    g.HoveredId = 0;
-    g.HoveredIdAllowOverlap = g.HoveredIdIsDisabled = false;
+    if (!g.hovered_id_previous_frame) { g.hovered_id_timer = 0.0f; }
+    if (g.hovered_id) { g.hovered_id_timer += dt; }
+    g.hovered_id_previous_frame = g.hovered_id;
+    g.hovered_id_previous_frame_item_count = 0;
+    g.hovered_id = 0;
+    g.hovered_id_allow_overlap = g.hovered_id_is_disabled = false;
 
-    if (g.ActiveId != 0 && g.ActiveIdIsAlive != g.ActiveId && g.ActiveIdPreviousFrame == g.ActiveId)   // it is gone
-        ImGui::ClearActiveID();
-    if (g.ActiveId)
-        g.ActiveIdTimer += dt;
-    g.LastActiveIdTimer += dt;
-    g.ActiveIdPreviousFrame = g.ActiveId;
-    g.ActiveIdIsAlive = 0;
-    g.ActiveIdHasBeenEditedThisFrame = g.ActiveIdIsJustActivated = false;
-    if (g.TempInputId != 0 && g.ActiveId != g.TempInputId)
-        g.TempInputId = 0;
-    if (g.DeactivatedFrame < g.FrameCount)
-        g.DeactivatedId = 0;
-    g.DeactivatedIsAlive = false;
+    if (g.active_id != 0 && g.active_id_is_alive != g.active_id && g.active_id_previous_frame == g.active_id) { // it is gone
+      clear_active_id();
+    }
+    if (g.active_id) { g.active_id_timer += dt; }
+    g.last_active_id_timer += dt;
+    g.active_id_previous_frame = g.active_id;
+    g.active_id_is_alive = 0;
+    g.active_id_has_been_edited_this_frame = g.active_id_is_just_activated = false;
+    if (g.temp_input_id != 0 && g.active_id != g.temp_input_id) { g.temp_input_id = 0; }
+    if (g.deactivated_frame < g.frame_count) { g.deactivated_id = 0; }
+    g.deactivated_is_alive = false;
 
     // hovered for long enough
-    const bool still = g.MouseStationaryTimer >= g.Style.HoverStationaryDelay;
-    if (g.HoverItemDelayId == 0)
-        g.HoverItemUnlockedStationaryId = 0;
-    else if (still)
-        g.HoverItemUnlockedStationaryId = g.HoverItemDelayId;
-    if (g.HoveredWindow == NULL)
-        g.HoverWindowUnlockedStationaryId = 0;
-    else if (still)
-        g.HoverWindowUnlockedStationaryId = g.HoveredWindow->ID;
-    g.HoverItemDelayIdPreviousFrame = g.HoverItemDelayId;
-    if (g.HoverItemDelayId != 0)
-    {
-        g.HoverItemDelayTimer += dt;
-        g.HoverItemDelayClearTimer = 0.0f;
-        g.HoverItemDelayId = 0;
+    const bool still = g.mouse_stationary_timer >= g.style.HoverStationaryDelay;
+    if (g.hover_item_delay_id == 0) { g.hover_item_unlocked_stationary_id = 0; }
+    else if (still) { g.hover_item_unlocked_stationary_id = g.hover_item_delay_id; }
+    if (g.hovered_window == NULL) { g.hover_window_unlocked_stationary_id = 0; }
+    else if (still) { g.hover_window_unlocked_stationary_id = g.hovered_window->id; }
+    g.hover_item_delay_id_previous_frame = g.hover_item_delay_id;
+    if (g.hover_item_delay_id != 0) {
+      g.hover_item_delay_timer += dt;
+      g.hover_item_delay_clear_timer = 0.0f;
+      g.hover_item_delay_id = 0;
     }
-    else if (g.HoverItemDelayTimer > 0.0f)
-    {
-        g.HoverItemDelayClearTimer += dt;
-        if (g.HoverItemDelayClearTimer >= ImMax(0.25f, dt * 2.0f))
-            g.HoverItemDelayTimer = g.HoverItemDelayClearTimer = 0.0f;
+    else if (g.hover_item_delay_timer > 0.0f) {
+      g.hover_item_delay_clear_timer += dt;
+      if (g.hover_item_delay_clear_timer >= max_of(0.25f, dt * 2.0f)) {
+        g.hover_item_delay_timer = g.hover_item_delay_clear_timer = 0.0f;
+      }
     }
-}
+  }
 
-static void load_settings(const char* path);
+  static void load_settings(const char* path);
 
-void ImGui::NewFrame()
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiIO& io = g.IO;
-    if (!g.SettingsLoaded)
-    {
-        if (io.IniFilename)
-            load_settings(io.IniFilename);
-        g.SettingsLoaded = true;
+  void new_frame() {
+    context_t& g = *gui_context;
+    io_t& io = g.io;
+    if (!g.settings_loaded) {
+      if (io.IniFilename) { load_settings(io.IniFilename); }
+      g.settings_loaded = true;
     }
-    if (g.SettingsDirtyTimer > 0.0f && (g.SettingsDirtyTimer -= io.DeltaTime) <= 0.0f)
-    {
-        g.SettingsDirtyTimer = 0.0f;
-        if (io.IniFilename)
-            save_settings(io.IniFilename);
-        else
-            io.WantSaveIniSettings = true;
+    if (g.settings_dirty_timer > 0.0f && (g.settings_dirty_timer -= io.DeltaTime) <= 0.0f) {
+      g.settings_dirty_timer = 0.0f;
+      if (io.IniFilename) { save_settings(io.IniFilename); }
+      else { io.WantSaveIniSettings = true; }
     }
 
-    g.Time += io.DeltaTime;
-    g.WithinFrameScope = true;
-    g.FrameCount++;
-    g.TooltipCount = g.WindowsBegun = 0;
-    g.TooltipPreviousWindow = NULL;
-    g.MenusIdSubmittedThisFrame.resize(0);
-    g.FramerateTimes[g.FramerateIndex++ % IM_ARRAYSIZE(g.FramerateTimes)] = io.DeltaTime;
-    const int frames = ImMin(g.FramerateIndex, IM_ARRAYSIZE(g.FramerateTimes));
+    g.time += io.DeltaTime;
+    g.within_frame_scope = true;
+    g.frame_count++;
+    g.tooltip_count = g.windows_begun = 0;
+    g.tooltip_previous_window = NULL;
+    g.menus_id_submitted_this_frame.resize(0);
+    g.framerate_times[g.framerate_index++ % arraysize(g.framerate_times)] = io.DeltaTime;
+    const int frames = min_of(g.framerate_index, arraysize(g.framerate_times));
     float time = 0.0f;
-    for (int i = 0; i < frames; i++)
-        time += g.FramerateTimes[i];
+    for (int i = 0; i < frames; i++) { time += g.framerate_times[i]; }
     io.Framerate = time > 0.0f ? frames / time : FLT_MAX;
-    if (g.FramerateIndex == IM_ARRAYSIZE(g.FramerateTimes) * 2)
-        g.FramerateIndex = IM_ARRAYSIZE(g.FramerateTimes);
+    if (g.framerate_index == arraysize(g.framerate_times) * 2) { g.framerate_index = arraysize(g.framerate_times); }
 
     take_events();
 
-    ImGuiViewport& v = g.MainViewport;
-    v.Size = io.DisplaySize;
-    g.WorkInsetMin = g.WorkInsetMinNext;
-    g.WorkInsetMax = g.WorkInsetMaxNext;
-    g.WorkInsetMinNext = g.WorkInsetMaxNext = ImVec2(0, 0);
-    v.WorkPos = v.Pos + g.WorkInsetMin;
-    v.WorkSize = ImMax(ImVec2(0, 0), v.Size - g.WorkInsetMin - g.WorkInsetMax);
+    viewport_t& v = g.main_viewport;
+    v.size = io.DisplaySize;
+    g.work_inset_min = g.work_inset_min_next;
+    g.work_inset_max = g.work_inset_max_next;
+    g.work_inset_min_next = g.work_inset_max_next = fan::vec2(0, 0);
+    v.work_pos = v.pos + g.work_inset_min;
+    v.work_size = max_of(fan::vec2(0, 0), v.size - g.work_inset_min - g.work_inset_max);
 
-    io.Fonts->Locked = true;
-    ImDrawListSharedData& shared = g.DrawListSharedData;
-    shared.ClipRectFullscreen = v.GetMainRect().ToVec4();
-    shared.CurveTessellationTol = g.Style.CurveTessellationTol;
-    shared.SetCircleTessellationMaxError(g.Style.CircleTessellationMaxError);
-    shared.InitialFlags = (g.Style.AntiAliasedLines ? ImDrawListFlags_AntiAliasedLines : 0) | (g.Style.AntiAliasedLinesUseTex ? ImDrawListFlags_AntiAliasedLinesUseTex : 0)
-        | (g.Style.AntiAliasedFill ? ImDrawListFlags_AntiAliasedFill : 0) | (io.BackendFlags & ImGuiBackendFlags_RendererHasVtxOffset ? ImDrawListFlags_AllowVtxOffset : 0);
-    g.CurrentWindow = NULL;
+    io.Fonts->locked = true;
+    draw_list_shared_data_t& shared = g.draw_list_shared_data;
+    shared.clip_rect_fullscreen = v.get_main_rect().to_vec4();
+    shared.CurveTessellationTol = g.style.CurveTessellationTol;
+    shared.set_circle_tessellation_max_error(g.style.CircleTessellationMaxError);
+    shared.initial_flags = (g.style.AntiAliasedLines ? draw_list_flags_anti_aliased_lines : 0) |
+                           (g.style.AntiAliasedLinesUseTex ? draw_list_flags_anti_aliased_lines_use_tex : 0) |
+                           (g.style.AntiAliasedFill ? draw_list_flags_anti_aliased_fill : 0) |
+                           (io.BackendFlags & backend_flags_renderer_has_vtx_offset ? draw_list_flags_allow_vtx_offset : 0);
+    g.current_window = NULL;
     set_font(default_font());
-    g.DrawData.Valid = false;
-    g.BackgroundDrawList->CmdBuffer.resize(0);
-    g.ForegroundDrawList->CmdBuffer.resize(0);
+    g.draw_data.valid = false;
+    g.background_draw_list->cmd_buffer.resize(0);
+    g.foreground_draw_list->cmd_buffer.resize(0);
 
     update_hovered_and_active();
-    g.DragDropAcceptIdPrev = g.DragDropAcceptIdCurr;
-    g.DragDropAcceptIdCurr = 0;
-    g.DragDropAcceptIdCurrRectSurface = FLT_MAX;
-    g.DragDropWithinSource = g.DragDropWithinTarget = false;
-    g.DragDropHoldJustPressedId = 0;
+    g.drag_drop_accept_id_prev = g.drag_drop_accept_id_curr;
+    g.drag_drop_accept_id_curr = 0;
+    g.drag_drop_accept_id_curr_rect_surface = FLT_MAX;
+    g.drag_drop_within_source = g.drag_drop_within_target = false;
+    g.drag_drop_hold_just_pressed_id = 0;
 
     update_keys();
-    NavNewFrame();
+    nav_new_frame();
     update_mouse();
 
-    for (ImGuiWindow* w : g.Windows)
-    {
-        w->WasActive = w->Active;
-        w->Active = w->WriteAccessed = false;
-        w->BeginCount = 0;
+    for (window_t* w : g.windows) {
+      w->was_active = w->active;
+      w->active = w->write_accessed = false;
+      w->begin_count = 0;
     }
-    g.MouseCursor = ImGuiMouseCursor_Arrow;
-    WindowsNewFrame();
-    g.WantCaptureMouseNextFrame = g.WantCaptureKeyboardNextFrame = g.WantTextInputNextFrame = -1;
-    g.PlatformImeDataPrev = g.PlatformImeData;
-    g.PlatformImeData.WantVisible = false;
-    TableNewFrame();
+    g.mouse_cursor = mouse_cursor_arrow;
+    windows_new_frame();
+    g.want_capture_mouse_next_frame = g.want_capture_keyboard_next_frame = g.want_text_input_next_frame = -1;
+    g.platform_ime_data_prev = g.platform_ime_data;
+    g.platform_ime_data.want_visible = false;
+    table_new_frame();
 
-    g.CurrentWindowStack.resize(0);
-    g.BeginPopupStack.resize(0);
-    g.ItemFlagsStack.resize(0);
-    g.ItemFlagsStack.push_back(ImGuiItemFlags_Default_);
-    g.CurrentItemFlags = ImGuiItemFlags_Default_;
-    g.GroupStack.resize(0);
-    DockNewFrame();
+    g.current_window_stack.resize(0);
+    g.begin_popup_stack.resize(0);
+    g.item_flags_stack.resize(0);
+    g.item_flags_stack.push_back(item_flags_default_e);
+    g.current_item_flags = item_flags_default_e;
+    g.group_stack.resize(0);
+    dock_new_frame();
 
     // what is drawn outside any window goes here
-    SetNextWindowSize(ImVec2(400, 400), ImGuiCond_FirstUseEver);
-    Begin("Debug##Default");
-}
+    set_next_window_size(fan::vec2(400, 400), cond_first_use_ever);
+    begin("Debug##Default");
+  }
 
-void ImGui::EndFrame()
-{
-    ImGuiContext& g = *GImGui;
-    if (g.FrameCountEnded == g.FrameCount)
-        return;
-    while (g.CurrentWindowStack.Size > 1)       // a forgotten End
-        End();
-    const ImGuiPlatformImeData& ime = g.PlatformImeData;
-    const ImGuiPlatformImeData& was = g.PlatformImeDataPrev;
-    if (g.PlatformIO.Platform_SetImeDataFn && (ime.WantVisible != was.WantVisible || ime.InputPos != was.InputPos || ime.InputLineHeight != was.InputLineHeight))
-        g.PlatformIO.Platform_SetImeDataFn(&g, &g.MainViewport, &g.PlatformImeData);
-    if (g.CurrentWindow && !g.CurrentWindow->WriteAccessed)
-        g.CurrentWindow->Active = false;
-    End();
-    DockEndFrame();
-
-    if (g.DragDropActive)
-    {
-        const bool source_gone = g.DragDropSourceFrameCount + 1 < g.FrameCount;
-        if (g.DragDropPayload.Delivery || (source_gone && ((g.DragDropSourceFlags & ImGuiDragDropFlags_PayloadAutoExpire) || g.DragDropMouseButton == -1 || !IsMouseDown(g.DragDropMouseButton))))
-            ClearDragDrop();
-        else if (source_gone && !(g.DragDropSourceFlags & ImGuiDragDropFlags_SourceNoPreviewTooltip))
-        {
-            g.DragDropWithinSource = true;
-            SetTooltip("...");
-            g.DragDropWithinSource = false;
-        }
+  void end_frame() {
+    context_t& g = *gui_context;
+    if (g.frame_count_ended == g.frame_count) { return; }
+    while (g.current_window_stack.size > 1) { // a forgotten End
+      end();
     }
-    g.WithinFrameScope = false;
-    g.FrameCountEnded = g.FrameCount;
-    WindowsEndFrame();
-
-    g.IO.Fonts->Locked = false;
-    g.IO.MousePosPrev = g.IO.MousePos;
-    g.IO.AppFocusLost = false;
-    g.IO.MouseWheel = g.IO.MouseWheelH = 0.0f;
-    g.IO.InputQueueCharacters.resize(0);
-}
-
-void ImGui::Render()
-{
-    ImGuiContext& g = *GImGui;
-    EndFrame();
-    if (g.FrameCountRendered == g.FrameCount)
-        return;
-    g.FrameCountRendered = g.FrameCount;
-    ImDrawData& data = g.DrawData;
-    data.Clear();
-    data.Valid = true;
-    data.DisplayPos = g.MainViewport.Pos;
-    data.DisplaySize = g.MainViewport.Size;
-    data.FramebufferScale = g.IO.DisplayFramebufferScale;
-    data.OwnerViewport = &g.MainViewport;
-    g.MainViewport.DrawData = &data;
-    if (g.BackgroundDrawList->CmdBuffer.Size)
-        AddDrawListToDrawDataEx(&data, &data.CmdLists, g.BackgroundDrawList);
-    WindowsRender();
-    if (g.IO.MouseDrawCursor && g.MouseCursor != ImGuiMouseCursor_None)
-    {
-        const ImVec2 points[] = { ImVec2(0, 0), ImVec2(11, 11), ImVec2(6.5f, 11.5f), ImVec2(9, 17), ImVec2(6.5f, 18), ImVec2(4, 12.5f), ImVec2(0, 16) };
-        ImVec2 at[7];
-        for (int i = 0; i < 7; i++)
-            at[i] = g.IO.MousePos + points[i] * g.Style.MouseCursorScale;
-        GetForegroundDrawList()->AddConcavePolyFilled(at, 7, IM_COL32_WHITE);
-        GetForegroundDrawList()->AddPolyline(at, 7, IM_COL32_BLACK, ImDrawFlags_Closed, 1.0f);
+    const platform_ime_data_t& ime = g.platform_ime_data;
+    const platform_ime_data_t& was = g.platform_ime_data_prev;
+    if (g.platform_io.platform_set_ime_data_fn && (ime.want_visible != was.want_visible || ime.input_pos != was.input_pos ||
+                                                    ime.input_line_height != was.input_line_height)) {
+      g.platform_io.platform_set_ime_data_fn(&g, &g.main_viewport, &g.platform_ime_data);
     }
-    if (g.ForegroundDrawList->CmdBuffer.Size)
-        AddDrawListToDrawDataEx(&data, &data.CmdLists, g.ForegroundDrawList);
-    for (ImDrawList* list : data.CmdLists)
-        list->_PopUnusedDrawCmd();
-}
+    if (g.current_window && !g.current_window->write_accessed) { g.current_window->active = false; }
+    end();
+    dock_end_frame();
 
-//------------------------------------------------------- items
+    if (g.drag_drop_active) {
+      const bool source_gone = g.drag_drop_source_frame_count + 1 < g.frame_count;
+      if (g.drag_drop_payload.delivery ||
+          (source_gone && ((g.drag_drop_source_flags & drag_drop_flags_payload_auto_expire) || g.drag_drop_mouse_button == -1 ||
+                            !is_mouse_down(g.drag_drop_mouse_button)))) {
+        clear_drag_drop();
+      }
+      else if (source_gone && !(g.drag_drop_source_flags & drag_drop_flags_source_no_preview_tooltip)) {
+        g.drag_drop_within_source = true;
+        set_tooltip("...");
+        g.drag_drop_within_source = false;
+      }
+    }
+    g.within_frame_scope = false;
+    g.frame_count_ended = g.frame_count;
+    windows_end_frame();
 
-void ImGui::KeepAliveID(ImGuiID id)
-{
-    ImGuiContext& g = *GImGui;
-    if (g.ActiveId == id)
-        g.ActiveIdIsAlive = id;
-    if (g.DeactivatedId == id)
-        g.DeactivatedIsAlive = true;
-}
+    g.io.Fonts->locked = false;
+    g.io.MousePosPrev = g.io.MousePos;
+    g.io.AppFocusLost = false;
+    g.io.MouseWheel = g.io.MouseWheelH = 0.0f;
+    g.io.InputQueueCharacters.resize(0);
+  }
 
-void ImGui::SetActiveID(ImGuiID id, ImGuiWindow* window)
-{
-    ImGuiContext& g = *GImGui;
-    if (g.ActiveId != 0)
-    {
-        if (g.MovingWindow && g.ActiveId == g.MovingWindow->MoveId)
-            g.MovingWindow = NULL;
-        g.DeactivatedId = g.ActiveId;
-        g.DeactivatedFrame = g.LastItemData.ID == g.ActiveId ? g.FrameCount : g.FrameCount + 1;
-        g.DeactivatedWasEdited = g.ActiveIdHasBeenEditedBefore;
-        g.DeactivatedIsAlive = g.ActiveIdIsAlive == g.ActiveId;
+  void render() {
+    context_t& g = *gui_context;
+    end_frame();
+    if (g.frame_count_rendered == g.frame_count) { return; }
+    g.frame_count_rendered = g.frame_count;
+    draw_data_t& data = g.draw_data;
+    data.clear();
+    data.valid = true;
+    data.display_pos = g.main_viewport.pos;
+    data.DisplaySize = g.main_viewport.size;
+    data.framebuffer_scale = g.io.DisplayFramebufferScale;
+    data.owner_viewport = &g.main_viewport;
+    g.main_viewport.draw_data = &data;
+    if (g.background_draw_list->cmd_buffer.size) {
+      add_draw_list_to_draw_data_ex(&data, &data.cmd_lists, g.background_draw_list);
     }
-    g.ActiveIdIsJustActivated = g.ActiveId != id;
-    if (g.ActiveIdIsJustActivated)
-    {
-        g.ActiveIdTimer = 0.0f;
-        g.ActiveIdHasBeenPressedBefore = g.ActiveIdHasBeenEditedBefore = false;
-        g.ActiveIdMouseButton = -1;
-        if (id != 0)
-        {
-            g.LastActiveId = id;
-            g.LastActiveIdTimer = 0.0f;
-        }
+    windows_render();
+    if (g.io.MouseDrawCursor && g.mouse_cursor != mouse_cursor_none) {
+      const fan::vec2 points[] = {fan::vec2(0, 0), fan::vec2(11, 11), fan::vec2(6.5f, 11.5f), fan::vec2(9, 17),
+        fan::vec2(6.5f, 18), fan::vec2(4, 12.5f), fan::vec2(0, 16)};
+      fan::vec2 at[7]{};
+      for (int i = 0; i < 7; i++) { at[i] = g.io.MousePos + points[i] * g.style.MouseCursorScale; }
+      get_foreground_draw_list()->add_concave_poly_filled(at, 7, col32_white);
+      get_foreground_draw_list()->add_polyline(at, 7, col32_black, draw_flags_closed, 1.0f);
     }
-    g.ActiveId = id;
-    g.ActiveIdAllowOverlap = g.ActiveIdNoClearOnFocusLoss = g.ActiveIdHasBeenEditedThisFrame = g.ActiveIdUsesArrows = false;
-    g.ActiveIdWindow = window;
-    if (id)
-    {
-        g.ActiveIdIsAlive = id;
-        g.ActiveIdSource = g.NavActivateId == id || g.NavJustMovedToId == id ? g.NavInputSource : ImGuiInputSource_Mouse;
+    if (g.foreground_draw_list->cmd_buffer.size) {
+      add_draw_list_to_draw_data_ex(&data, &data.cmd_lists, g.foreground_draw_list);
     }
-}
-void ImGui::ClearActiveID() { SetActiveID(0, NULL); }
-void ImGui::SetHoveredID(ImGuiID id)
-{
-    ImGuiContext& g = *GImGui;
-    g.HoveredId = id;
-    g.HoveredIdAllowOverlap = false;
-    if (id != 0 && g.HoveredIdPreviousFrame != id)
-        g.HoveredIdTimer = 0.0f;
-}
-ImGuiID ImGui::GetHoveredID() { ImGuiContext& g = *GImGui; return g.HoveredId ? g.HoveredId : g.HoveredIdPreviousFrame; }
-void ImGui::MarkItemEdited(ImGuiID id)
-{
-    ImGuiContext& g = *GImGui;
-    if (g.LastItemData.ItemFlags & ImGuiItemFlags_NoMarkEdited)
-        return;
-    if (g.ActiveId == id || g.ActiveId == 0)
-        g.ActiveIdHasBeenEditedThisFrame = g.ActiveIdHasBeenEditedBefore = true;
-    g.LastItemData.StatusFlags |= ImGuiItemStatusFlags_Edited;
-}
-bool ImGui::IsClippedEx(const ImRect& bb, ImGuiID id)
-{
-    ImGuiContext& g = *GImGui;
-    return !bb.Overlaps(g.CurrentWindow->ClipRect) && (id == 0 || (id != g.ActiveId && id != g.ActiveIdPreviousFrame && id != g.NavId && id != g.NavActivateId));
-}
-void ImGui::SetLastItemData(ImGuiID id, ImGuiItemFlags flags, ImGuiItemStatusFlags status, const ImRect& rect)
-{
-    ImGuiLastItemData& last = GImGui->LastItemData;
-    last.ID = id;
-    last.ItemFlags = flags;
-    last.StatusFlags = status;
-    last.Rect = last.NavRect = rect;
-}
+    for (draw_list_t* list : data.cmd_lists) { list->_PopUnusedDrawCmd(); }
+  }
 
-bool ImGui::ItemAdd(const ImRect& bb, ImGuiID id, const ImRect* nav_bb, ImGuiItemFlags extra_flags)
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiWindow* window = g.CurrentWindow;
-    ImGuiLastItemData& last = g.LastItemData;
-    last.ID = id;
-    last.Rect = bb;
-    last.NavRect = nav_bb ? *nav_bb : bb;
-    last.ItemFlags = g.CurrentItemFlags | extra_flags;
-    last.StatusFlags = 0;
-    if (id != 0)
-    {
-        KeepAliveID(id);
-        if (!(last.ItemFlags & ImGuiItemFlags_NoNav))
-        {
-            window->DC.HasNavItems = true;
-            NavAddItem(window, id, last.NavRect, last.ItemFlags);
-        }
-        if (g.TestEngineHookItems && GTestItemAdd)
-            GTestItemAdd(id, last.NavRect);
-        if (g.DeactivatedId == id)
-            g.DeactivatedFrame = g.FrameCount;
+  //------------------------------------------------------- items
+
+  void keep_alive_id(id_t id) {
+    context_t& g = *gui_context;
+    if (g.active_id == id) { g.active_id_is_alive = id; }
+    if (g.deactivated_id == id) { g.deactivated_is_alive = true; }
+  }
+
+  void set_active_id(id_t id, window_t* window) {
+    context_t& g = *gui_context;
+    if (g.active_id != 0) {
+      if (g.moving_window && g.active_id == g.moving_window->move_id) { g.moving_window = NULL; }
+      g.deactivated_id = g.active_id;
+      g.deactivated_frame = g.last_item_data.id == g.active_id ? g.frame_count : g.frame_count + 1;
+      g.deactivated_was_edited = g.active_id_has_been_edited_before;
+      g.deactivated_is_alive = g.active_id_is_alive == g.active_id;
     }
-    g.NextItemData.HasWidth = g.NextItemData.HasOpen = false;
-    const bool visible = bb.Overlaps(window->ClipRect);
-    if (!visible && IsClippedEx(bb, id))
-        return false;
-    if (visible)
-        last.StatusFlags |= ImGuiItemStatusFlags_Visible;
-    if (IsMouseHoveringRect(bb.Min, bb.Max))
-        last.StatusFlags |= ImGuiItemStatusFlags_HoveredRect;
+    g.active_id_is_just_activated = g.active_id != id;
+    if (g.active_id_is_just_activated) {
+      g.active_id_timer = 0.0f;
+      g.active_id_has_been_pressed_before = g.active_id_has_been_edited_before = false;
+      g.active_id_mouse_button = -1;
+      if (id != 0) {
+        g.last_active_id = id;
+        g.last_active_id_timer = 0.0f;
+      }
+    }
+    g.active_id = id;
+    g.active_id_allow_overlap = g.active_id_no_clear_on_focus_loss = g.active_id_has_been_edited_this_frame =
+      g.active_id_uses_arrows = false;
+    g.active_id_window = window;
+    if (id) {
+      g.active_id_is_alive = id;
+      g.active_id_source = g.nav_activate_id == id || g.nav_just_moved_to_id == id ? g.nav_input_source : input_source_mouse;
+    }
+  }
+  void clear_active_id() { set_active_id(0, NULL); }
+  void set_hovered_id(id_t id) {
+    context_t& g = *gui_context;
+    g.hovered_id = id;
+    g.hovered_id_allow_overlap = false;
+    if (id != 0 && g.hovered_id_previous_frame != id) { g.hovered_id_timer = 0.0f; }
+  }
+  void mark_item_edited(id_t id) {
+    context_t& g = *gui_context;
+    if (g.last_item_data.item_flags & item_flags_no_mark_edited) { return; }
+    if (g.active_id == id || g.active_id == 0) {
+      g.active_id_has_been_edited_this_frame = g.active_id_has_been_edited_before = true;
+    }
+    g.last_item_data.status_flags |= item_status_flags_edited;
+  }
+  bool is_clipped_ex(const fan::rect_t& bb, id_t id) {
+    context_t& g = *gui_context;
+    return !bb.overlaps(g.current_window->clip_rect) &&
+           (id == 0 || (id != g.active_id && id != g.active_id_previous_frame && id != g.nav_id && id != g.nav_activate_id));
+  }
+  void set_last_item_data(id_t id, item_flags_t flags, item_status_flags_t status, const fan::rect_t& rect) {
+    last_item_data_t& last = gui_context->last_item_data;
+    last.id = id;
+    last.item_flags = flags;
+    last.status_flags = status;
+    last.rect = last.nav_rect = rect;
+  }
+
+  bool item_add(const fan::rect_t& bb, id_t id, const fan::rect_t* nav_bb, item_flags_t extra_flags) {
+    context_t& g = *gui_context;
+    window_t* window = g.current_window;
+    last_item_data_t& last = g.last_item_data;
+    last.id = id;
+    last.rect = bb;
+    last.nav_rect = nav_bb ? *nav_bb : bb;
+    last.item_flags = g.current_item_flags | extra_flags;
+    last.status_flags = 0;
+    if (id != 0) {
+      keep_alive_id(id);
+      if (!(last.item_flags & item_flags_no_nav)) {
+        window->dc.has_nav_items = true;
+        nav_add_item(window, id, last.nav_rect, last.item_flags);
+      }
+      if (g.test_engine_hook_items && g_test_item_add) { g_test_item_add(id, last.nav_rect); }
+      if (g.deactivated_id == id) { g.deactivated_frame = g.frame_count; }
+    }
+    g.next_item_data.has_width = g.next_item_data.has_open = false;
+    const bool visible = bb.overlaps(window->clip_rect);
+    if (!visible && is_clipped_ex(bb, id)) { return false; }
+    if (visible) { last.status_flags |= item_status_flags_visible; }
+    if (is_mouse_hovering_rect(bb.min, bb.max)) { last.status_flags |= item_status_flags_hovered_rect; }
     return true;
-}
+  }
 
-bool ImGui::ItemHoverable(const ImRect& bb, ImGuiID id, ImGuiItemFlags flags)
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiWindow* window = g.CurrentWindow;
-    if (id != 0 && g.HoveredIdPreviousFrame == id && !(flags & ImGuiItemFlags_AllowDuplicateId) && ++g.HoveredIdPreviousFrameItemCount >= 2 && g.FanConflictId != id)
-    {
-        g.FanConflictId = id;
-        ImStrncpy(g.FanConflictWindow, window->Name, IM_ARRAYSIZE(g.FanConflictWindow));
+  bool item_hoverable(const fan::rect_t& bb, id_t id, item_flags_t flags) {
+    context_t& g = *gui_context;
+    window_t* window = g.current_window;
+    if (id != 0 && g.hovered_id_previous_frame == id && !(flags & item_flags_allow_duplicate_id) &&
+        ++g.hovered_id_previous_frame_item_count >= 2 && g.FanConflictId != id) {
+      g.FanConflictId = id;
+      copy_text(g.FanConflictWindow, window->name, arraysize(g.FanConflictWindow));
     }
-    if (g.HoveredWindow != window || !IsMouseHoveringRect(bb.Min, bb.Max))
-        return false;
-    if (g.HoveredId != 0 && g.HoveredId != id && !g.HoveredIdAllowOverlap)
-        return false;
-    if (g.ActiveId != 0 && g.ActiveId != id && !g.ActiveIdAllowOverlap)
-        return false;
-    if (!(flags & ImGuiItemFlags_NoWindowHoverableCheck) && !IsWindowContentHoverable(window))
-    {
-        g.HoveredIdIsDisabled = true;
-        return false;
+    if (g.hovered_window != window || !is_mouse_hovering_rect(bb.min, bb.max)) { return false; }
+    if (g.hovered_id != 0 && g.hovered_id != id && !g.hovered_id_allow_overlap) { return false; }
+    if (g.active_id != 0 && g.active_id != id && !g.active_id_allow_overlap) { return false; }
+    if (!(flags & item_flags_no_window_hoverable_check) && !is_window_content_hoverable(window)) {
+      g.hovered_id_is_disabled = true;
+      return false;
     }
-    if (id != 0)
-    {
-        if (g.DragDropActive && g.DragDropPayload.SourceId == id && !(g.DragDropSourceFlags & ImGuiDragDropFlags_SourceNoDisableHover))
-            return false;
-        SetHoveredID(id);
-        if (flags & ImGuiItemFlags_AllowOverlap)
-        {
-            g.HoveredIdAllowOverlap = true;
-            if (g.HoveredIdPreviousFrame != id)
-                return false;
-        }
-    }
-    if (flags & ImGuiItemFlags_Disabled)
-    {
-        if (g.ActiveId == id && id != 0)
-            ClearActiveID();
-        g.HoveredIdIsDisabled = true;
+    if (id != 0) {
+      if (g.drag_drop_active && g.drag_drop_payload.source_id == id &&
+          !(g.drag_drop_source_flags & drag_drop_flags_source_no_disable_hover)) {
         return false;
+      }
+      set_hovered_id(id);
+      if (flags & item_flags_allow_overlap) {
+        g.hovered_id_allow_overlap = true;
+        if (g.hovered_id_previous_frame != id) { return false; }
+      }
     }
-    return !g.NavDisableMouseHover || (flags & ImGuiItemFlags_NoNavDisableMouseHover);
-}
+    if (flags & item_flags_disabled) {
+      if (g.active_id == id && id != 0) { clear_active_id(); }
+      g.hovered_id_is_disabled = true;
+      return false;
+    }
+    return !g.nav_disable_mouse_hover || (flags & item_flags_no_nav_disable_mouse_hover);
+  }
 
-static ImGuiHoveredFlags with_tooltip_flags(ImGuiHoveredFlags flags, ImGuiHoveredFlags shared)
-{
-    const ImGuiHoveredFlags delays = ImGuiHoveredFlags_DelayNone | ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_DelayNormal;
+  static hovered_flags_t with_tooltip_flags(hovered_flags_t flags, hovered_flags_t shared) {
+    const hovered_flags_t delays = hovered_flags_delay_none | hovered_flags_delay_short | hovered_flags_delay_normal;
     return flags | (flags & delays ? shared & ~delays : shared);
-}
+  }
 
-bool ImGui::IsItemHovered(ImGuiHoveredFlags flags)
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiWindow* window = g.CurrentWindow;
-    const ImGuiLastItemData& last = g.LastItemData;
-    if (g.NavDisableMouseHover && g.NavCursorVisible && !(flags & ImGuiHoveredFlags_NoNavOverride))    // the keyboard is on it
+  bool is_item_hovered(hovered_flags_t flags) {
+    context_t& g = *gui_context;
+    window_t* window = g.current_window;
+    const last_item_data_t& last = g.last_item_data;
+    if (g.nav_disable_mouse_hover && g.nav_cursor_visible && !(flags & hovered_flags_no_nav_override)) // the keyboard is on it
     {
-        if (!IsItemFocused() || ((last.ItemFlags & ImGuiItemFlags_Disabled) && !(flags & ImGuiHoveredFlags_AllowWhenDisabled)))
-            return false;
-        if (flags & ImGuiHoveredFlags_ForTooltip)
-            flags = with_tooltip_flags(flags, g.Style.HoverFlagsForTooltipNav);
+      if (!is_item_focused() || ((last.item_flags & item_flags_disabled) && !(flags & hovered_flags_allow_when_disabled))) {
+        return false;
+      }
+      if (flags & hovered_flags_for_tooltip) { flags = with_tooltip_flags(flags, g.style.HoverFlagsForTooltipNav); }
     }
-    else
-    {
-        if (!(last.StatusFlags & ImGuiItemStatusFlags_HoveredRect))
-            return false;
-        if (flags & ImGuiHoveredFlags_ForTooltip)
-            flags = with_tooltip_flags(flags, g.Style.HoverFlagsForTooltipMouse);
-        if (g.HoveredWindow != window && !(last.StatusFlags & ImGuiItemStatusFlags_HoveredWindow) && !(flags & ImGuiHoveredFlags_AllowWhenOverlappedByWindow))
-            return false;
-        if (!(flags & ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && g.ActiveId != 0 && g.ActiveId != last.ID && !g.ActiveIdAllowOverlap && g.ActiveId != window->MoveId && g.ActiveId != window->TabId)
-            return false;
-        if (!IsWindowContentHoverable(window, flags) && !(last.ItemFlags & ImGuiItemFlags_NoWindowHoverableCheck))
-            return false;
-        if ((last.ItemFlags & ImGuiItemFlags_Disabled) && !(flags & ImGuiHoveredFlags_AllowWhenDisabled))
-            return false;
-        if (last.ID == window->MoveId && window->WriteAccessed)     // the title bar, only right after Begin
-            return false;
-        if ((last.ItemFlags & ImGuiItemFlags_AllowOverlap) && last.ID != 0 && !(flags & ImGuiHoveredFlags_AllowWhenOverlappedByItem) && g.HoveredIdPreviousFrame != last.ID)
-            return false;
+    else {
+      if (!(last.status_flags & item_status_flags_hovered_rect)) { return false; }
+      if (flags & hovered_flags_for_tooltip) { flags = with_tooltip_flags(flags, g.style.HoverFlagsForTooltipMouse); }
+      if (g.hovered_window != window && !(last.status_flags & item_status_flags_hovered_window) &&
+          !(flags & hovered_flags_allow_when_overlapped_by_window)) {
+        return false;
+      }
+      if (!(flags & hovered_flags_allow_when_blocked_by_active_item) && g.active_id != 0 && g.active_id != last.id &&
+          !g.active_id_allow_overlap && g.active_id != window->move_id && g.active_id != window->tab_id) {
+        return false;
+      }
+      if (!is_window_content_hoverable(window, flags) && !(last.item_flags & item_flags_no_window_hoverable_check)) {
+        return false;
+      }
+      if ((last.item_flags & item_flags_disabled) && !(flags & hovered_flags_allow_when_disabled)) { return false; }
+      if (last.id == window->move_id && window->write_accessed) { // the title bar, only right after Begin
+        return false;
+      }
+      if ((last.item_flags & item_flags_allow_overlap) && last.id != 0 &&
+          !(flags & hovered_flags_allow_when_overlapped_by_item) && g.hovered_id_previous_frame != last.id) {
+        return false;
+      }
     }
-    const float delay = flags & ImGuiHoveredFlags_DelayNormal ? g.Style.HoverDelayNormal : flags & ImGuiHoveredFlags_DelayShort ? g.Style.HoverDelayShort : 0.0f;
-    if (delay > 0.0f || (flags & ImGuiHoveredFlags_Stationary))
-    {
-        const ImGuiID id = last.ID != 0 ? last.ID : window->GetIDFromPos(last.Rect.Min);
-        if ((flags & ImGuiHoveredFlags_NoSharedDelay) && g.HoverItemDelayIdPreviousFrame != id)
-            g.HoverItemDelayTimer = 0.0f;
-        g.HoverItemDelayId = id;
-        if ((flags & ImGuiHoveredFlags_Stationary) && g.HoverItemUnlockedStationaryId != id)
-            return false;
-        if (g.HoverItemDelayTimer < delay)
-            return false;
+    const float delay = flags & hovered_flags_delay_normal  ? g.style.HoverDelayNormal
+                        : flags & hovered_flags_delay_short ? g.style.HoverDelayShort
+                                                            : 0.0f;
+    if (delay > 0.0f || (flags & hovered_flags_stationary)) {
+      const id_t id = last.id != 0 ? last.id : window->get_id_from_pos(last.rect.min);
+      if ((flags & hovered_flags_no_shared_delay) && g.hover_item_delay_id_previous_frame != id) {
+        g.hover_item_delay_timer = 0.0f;
+      }
+      g.hover_item_delay_id = id;
+      if ((flags & hovered_flags_stationary) && g.hover_item_unlocked_stationary_id != id) { return false; }
+      if (g.hover_item_delay_timer < delay) { return false; }
     }
     return true;
-}
+  }
 
-bool ImGui::IsItemActive() { ImGuiContext& g = *GImGui; return g.ActiveId != 0 && g.ActiveId == g.LastItemData.ID; }
-bool ImGui::IsItemFocused() { ImGuiContext& g = *GImGui; return g.NavId != 0 && g.NavId == g.LastItemData.ID; }
-bool ImGui::IsItemClicked(ImGuiMouseButton button) { return IsMouseClicked(button) && IsItemHovered(); }
-bool ImGui::IsItemVisible() { return (GImGui->LastItemData.StatusFlags & ImGuiItemStatusFlags_Visible) != 0; }
-bool ImGui::IsItemEdited() { return (GImGui->LastItemData.StatusFlags & ImGuiItemStatusFlags_Edited) != 0; }
-bool ImGui::IsItemToggledOpen() { return (GImGui->LastItemData.StatusFlags & ImGuiItemStatusFlags_ToggledOpen) != 0; }
-bool ImGui::IsItemActivated() { ImGuiContext& g = *GImGui; return g.ActiveId != 0 && g.ActiveId == g.LastItemData.ID && g.ActiveIdPreviousFrame != g.ActiveId; }
-bool ImGui::IsItemDeactivated()
-{
-    ImGuiContext& g = *GImGui;
-    if (g.LastItemData.StatusFlags & ImGuiItemStatusFlags_HasDeactivated)
-        return (g.LastItemData.StatusFlags & ImGuiItemStatusFlags_Deactivated) != 0;
-    return g.DeactivatedId != 0 && g.DeactivatedId == g.LastItemData.ID && g.DeactivatedFrame >= g.FrameCount;
-}
-bool ImGui::IsItemDeactivatedAfterEdit() { return IsItemDeactivated() && GImGui->DeactivatedWasEdited; }
-bool ImGui::IsAnyItemHovered() { return GImGui->HoveredId != 0 || GImGui->HoveredIdPreviousFrame != 0; }
-bool ImGui::IsAnyItemActive() { return GImGui->ActiveId != 0; }
-ImGuiID ImGui::GetItemID() { return GImGui->LastItemData.ID; }
-ImVec2 ImGui::GetItemRectMin() { return GImGui->LastItemData.Rect.Min; }
-ImVec2 ImGui::GetItemRectMax() { return GImGui->LastItemData.Rect.Max; }
-void ImGui::SetNextItemOpen(bool open, ImGuiCond cond)
-{
-    auto& next = GImGui->NextItemData;
-    next.HasOpen = true;
-    next.OpenVal = open;
-    next.OpenCond = cond ? cond : ImGuiCond_Always;
-}
-
-void ImGui::PushItemFlag(ImGuiItemFlags flag, bool on)
-{
-    ImGuiContext& g = *GImGui;
-    g.CurrentItemFlags = on ? g.CurrentItemFlags | flag : g.CurrentItemFlags & ~flag;
-    g.ItemFlagsStack.push_back(g.CurrentItemFlags);
-}
-void ImGui::PopItemFlag()
-{
-    ImGuiContext& g = *GImGui;
-    if (g.ItemFlagsStack.Size <= 1)
-        return;
-    g.ItemFlagsStack.pop_back();
-    g.CurrentItemFlags = g.ItemFlagsStack.back();
-}
-void ImGui::BeginDisabled(bool disabled)
-{
-    ImGuiContext& g = *GImGui;
-    const bool was = (g.CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
-    if (!was && disabled)
-    {
-        g.DisabledAlphaBackup = g.Style.Alpha;
-        g.Style.Alpha *= g.Style.DisabledAlpha;
+  bool is_item_active() {
+    context_t& g = *gui_context;
+    return g.active_id != 0 && g.active_id == g.last_item_data.id;
+  }
+  bool is_item_focused() {
+    context_t& g = *gui_context;
+    return g.nav_id != 0 && g.nav_id == g.last_item_data.id;
+  }
+  bool is_item_clicked(mouse_button_t button) { return is_mouse_clicked(button) && is_item_hovered(); }
+  bool is_item_visible() { return (gui_context->last_item_data.status_flags & item_status_flags_visible) != 0; }
+  bool is_item_edited() { return (gui_context->last_item_data.status_flags & item_status_flags_edited) != 0; }
+  bool is_item_toggled_open() { return (gui_context->last_item_data.status_flags & item_status_flags_toggled_open) != 0; }
+  bool is_item_deactivated() {
+    context_t& g = *gui_context;
+    if (g.last_item_data.status_flags & item_status_flags_has_deactivated) {
+      return (g.last_item_data.status_flags & item_status_flags_deactivated) != 0;
     }
-    PushItemFlag(ImGuiItemFlags_Disabled, was || disabled);
-    g.DisabledStackSize++;
-}
-void ImGui::EndDisabled()
-{
-    ImGuiContext& g = *GImGui;
-    if (g.DisabledStackSize <= 0)
-        return;
-    g.DisabledStackSize--;
-    const bool was = (g.CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
-    PopItemFlag();
-    if (was && !(g.CurrentItemFlags & ImGuiItemFlags_Disabled))
-        g.Style.Alpha = g.DisabledAlphaBackup;
-}
+    return g.deactivated_id != 0 && g.deactivated_id == g.last_item_data.id && g.deactivated_frame >= g.frame_count;
+  }
+  bool is_item_deactivated_after_edit() { return is_item_deactivated() && gui_context->deactivated_was_edited; }
+  bool is_any_item_hovered() { return gui_context->hovered_id != 0 || gui_context->hovered_id_previous_frame != 0; }
+  bool is_any_item_active() { return gui_context->active_id != 0; }
+  id_t get_item_id() { return gui_context->last_item_data.id; }
+  fan::vec2 get_item_rect_min() { return gui_context->last_item_data.rect.min; }
+  fan::vec2 get_item_rect_max() { return gui_context->last_item_data.rect.max; }
 
-bool ImGui::ButtonBehavior(const ImRect& bb, ImGuiID id, bool* out_hovered, bool* out_held, ImGuiButtonFlags flags)
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiWindow* window = GetCurrentWindow();
-    ImGuiItemFlags item_flags = g.LastItemData.ID == id ? g.LastItemData.ItemFlags : g.CurrentItemFlags;
-    if (flags & ImGuiButtonFlags_AllowOverlap)
-        item_flags |= ImGuiItemFlags_AllowOverlap;
-    const bool repeats = (item_flags & ImGuiItemFlags_ButtonRepeat) != 0;
-    if (!(flags & ImGuiButtonFlags_MouseButtonMask_))
-        flags |= ImGuiButtonFlags_MouseButtonLeft;
-    if (!(flags & ImGuiButtonFlags_PressedOnMask_))
-        flags |= repeats ? ImGuiButtonFlags_PressedOnClick : ImGuiButtonFlags_PressedOnDefault_;
-    if (g.TestEngineHookItems && GTestItemAdd && g.LastItemData.ID != id)
-        GTestItemAdd(id, bb);
+  void push_item_flag(item_flags_t flag, bool on) {
+    context_t& g = *gui_context;
+    g.current_item_flags = on ? g.current_item_flags | flag : g.current_item_flags & ~flag;
+    g.item_flags_stack.push_back(g.current_item_flags);
+  }
+  void pop_item_flag() {
+    context_t& g = *gui_context;
+    if (g.item_flags_stack.size <= 1) { return; }
+    g.item_flags_stack.pop_back();
+    g.current_item_flags = g.item_flags_stack.back();
+  }
+  void begin_disabled(bool disabled) {
+    context_t& g = *gui_context;
+    const bool was = (g.current_item_flags & item_flags_disabled) != 0;
+    if (!was && disabled) {
+      g.disabled_alpha_backup = g.style.Alpha;
+      g.style.Alpha *= g.style.DisabledAlpha;
+    }
+    push_item_flag(item_flags_disabled, was || disabled);
+    g.disabled_stack_size++;
+  }
+  void end_disabled() {
+    context_t& g = *gui_context;
+    if (g.disabled_stack_size <= 0) { return; }
+    g.disabled_stack_size--;
+    const bool was = (g.current_item_flags & item_flags_disabled) != 0;
+    pop_item_flag();
+    if (was && !(g.current_item_flags & item_flags_disabled)) { g.style.Alpha = g.disabled_alpha_backup; }
+  }
+
+  bool button_behavior(const fan::rect_t& bb, id_t id, bool* out_hovered, bool* out_held, button_flags_t flags) {
+    context_t& g = *gui_context;
+    window_t* window = get_current_window();
+    item_flags_t item_flags = g.last_item_data.id == id ? g.last_item_data.item_flags : g.current_item_flags;
+    if (flags & button_flags_allow_overlap) { item_flags |= item_flags_allow_overlap; }
+    const bool repeats = (item_flags & item_flags_button_repeat) != 0;
+    if (!(flags & button_flags_mouse_button_mask)) { flags |= button_flags_mouse_button_left; }
+    if (!(flags & button_flags_pressed_on_mask)) {
+      flags |= repeats ? button_flags_pressed_on_click : button_flags_pressed_on_default_e;
+    }
+    if (g.test_engine_hook_items && g_test_item_add && g.last_item_data.id != id) { g_test_item_add(id, bb); }
 
     // a child window over it does not count
-    ImGuiWindow* hovered_window = g.HoveredWindow;
-    const bool flatten = (flags & ImGuiButtonFlags_FlattenChildren) && hovered_window && hovered_window->RootWindowDockTree == window->RootWindowDockTree;
-    if (flatten)
-        g.HoveredWindow = window;
-    bool pressed = false, hovered = ItemHoverable(bb, id, item_flags);
-    if (g.DragDropActive && (flags & ImGuiButtonFlags_PressedOnDragDropHold) && !(g.DragDropSourceFlags & ImGuiDragDropFlags_SourceNoHoldToOpenOthers) && IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem))
-    {
-        const float hold = 0.70f;
-        hovered = true;
-        SetHoveredID(id);
-        if (g.HoveredIdTimer - g.IO.DeltaTime <= hold && g.HoveredIdTimer >= hold)
-        {
-            pressed = true;
-            g.DragDropHoldJustPressedId = id;
-            FocusWindow(window);
-        }
+    window_t* hovered_window = g.hovered_window;
+    const bool flatten = (flags & button_flags_flatten_children) && hovered_window &&
+                         hovered_window->root_window_dock_tree == window->root_window_dock_tree;
+    if (flatten) { g.hovered_window = window; }
+    bool pressed = false, hovered = item_hoverable(bb, id, item_flags);
+    if (g.drag_drop_active && (flags & button_flags_pressed_on_drag_drop_hold) &&
+        !(g.drag_drop_source_flags & drag_drop_flags_source_no_hold_to_open_others) &&
+        is_item_hovered(hovered_flags_allow_when_blocked_by_active_item)) {
+      const float hold = 0.70f;
+      hovered = true;
+      set_hovered_id(id);
+      if (g.hovered_id_timer - g.io.DeltaTime <= hold && g.hovered_id_timer >= hold) {
+        pressed = true;
+        g.drag_drop_hold_just_pressed_id = id;
+        focus_window(window);
+      }
     }
-    if (flatten)
-        g.HoveredWindow = hovered_window;
+    if (flatten) { g.hovered_window = hovered_window; }
 
-    const ImGuiID owner = flags & ImGuiButtonFlags_NoTestKeyOwner ? ImGuiKeyOwner_Any : id;
+    const id_t owner = flags & button_flags_no_test_key_owner ? key_owner_any : id;
     auto focus = [&] {
-        if (!(flags & ImGuiButtonFlags_NoNavFocus))
-        {
-            SetNavID(id, window);
-            FocusWindow(window);
-        }
-        else
-            FocusWindow(window, ImGuiFocusRequestFlags_RestoreFocusedChild);
+      if (!(flags & button_flags_no_nav_focus)) {
+        set_nav_id(id, window);
+        focus_window(window);
+      }
+      else { focus_window(window, focus_request_flags_restore_focused_child); }
     };
-    if (hovered)
-    {
-        int clicked = -1, released = -1;
-        for (int b = 0; b < 3; b++)
-            if (flags & (ImGuiButtonFlags_MouseButtonLeft << b))
-            {
-                if (clicked == -1 && IsMouseClicked(b, ImGuiInputFlags_None, owner)) clicked = b;
-                if (released == -1 && g.IO.MouseReleased[b] && may_use(mouse_key(b), owner)) released = b;
-            }
-        if (!(flags & ImGuiButtonFlags_NoKeyModsAllowed) || (!g.IO.KeyCtrl && !g.IO.KeyShift && !g.IO.KeyAlt))
-        {
-            if (clicked != -1 && g.ActiveId != id)
-            {
-                if (!(flags & ImGuiButtonFlags_NoSetKeyOwner))
-                    SetKeyOwner(mouse_key(clicked), id);
-                if (flags & (ImGuiButtonFlags_PressedOnClickRelease | ImGuiButtonFlags_PressedOnClickReleaseAnywhere))
-                {
-                    SetActiveID(id, window);
-                    g.ActiveIdMouseButton = clicked;
-                    focus();
-                }
-                if ((flags & ImGuiButtonFlags_PressedOnClick) || ((flags & ImGuiButtonFlags_PressedOnDoubleClick) && g.IO.MouseClickedCount[clicked] == 2))
-                {
-                    pressed = true;
-                    if (flags & ImGuiButtonFlags_NoHoldingActiveId)
-                        ClearActiveID();
-                    else
-                        SetActiveID(id, window);
-                    g.ActiveIdMouseButton = clicked;
-                    focus();
-                }
-            }
-            if ((flags & ImGuiButtonFlags_PressedOnRelease) && released != -1)
-            {
-                if (!(repeats && g.IO.MouseDownDurationPrev[released] >= g.IO.KeyRepeatDelay))
-                    pressed = true;
-                if (!(flags & ImGuiButtonFlags_NoNavFocus))
-                    SetNavID(id, window);
-                ClearActiveID();
-            }
-            if (g.ActiveId == id && repeats && g.ActiveIdMouseButton != -1 && g.IO.MouseDownDuration[g.ActiveIdMouseButton] > 0.0f && IsMouseClicked(g.ActiveIdMouseButton, ImGuiInputFlags_Repeat, owner))
-                pressed = true;
+    if (hovered) {
+      int clicked = -1, released = -1;
+      for (int b = 0; b < 3; b++) {
+        if (flags & (button_flags_mouse_button_left << b)) {
+          if (clicked == -1 && is_mouse_clicked(b, input_flags_none, owner)) { clicked = b; }
+          if (released == -1 && g.io.MouseReleased[b] && may_use(mouse_key(b), owner)) { released = b; }
         }
-        if (pressed)
-            g.NavCursorVisible = false;
+      }
+      if (!(flags & button_flags_no_key_mods_allowed) || (!g.io.KeyCtrl && !g.io.KeyShift && !g.io.KeyAlt)) {
+        if (clicked != -1 && g.active_id != id) {
+          if (!(flags & button_flags_no_set_key_owner)) { set_key_owner(mouse_key(clicked), id); }
+          if (flags & (button_flags_pressed_on_click_release | button_flags_pressed_on_click_release_anywhere)) {
+            set_active_id(id, window);
+            g.active_id_mouse_button = clicked;
+            focus();
+          }
+          if ((flags & button_flags_pressed_on_click) ||
+              ((flags & button_flags_pressed_on_double_click) && g.io.MouseClickedCount[clicked] == 2)) {
+            pressed = true;
+            if (flags & button_flags_no_holding_active_id) { clear_active_id(); }
+            else { set_active_id(id, window); }
+            g.active_id_mouse_button = clicked;
+            focus();
+          }
+        }
+        if ((flags & button_flags_pressed_on_release) && released != -1) {
+          if (!(repeats && g.io.MouseDownDurationPrev[released] >= g.io.KeyRepeatDelay)) { pressed = true; }
+          if (!(flags & button_flags_no_nav_focus)) { set_nav_id(id, window); }
+          clear_active_id();
+        }
+        if (g.active_id == id && repeats && g.active_id_mouse_button != -1 &&
+            g.io.MouseDownDuration[g.active_id_mouse_button] > 0.0f &&
+            is_mouse_clicked(g.active_id_mouse_button, input_flags_repeat, owner)) {
+          pressed = true;
+        }
+      }
+      if (pressed) { g.nav_cursor_visible = false; }
     }
 
     // the keyboard
-    if (g.NavId == id && g.NavCursorVisible && g.NavDisableMouseHover && !(flags & ImGuiButtonFlags_NoHoveredOnFocus))
-        hovered = true;
-    if (g.NavActivateDownId == id)
-    {
-        bool by_key = g.NavActivatePressedId == id;
-        if (!by_key && repeats)
-        {
-            const float t = ImMax(key_data(ImGuiKey_Space)->DownDuration, key_data(ImGuiKey_Enter)->DownDuration);
-            by_key = CalcTypematicRepeatAmount(t - g.IO.DeltaTime, t, g.IO.KeyRepeatDelay, g.IO.KeyRepeatRate) > 0;
-        }
-        if (g.NavActivateId == id || by_key)
-        {
-            pressed = true;
-            SetActiveID(id, window);
-            g.ActiveIdSource = g.NavInputSource;
-            if (!(flags & ImGuiButtonFlags_NoNavFocus))
-                SetNavID(id, window);
-        }
+    if (g.nav_id == id && g.nav_cursor_visible && g.nav_disable_mouse_hover && !(flags & button_flags_no_hovered_on_focus)) {
+      hovered = true;
+    }
+    if (g.nav_activate_down_id == id) {
+      bool by_key = g.nav_activate_pressed_id == id;
+      if (!by_key && repeats) {
+        const float t = max_of(key_data(key_space)->DownDuration, key_data(key_enter)->DownDuration);
+        by_key = calc_typematic_repeat_amount(t - g.io.DeltaTime, t, g.io.KeyRepeatDelay, g.io.KeyRepeatRate) > 0;
+      }
+      if (g.nav_activate_id == id || by_key) {
+        pressed = true;
+        set_active_id(id, window);
+        g.active_id_source = g.nav_input_source;
+        if (!(flags & button_flags_no_nav_focus)) { set_nav_id(id, window); }
+      }
     }
 
     bool held = false;
-    if (g.ActiveId == id)
-    {
-        if (g.ActiveIdSource == ImGuiInputSource_Mouse)
-        {
-            if (g.ActiveIdIsJustActivated)
-                g.ActiveIdClickOffset = g.IO.MousePos - bb.Min;
-            const int b = g.ActiveIdMouseButton;
-            if (b == -1)
-                ClearActiveID();
-            else if (IsMouseDown(b, owner))
-                held = true;
-            else
-            {
-                const bool on_release = (hovered && (flags & ImGuiButtonFlags_PressedOnClickRelease)) || (flags & ImGuiButtonFlags_PressedOnClickReleaseAnywhere);
-                const bool second = (flags & ImGuiButtonFlags_PressedOnDoubleClick) && g.IO.MouseReleased[b] && g.IO.MouseClickedLastCount[b] == 2;
-                const bool repeated = repeats && g.IO.MouseDownDurationPrev[b] >= g.IO.KeyRepeatDelay;
-                if (on_release && !g.DragDropActive && !second && !repeated && may_use(mouse_key(b), owner))
-                    pressed = true;
-                ClearActiveID();
-            }
-            if (!(flags & ImGuiButtonFlags_NoNavFocus))
-                g.NavCursorVisible = false;
+    if (g.active_id == id) {
+      if (g.active_id_source == input_source_mouse) {
+        if (g.active_id_is_just_activated) { g.active_id_click_offset = g.io.MousePos - bb.min; }
+        const int b = g.active_id_mouse_button;
+        if (b == -1) { clear_active_id(); }
+        else if (is_mouse_down(b, owner)) { held = true; }
+        else {
+          const bool on_release = (hovered && (flags & button_flags_pressed_on_click_release)) ||
+                                  (flags & button_flags_pressed_on_click_release_anywhere);
+          const bool second =
+            (flags & button_flags_pressed_on_double_click) && g.io.MouseReleased[b] && g.io.MouseClickedLastCount[b] == 2;
+          const bool repeated = repeats && g.io.MouseDownDurationPrev[b] >= g.io.KeyRepeatDelay;
+          if (on_release && !g.drag_drop_active && !second && !repeated && may_use(mouse_key(b), owner)) { pressed = true; }
+          clear_active_id();
         }
-        else if (g.NavActivateDownId == id)
-            held = true;
-        else
-            ClearActiveID();
-        if (pressed)
-            g.ActiveIdHasBeenPressedBefore = true;
+        if (!(flags & button_flags_no_nav_focus)) { g.nav_cursor_visible = false; }
+      }
+      else if (g.nav_activate_down_id == id) { held = true; }
+      else { clear_active_id(); }
+      if (pressed) { g.active_id_has_been_pressed_before = true; }
     }
-    if (out_hovered) *out_hovered = hovered;
-    if (out_held) *out_held = held;
+    if (out_hovered) { *out_hovered = hovered; }
+    if (out_held) { *out_held = held; }
     return pressed;
-}
+  }
 
-//------------------------------------------------------- ids
+  //------------------------------------------------------- ids
 
-ImGuiID ImGuiWindow::GetID(const char* text, const char* end) { return ImHashStr(text, end ? (size_t)(end - text) : 0, IDStack.back()); }
-ImGuiID ImGuiWindow::GetID(const void* p) { return ImHashData(&p, sizeof(void*), IDStack.back()); }
-ImGuiID ImGuiWindow::GetID(int n) { return ImHashData(&n, sizeof(n), IDStack.back()); }
-ImGuiID ImGuiWindow::GetIDFromPos(const ImVec2& p)
-{
-    const int at[2] = { (int)(p.x - Pos.x + Scroll.x), (int)(p.y - Pos.y + Scroll.y) };
-    return ImHashData(at, sizeof(at), IDStack.back());
-}
-void ImGui::PushID(const char* id) { ImGuiWindow* w = GImGui->CurrentWindow; w->IDStack.push_back(w->GetID(id)); }
-void ImGui::PushID(const char* begin, const char* end) { ImGuiWindow* w = GImGui->CurrentWindow; w->IDStack.push_back(w->GetID(begin, end)); }
-void ImGui::PushID(const void* id) { ImGuiWindow* w = GImGui->CurrentWindow; w->IDStack.push_back(w->GetID(id)); }
-void ImGui::PushID(int id) { ImGuiWindow* w = GImGui->CurrentWindow; w->IDStack.push_back(w->GetID(id)); }
-void ImGui::PushOverrideID(ImGuiID id) { GImGui->CurrentWindow->IDStack.push_back(id); }
-void ImGui::PopID() { ImGuiWindow* w = GImGui->CurrentWindow; if (w->IDStack.Size > 1) w->IDStack.pop_back(); }
-ImGuiID ImGui::GetID(const char* id) { return GImGui->CurrentWindow->GetID(id); }
-ImGuiID ImGui::GetID(const char* begin, const char* end) { return GImGui->CurrentWindow->GetID(begin, end); }
-ImGuiID ImGui::GetID(const void* id) { return GImGui->CurrentWindow->GetID(id); }
-ImGuiID ImGui::GetID(int id) { return GImGui->CurrentWindow->GetID(id); }
+  id_t window_t::get_id(const char* text, const char* end) {
+    return hash_str(text, end ? (size_t)(end - text) : 0, id_stack.back());
+  }
+  id_t window_t::get_id(const void* p) { return hash_data(&p, sizeof(void*), id_stack.back()); }
+  id_t window_t::get_id(int n) { return hash_data(&n, sizeof(n), id_stack.back()); }
+  id_t window_t::get_id_from_pos(const fan::vec2& p) {
+    const int at[2] = {(int)(p.x - pos.x + scroll.x), (int)(p.y - pos.y + scroll.y)};
+    return hash_data(at, sizeof(at), id_stack.back());
+  }
+  void push_id(const char* id) {
+    window_t* w = gui_context->current_window;
+    w->id_stack.push_back(w->get_id(id));
+  }
+  void push_id(const char* begin, const char* end) {
+    window_t* w = gui_context->current_window;
+    w->id_stack.push_back(w->get_id(begin, end));
+  }
+  void push_id(const void* id) {
+    window_t* w = gui_context->current_window;
+    w->id_stack.push_back(w->get_id(id));
+  }
+  void push_id(int id) {
+    window_t* w = gui_context->current_window;
+    w->id_stack.push_back(w->get_id(id));
+  }
+  void push_override_id(id_t id) { gui_context->current_window->id_stack.push_back(id); }
+  void pop_id() {
+    window_t* w = gui_context->current_window;
+    if (w->id_stack.size > 1) { w->id_stack.pop_back(); }
+  }
+  id_t get_id(const char* id) { return gui_context->current_window->get_id(id); }
+  id_t get_id(const char* begin, const char* end) { return gui_context->current_window->get_id(begin, end); }
+  id_t get_id(const void* id) { return gui_context->current_window->get_id(id); }
+  id_t get_id(int id) { return gui_context->current_window->get_id(id); }
 
-//------------------------------------------------------- where the next item goes
+  //------------------------------------------------------- where the next item goes
 
-void ImGui::ItemSize(const ImVec2& size, float baseline)
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiWindow* window = g.CurrentWindow;
-    if (window->SkipItems)
-        return;
-    ImGuiWindowTempData& dc = window->DC;
-    const float down = baseline >= 0.0f ? ImMax(0.0f, dc.CurrLineTextBaseOffset - baseline) : 0.0f;    // to stand on the line's base line
-    const float top = dc.IsSameLine ? dc.CursorPosPrevLine.y : dc.CursorPos.y;
-    const float height = ImMax(dc.CurrLineSize.y, dc.CursorPos.y - top + size.y + down);
-    dc.CursorPosPrevLine = ImVec2(dc.CursorPos.x + size.x, top);
-    dc.CursorPos.x = IM_TRUNC(window->Pos.x + dc.Indent + dc.ColumnsOffset);
-    dc.CursorPos.y = IM_TRUNC(top + height + g.Style.ItemSpacing.y);
-    dc.CursorMaxPos.x = ImMax(dc.CursorMaxPos.x, dc.CursorPosPrevLine.x);
-    dc.CursorMaxPos.y = ImMax(dc.CursorMaxPos.y, dc.CursorPos.y - g.Style.ItemSpacing.y);
-    dc.PrevLineSize.y = height;
-    dc.CurrLineSize.y = 0.0f;
-    dc.PrevLineTextBaseOffset = ImMax(dc.CurrLineTextBaseOffset, baseline);
-    dc.CurrLineTextBaseOffset = 0.0f;
-    dc.IsSameLine = dc.IsSetPos = false;
-    if (dc.Horizontal)
-        SameLine();
-}
-void ImGui::SameLine(float offset, float spacing)
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiWindow* window = g.CurrentWindow;
-    if (window->SkipItems)
-        return;
-    ImGuiWindowTempData& dc = window->DC;
-    if (offset != 0.0f)
-        dc.CursorPos.x = window->Pos.x - window->Scroll.x + offset + ImMax(spacing, 0.0f) + dc.GroupOffset + dc.ColumnsOffset;
-    else
-        dc.CursorPos.x = dc.CursorPosPrevLine.x + (spacing < 0.0f ? g.Style.ItemSpacing.x : spacing);
-    dc.CursorPos.y = dc.CursorPosPrevLine.y;
-    dc.CurrLineSize = dc.PrevLineSize;
-    dc.CurrLineTextBaseOffset = dc.PrevLineTextBaseOffset;
-    dc.IsSameLine = true;
-}
-void ImGui::NewLine()
-{
-    ImGuiWindow* window = GetCurrentWindow();
-    if (window->SkipItems)
-        return;
-    const bool horizontal = window->DC.Horizontal;
-    window->DC.Horizontal = window->DC.IsSameLine = false;
-    ItemSize(ImVec2(0, window->DC.CurrLineSize.y > 0.0f ? 0.0f : GImGui->FontSize));
-    window->DC.Horizontal = horizontal;
-}
-void ImGui::Spacing() { if (!GetCurrentWindow()->SkipItems) ItemSize(ImVec2(0, 0)); }
-void ImGui::Dummy(const ImVec2& size)
-{
-    ImGuiWindow* window = GetCurrentWindow();
-    if (window->SkipItems)
-        return;
-    const ImRect bb(window->DC.CursorPos, window->DC.CursorPos + size);
-    ItemSize(size);
-    ItemAdd(bb, 0);
-}
-void ImGui::Indent(float by)
-{
-    ImGuiWindow* window = GetCurrentWindow();
-    window->DC.Indent += by != 0.0f ? by : GImGui->Style.IndentSpacing;
-    window->DC.CursorPos.x = window->Pos.x + window->DC.Indent + window->DC.ColumnsOffset;
-}
-void ImGui::Unindent(float by) { Indent(-(by != 0.0f ? by : GImGui->Style.IndentSpacing)); }
-void ImGui::AlignTextToFramePadding()
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiWindow* window = GetCurrentWindow();
-    if (window->SkipItems)
-        return;
-    window->DC.CurrLineSize.y = ImMax(window->DC.CurrLineSize.y, g.FontSize + g.Style.FramePadding.y * 2);
-    window->DC.CurrLineTextBaseOffset = ImMax(window->DC.CurrLineTextBaseOffset, g.Style.FramePadding.y);
-}
-
-void ImGui::BeginGroup()
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiWindow* window = g.CurrentWindow;
-    ImGuiWindowTempData& dc = window->DC;
-    ImGuiContext::GroupData d;
-    d.WindowID = window->ID;
-    d.CursorPos = dc.CursorPos;
-    d.CursorPosPrevLine = dc.CursorPosPrevLine;
-    d.CursorMaxPos = dc.CursorMaxPos;
-    d.CurrLineSize = dc.CurrLineSize;
-    d.CurrLineTextBaseOffset = dc.CurrLineTextBaseOffset;
-    d.Indent = dc.Indent;
-    d.GroupOffset = dc.GroupOffset;
-    d.IsSameLine = dc.IsSameLine;
-    d.HoveredAlive = g.HoveredId != 0;
-    d.ActiveAlive = g.ActiveIdIsAlive;
-    d.DeactivatedAlive = g.DeactivatedIsAlive;
-    g.GroupStack.push_back(d);
-    dc.GroupOffset = dc.CursorPos.x - window->Pos.x - dc.ColumnsOffset;
-    dc.Indent = dc.GroupOffset;
-    dc.CursorMaxPos = dc.CursorPos;
-    dc.CurrLineSize = ImVec2(0, 0);
-}
-// the group is one item now: hovered, active or edited when something in it is
-void ImGui::EndGroup()
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiWindow* window = g.CurrentWindow;
-    ImGuiWindowTempData& dc = window->DC;
-    const ImGuiContext::GroupData d = g.GroupStack.back();
-    g.GroupStack.pop_back();
-    const ImRect bb(d.CursorPos, ImMax(ImMax(dc.CursorMaxPos, g.LastItemData.Rect.Max), d.CursorPos));
-    dc.CursorPos = d.CursorPos;
-    dc.CursorPosPrevLine = d.CursorPosPrevLine;
-    dc.CursorMaxPos = ImMax(d.CursorMaxPos, bb.Max);
-    dc.Indent = d.Indent;
-    dc.GroupOffset = d.GroupOffset;
-    dc.CurrLineSize = d.CurrLineSize;
-    dc.IsSameLine = d.IsSameLine;
-    dc.CurrLineTextBaseOffset = ImMax(dc.PrevLineTextBaseOffset, d.CurrLineTextBaseOffset);
-    ItemSize(bb.GetSize());
-    ItemAdd(bb, 0, NULL, ImGuiItemFlags_NoTabStop);
-    const bool has_active = g.ActiveId && d.ActiveAlive != g.ActiveId && g.ActiveIdIsAlive == g.ActiveId;
-    const bool has_deactivated = !d.DeactivatedAlive && g.DeactivatedIsAlive;
-    ImGuiLastItemData& last = g.LastItemData;
-    if (has_active)
-        last.ID = g.ActiveId;
-    else if (has_deactivated)
-        last.ID = g.DeactivatedId;
-    last.Rect = bb;
-    if (!d.HoveredAlive && g.HoveredId != 0)
-        last.StatusFlags |= ImGuiItemStatusFlags_HoveredWindow;
-    if (has_active && g.ActiveIdHasBeenEditedThisFrame)
-        last.StatusFlags |= ImGuiItemStatusFlags_Edited;
-    last.StatusFlags |= ImGuiItemStatusFlags_HasDeactivated | (has_deactivated ? ImGuiItemStatusFlags_Deactivated : 0);
-}
-
-void ImGui::SeparatorEx(ImGuiSeparatorFlags flags, float thickness)
-{
-    ImGuiWindow* window = GetCurrentWindow();
-    if (window->SkipItems)
-        return;
-    ImGuiWindowTempData& dc = window->DC;
-    if (flags & ImGuiSeparatorFlags_Vertical)
-    {
-        const ImRect bb(dc.CursorPos, dc.CursorPos + ImVec2(thickness, dc.CurrLineSize.y));
-        ItemSize(ImVec2(thickness, 0.0f));
-        if (ItemAdd(bb, 0))
-            window->DrawList->AddRectFilled(bb.Min, bb.Max, GetColorU32(ImGuiCol_Separator));
-        return;
+  void item_size(const fan::vec2& size, float baseline) {
+    context_t& g = *gui_context;
+    window_t* window = g.current_window;
+    if (window->skip_items) { return; }
+    window_temp_data_t& dc = window->dc;
+    const float down =
+      baseline >= 0.0f ? max_of(0.0f, dc.curr_line_text_base_offset - baseline) : 0.0f; // to stand on the line's base line
+    const float top = dc.is_same_line ? dc.cursor_pos_prev_line.y : dc.cursor_pos.y;
+    const float height = max_of(dc.curr_line_size.y, dc.cursor_pos.y - top + size.y + down);
+    dc.cursor_pos_prev_line = fan::vec2(dc.cursor_pos.x + size.x, top);
+    dc.cursor_pos.x = trunc_(window->pos.x + dc.indent + dc.columns_offset);
+    dc.cursor_pos.y = trunc_(top + height + g.style.ItemSpacing.y);
+    dc.cursor_max_pos.x = max_of(dc.cursor_max_pos.x, dc.cursor_pos_prev_line.x);
+    dc.cursor_max_pos.y = max_of(dc.cursor_max_pos.y, dc.cursor_pos.y - g.style.ItemSpacing.y);
+    dc.prev_line_size.y = height;
+    dc.curr_line_size.y = 0.0f;
+    dc.prev_line_text_base_offset = max_of(dc.curr_line_text_base_offset, baseline);
+    dc.curr_line_text_base_offset = 0.0f;
+    dc.is_same_line = dc.is_set_pos = false;
+    if (dc.horizontal) { same_line(); }
+  }
+  void same_line(float offset, float spacing) {
+    context_t& g = *gui_context;
+    window_t* window = g.current_window;
+    if (window->skip_items) { return; }
+    window_temp_data_t& dc = window->dc;
+    if (offset != 0.0f) {
+      dc.cursor_pos.x = window->pos.x - window->scroll.x + offset + max_of(spacing, 0.0f) + dc.group_offset + dc.columns_offset;
     }
-    const bool all_columns = (flags & ImGuiSeparatorFlags_SpanAllColumns) && dc.CurrentColumns;
-    const float x1 = all_columns ? window->Pos.x + dc.Indent : dc.CursorPos.x, x2 = all_columns ? window->Pos.x + window->Size.x : window->WorkRect.Max.x;
-    if (all_columns)
-        PushColumnsBackground();
-    const ImRect bb(x1, dc.CursorPos.y, x2, dc.CursorPos.y + thickness);
-    ItemSize(ImVec2(0.0f, thickness == 1.0f ? 0.0f : thickness));       // a thin line takes no room
-    if (ItemAdd(bb, 0))
-        window->DrawList->AddRectFilled(bb.Min, bb.Max, GetColorU32(ImGuiCol_Separator));
-    if (all_columns)
-        PopColumnsBackground();
-}
-void ImGui::Separator()
-{
-    ImGuiWindow* window = GImGui->CurrentWindow;
-    if (!window->SkipItems)
-        SeparatorEx(window->DC.Horizontal ? ImGuiSeparatorFlags_Vertical : ImGuiSeparatorFlags_Horizontal | (window->DC.CurrentColumns ? ImGuiSeparatorFlags_SpanAllColumns : 0));
-}
+    else { dc.cursor_pos.x = dc.cursor_pos_prev_line.x + (spacing < 0.0f ? g.style.ItemSpacing.x : spacing); }
+    dc.cursor_pos.y = dc.cursor_pos_prev_line.y;
+    dc.curr_line_size = dc.prev_line_size;
+    dc.curr_line_text_base_offset = dc.prev_line_text_base_offset;
+    dc.is_same_line = true;
+  }
+  void new_line() {
+    window_t* window = get_current_window();
+    if (window->skip_items) { return; }
+    const bool horizontal = window->dc.horizontal;
+    window->dc.horizontal = window->dc.is_same_line = false;
+    item_size(fan::vec2(0, window->dc.curr_line_size.y > 0.0f ? 0.0f : gui_context->font_size));
+    window->dc.horizontal = horizontal;
+  }
+  void spacing() {
+    if (!get_current_window()->skip_items) { item_size(fan::vec2(0, 0)); }
+  }
+  void dummy(const fan::vec2& size) {
+    window_t* window = get_current_window();
+    if (window->skip_items) { return; }
+    const fan::rect_t bb(window->dc.cursor_pos, window->dc.cursor_pos + size);
+    item_size(size);
+    item_add(bb, 0);
+  }
+  void indent(float by) {
+    window_t* window = get_current_window();
+    window->dc.indent += by != 0.0f ? by : gui_context->style.IndentSpacing;
+    window->dc.cursor_pos.x = window->pos.x + window->dc.indent + window->dc.columns_offset;
+  }
+  void unindent(float by) { indent(-(by != 0.0f ? by : gui_context->style.IndentSpacing)); }
+  void align_text_to_frame_padding() {
+    context_t& g = *gui_context;
+    window_t* window = get_current_window();
+    if (window->skip_items) { return; }
+    window->dc.curr_line_size.y = max_of(window->dc.curr_line_size.y, g.font_size + g.style.FramePadding.y * 2);
+    window->dc.curr_line_text_base_offset = max_of(window->dc.curr_line_text_base_offset, g.style.FramePadding.y);
+  }
 
-ImVec2 ImGui::GetContentRegionAvail()
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiWindow* window = g.CurrentWindow;
-    return (window->DC.CurrentColumns || g.CurrentTable ? window->WorkRect.Max : window->ContentRegionRect.Max) - window->DC.CursorPos;
-}
-ImVec2 ImGui::GetContentRegionMax() { return GetContentRegionAvail() + GetCursorScreenPos() - GetWindowPos(); }
-ImVec2 ImGui::GetWindowContentRegionMin() { ImGuiWindow* w = GImGui->CurrentWindow; return w->ContentRegionRect.Min - w->Pos; }
-ImVec2 ImGui::GetWindowContentRegionMax() { ImGuiWindow* w = GImGui->CurrentWindow; return w->ContentRegionRect.Max - w->Pos; }
-ImVec2 ImGui::GetCursorScreenPos() { return GImGui->CurrentWindow->DC.CursorPos; }
-void   ImGui::SetCursorScreenPos(const ImVec2& pos) { ImGuiWindow* w = GetCurrentWindow(); w->DC.CursorPos = pos; w->DC.IsSetPos = true; }
-ImVec2 ImGui::GetCursorPos() { ImGuiWindow* w = GImGui->CurrentWindow; return w->DC.CursorPos - w->Pos + w->Scroll; }
-float  ImGui::GetCursorPosX() { return GetCursorPos().x; }
-float  ImGui::GetCursorPosY() { return GetCursorPos().y; }
-void   ImGui::SetCursorPos(const ImVec2& p) { ImGuiWindow* w = GetCurrentWindow(); SetCursorScreenPos(w->Pos - w->Scroll + p); }
-void   ImGui::SetCursorPosX(float x) { SetCursorPos(ImVec2(x, GetCursorPosY())); }
-void   ImGui::SetCursorPosY(float y) { SetCursorPos(ImVec2(GetCursorPosX(), y)); }
-ImVec2 ImGui::GetCursorStartPos() { ImGuiWindow* w = GImGui->CurrentWindow; return w->DC.CursorStartPos - w->Pos; }
+  void begin_group() {
+    context_t& g = *gui_context;
+    window_t* window = g.current_window;
+    window_temp_data_t& dc = window->dc;
+    context_t::group_data_t d;
+    d.window_id = window->id;
+    d.cursor_pos = dc.cursor_pos;
+    d.cursor_pos_prev_line = dc.cursor_pos_prev_line;
+    d.cursor_max_pos = dc.cursor_max_pos;
+    d.curr_line_size = dc.curr_line_size;
+    d.curr_line_text_base_offset = dc.curr_line_text_base_offset;
+    d.indent = dc.indent;
+    d.group_offset = dc.group_offset;
+    d.is_same_line = dc.is_same_line;
+    d.hovered_alive = g.hovered_id != 0;
+    d.active_alive = g.active_id_is_alive;
+    d.deactivated_alive = g.deactivated_is_alive;
+    g.group_stack.push_back(d);
+    dc.group_offset = dc.cursor_pos.x - window->pos.x - dc.columns_offset;
+    dc.indent = dc.group_offset;
+    dc.cursor_max_pos = dc.cursor_pos;
+    dc.curr_line_size = fan::vec2(0, 0);
+  }
+  // the group is one item now: hovered, active or edited when something in it is
+  void end_group() {
+    context_t& g = *gui_context;
+    window_t* window = g.current_window;
+    window_temp_data_t& dc = window->dc;
+    const context_t::group_data_t d = g.group_stack.back();
+    g.group_stack.pop_back();
+    const fan::rect_t bb(d.cursor_pos, max_of(max_of(dc.cursor_max_pos, g.last_item_data.rect.max), d.cursor_pos));
+    dc.cursor_pos = d.cursor_pos;
+    dc.cursor_pos_prev_line = d.cursor_pos_prev_line;
+    dc.cursor_max_pos = max_of(d.cursor_max_pos, bb.max);
+    dc.indent = d.indent;
+    dc.group_offset = d.group_offset;
+    dc.curr_line_size = d.curr_line_size;
+    dc.is_same_line = d.is_same_line;
+    dc.curr_line_text_base_offset = max_of(dc.prev_line_text_base_offset, d.curr_line_text_base_offset);
+    item_size(bb.get_size());
+    item_add(bb, 0, NULL, item_flags_no_tab_stop);
+    const bool has_active = g.active_id && d.active_alive != g.active_id && g.active_id_is_alive == g.active_id;
+    const bool has_deactivated = !d.deactivated_alive && g.deactivated_is_alive;
+    last_item_data_t& last = g.last_item_data;
+    if (has_active) { last.id = g.active_id; }
+    else if (has_deactivated) { last.id = g.deactivated_id; }
+    last.rect = bb;
+    if (!d.hovered_alive && g.hovered_id != 0) { last.status_flags |= item_status_flags_hovered_window; }
+    if (has_active && g.active_id_has_been_edited_this_frame) { last.status_flags |= item_status_flags_edited; }
+    last.status_flags |= item_status_flags_has_deactivated | (has_deactivated ? item_status_flags_deactivated : 0);
+  }
 
-void ImGui::PushItemWidth(float width)
-{
-    ImGuiWindow* window = GImGui->CurrentWindow;
-    window->DC.ItemWidthStack.push_back(window->DC.ItemWidth);
-    window->DC.ItemWidth = width == 0.0f ? window->ItemWidthDefault : width;
-    GImGui->NextItemData.HasWidth = false;
-}
-void ImGui::PushMultiItemsWidths(int components, float full)
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiWindowTempData& dc = g.CurrentWindow->DC;
-    dc.ItemWidthStack.push_back(dc.ItemWidth);
-    const float widths = full - g.Style.ItemInnerSpacing.x * (components - 1);
+  void separator_ex(separator_flags_t flags, float thickness) {
+    window_t* window = get_current_window();
+    if (window->skip_items) { return; }
+    window_temp_data_t& dc = window->dc;
+    if (flags & separator_flags_vertical) {
+      const fan::rect_t bb(dc.cursor_pos, dc.cursor_pos + fan::vec2(thickness, dc.curr_line_size.y));
+      item_size(fan::vec2(thickness, 0.0f));
+      if (item_add(bb, 0)) { window->draw_list->add_rect_filled(bb.min, bb.max, get_color_u32(col_separator)); }
+      return;
+    }
+    const bool all_columns = (flags & separator_flags_span_all_columns) && dc.current_columns;
+    const float x1 = all_columns ? window->pos.x + dc.indent : dc.cursor_pos.x,
+                x2 = all_columns ? window->pos.x + window->size.x : window->work_rect.max.x;
+    if (all_columns) { push_columns_background(); }
+    const fan::rect_t bb(x1, dc.cursor_pos.y, x2, dc.cursor_pos.y + thickness);
+    item_size(fan::vec2(0.0f, thickness == 1.0f ? 0.0f : thickness)); // a thin line takes no room
+    if (item_add(bb, 0)) { window->draw_list->add_rect_filled(bb.min, bb.max, get_color_u32(col_separator)); }
+    if (all_columns) { pop_columns_background(); }
+  }
+  void separator() {
+    window_t* window = gui_context->current_window;
+    if (!window->skip_items) {
+      separator_ex(window->dc.horizontal
+                     ? separator_flags_vertical
+                     : separator_flags_horizontal | (window->dc.current_columns ? separator_flags_span_all_columns : 0));
+    }
+  }
+
+  fan::vec2 get_content_region_avail() {
+    context_t& g = *gui_context;
+    window_t* window = g.current_window;
+    return (window->dc.current_columns || g.current_table ? window->work_rect.max : window->content_region_rect.max) -
+           window->dc.cursor_pos;
+  }
+  fan::vec2 get_content_region_max() { return get_content_region_avail() + get_cursor_screen_pos() - get_window_pos(); }
+  fan::vec2 get_window_content_region_min() {
+    window_t* w = gui_context->current_window;
+    return w->content_region_rect.min - w->pos;
+  }
+  fan::vec2 get_window_content_region_max() {
+    window_t* w = gui_context->current_window;
+    return w->content_region_rect.max - w->pos;
+  }
+  fan::vec2 get_cursor_screen_pos() { return gui_context->current_window->dc.cursor_pos; }
+  void set_cursor_screen_pos(const fan::vec2& pos) {
+    window_t* w = get_current_window();
+    w->dc.cursor_pos = pos;
+    w->dc.is_set_pos = true;
+  }
+  fan::vec2 get_cursor_pos() {
+    window_t* w = gui_context->current_window;
+    return w->dc.cursor_pos - w->pos + w->scroll;
+  }
+  float get_cursor_pos_x() { return get_cursor_pos().x; }
+  float get_cursor_pos_y() { return get_cursor_pos().y; }
+  void set_cursor_pos(const fan::vec2& p) {
+    window_t* w = get_current_window();
+    set_cursor_screen_pos(w->pos - w->scroll + p);
+  }
+  void set_cursor_pos_x(float x) { set_cursor_pos(fan::vec2(x, get_cursor_pos_y())); }
+  void set_cursor_pos_y(float y) { set_cursor_pos(fan::vec2(get_cursor_pos_x(), y)); }
+  fan::vec2 get_cursor_start_pos() {
+    window_t* w = gui_context->current_window;
+    return w->dc.cursor_start_pos - w->pos;
+  }
+
+  void push_item_width(float width) {
+    window_t* window = gui_context->current_window;
+    window->dc.item_width_stack.push_back(window->dc.item_width);
+    window->dc.item_width = width == 0.0f ? window->item_width_default : width;
+    gui_context->next_item_data.has_width = false;
+  }
+  void push_multi_items_widths(int components, float full) {
+    context_t& g = *gui_context;
+    window_temp_data_t& dc = g.current_window->dc;
+    dc.item_width_stack.push_back(dc.item_width);
+    const float widths = full - g.style.ItemInnerSpacing.x * (components - 1);
     float end = widths;
-    for (int i = components - 1; i > 0; i--)
-    {
-        const float begin = IM_TRUNC(widths * i / components);
-        dc.ItemWidthStack.push_back(ImMax(end - begin, 1.0f));
-        end = begin;
+    for (int i = components - 1; i > 0; i--) {
+      const float begin = trunc_(widths * i / components);
+      dc.item_width_stack.push_back(max_of(end - begin, 1.0f));
+      end = begin;
     }
-    dc.ItemWidth = ImMax(end, 1.0f);
-    g.NextItemData.HasWidth = false;
-}
-void ImGui::PopItemWidth()
-{
-    ImGuiWindowTempData& dc = GImGui->CurrentWindow->DC;
-    if (dc.ItemWidthStack.Size == 0)
-        return;
-    dc.ItemWidth = dc.ItemWidthStack.back();
-    dc.ItemWidthStack.pop_back();
-}
-void  ImGui::SetNextItemWidth(float width) { GImGui->NextItemData.HasWidth = true; GImGui->NextItemData.Width = width; }
-float ImGui::CalcItemWidth()
-{
-    ImGuiContext& g = *GImGui;
-    float w = g.NextItemData.HasWidth ? g.NextItemData.Width : g.CurrentWindow->DC.ItemWidth;
-    if (w < 0.0f)
-        w = ImMax(1.0f, GetContentRegionAvail().x + w);
-    return IM_TRUNC(w);
-}
-ImVec2 ImGui::CalcItemSize(ImVec2 size, float default_w, float default_h)
-{
-    const ImVec2 room = size.x < 0.0f || size.y < 0.0f ? GetContentRegionAvail() : ImVec2(0, 0);
-    if (size.x <= 0.0f)
-        size.x = size.x == 0.0f ? default_w : ImMax(4.0f, room.x + size.x);
-    if (size.y <= 0.0f)
-        size.y = size.y == 0.0f ? default_h : ImMax(4.0f, room.y + size.y);
+    dc.item_width = max_of(end, 1.0f);
+    g.next_item_data.has_width = false;
+  }
+  void pop_item_width() {
+    window_temp_data_t& dc = gui_context->current_window->dc;
+    if (dc.item_width_stack.size == 0) { return; }
+    dc.item_width = dc.item_width_stack.back();
+    dc.item_width_stack.pop_back();
+  }
+  void set_next_item_width(float width) {
+    gui_context->next_item_data.has_width = true;
+    gui_context->next_item_data.width = width;
+  }
+  float calc_item_width() {
+    context_t& g = *gui_context;
+    float w = g.next_item_data.has_width ? g.next_item_data.width : g.current_window->dc.item_width;
+    if (w < 0.0f) { w = max_of(1.0f, get_content_region_avail().x + w); }
+    return trunc_(w);
+  }
+  fan::vec2 calc_item_size(fan::vec2 size, float default_w, float default_h) {
+    const fan::vec2 room = size.x < 0.0f || size.y < 0.0f ? get_content_region_avail() : fan::vec2(0, 0);
+    if (size.x <= 0.0f) { size.x = size.x == 0.0f ? default_w : max_of(4.0f, room.x + size.x); }
+    if (size.y <= 0.0f) { size.y = size.y == 0.0f ? default_h : max_of(4.0f, room.y + size.y); }
     return size;
-}
-void ImGui::PushTextWrapPos(float x) { ImGuiWindowTempData& dc = GImGui->CurrentWindow->DC; dc.TextWrapPosStack.push_back(dc.TextWrapPos); dc.TextWrapPos = x; }
-void ImGui::PopTextWrapPos()
-{
-    ImGuiWindowTempData& dc = GImGui->CurrentWindow->DC;
-    if (dc.TextWrapPosStack.Size == 0)
-        return;
-    dc.TextWrapPos = dc.TextWrapPosStack.back();
-    dc.TextWrapPosStack.pop_back();
-}
-float ImGui::CalcWrapWidthForPos(const ImVec2& pos, float wrap_x)
-{
-    if (wrap_x < 0.0f)
-        return 0.0f;
-    ImGuiWindow* window = GImGui->CurrentWindow;
-    return ImMax((wrap_x == 0.0f ? window->WorkRect.Max.x : wrap_x + window->Pos.x - window->Scroll.x) - pos.x, 1.0f);
-}
-float ImGui::GetTextLineHeight() { return GImGui->FontSize; }
-float ImGui::GetTextLineHeightWithSpacing() { return GImGui->FontSize + GImGui->Style.ItemSpacing.y; }
-float ImGui::GetFrameHeight() { return GImGui->FontSize + GImGui->Style.FramePadding.y * 2.0f; }
-float ImGui::GetFrameHeightWithSpacing() { return GetFrameHeight() + GImGui->Style.ItemSpacing.y; }
+  }
+  void push_text_wrap_pos(float x) {
+    window_temp_data_t& dc = gui_context->current_window->dc;
+    dc.text_wrap_pos_stack.push_back(dc.text_wrap_pos);
+    dc.text_wrap_pos = x;
+  }
+  void pop_text_wrap_pos() {
+    window_temp_data_t& dc = gui_context->current_window->dc;
+    if (dc.text_wrap_pos_stack.size == 0) { return; }
+    dc.text_wrap_pos = dc.text_wrap_pos_stack.back();
+    dc.text_wrap_pos_stack.pop_back();
+  }
+  float calc_wrap_width_for_pos(const fan::vec2& pos, float wrap_x) {
+    if (wrap_x < 0.0f) { return 0.0f; }
+    window_t* window = gui_context->current_window;
+    return max_of((wrap_x == 0.0f ? window->work_rect.max.x : wrap_x + window->pos.x - window->scroll.x) - pos.x, 1.0f);
+  }
+  float get_text_line_height() { return gui_context->font_size; }
+  float get_text_line_height_with_spacing() { return gui_context->font_size + gui_context->style.ItemSpacing.y; }
+  float get_frame_height() { return gui_context->font_size + gui_context->style.FramePadding.y * 2.0f; }
+  float get_frame_height_with_spacing() { return get_frame_height() + gui_context->style.ItemSpacing.y; }
 
-void ImGui::PushClipRect(const ImVec2& min, const ImVec2& max, bool intersect)
-{
-    ImGuiWindow* window = GetCurrentWindow();
-    window->DrawList->PushClipRect(min, max, intersect);
-    window->ClipRect = window->DrawList->_ClipRectStack.back();
-}
-void ImGui::PopClipRect()
-{
-    ImGuiWindow* window = GetCurrentWindow();
-    window->DrawList->PopClipRect();
-    window->ClipRect = window->DrawList->_ClipRectStack.back();
-}
-// the channel that is chosen next begins with this
-void ImGui::SetWindowClipRectBeforeSetChannel(ImGuiWindow* window, const ImRect& rect)
-{
-    const ImVec4 r = rect.ToVec4();
-    window->ClipRect = rect;
-    window->DrawList->_CmdHeader.ClipRect = r;
-    window->DrawList->_ClipRectStack.back() = r;
-}
+  void push_clip_rect(const fan::vec2& min, const fan::vec2& max, bool intersect) {
+    window_t* window = get_current_window();
+    window->draw_list->push_clip_rect(min, max, intersect);
+    window->clip_rect = window->draw_list->_ClipRectStack.back();
+  }
+  void pop_clip_rect() {
+    window_t* window = get_current_window();
+    window->draw_list->pop_clip_rect();
+    window->clip_rect = window->draw_list->_ClipRectStack.back();
+  }
+  // the channel that is chosen next begins with this
+  void set_window_clip_rect_before_set_channel(window_t* window, const fan::rect_t& rect) {
+    const fan::vec4 r = rect.to_vec4();
+    window->clip_rect = rect;
+    window->draw_list->_CmdHeader.clip_rect = r;
+    window->draw_list->_ClipRectStack.back() = r;
+  }
 
-//------------------------------------------------------- fonts, colours, style
+  //------------------------------------------------------- fonts, colours, style
 
-ImFont* ImGui::GetFont() { return GImGui->Font; }
-float   ImGui::GetFontSize() { return GImGui->FontSize; }
-void    ImGui::PushFont(ImFont* font)
-{
-    ImGuiContext& g = *GImGui;
+  font_t* get_font() { return gui_context->font; }
+  float get_font_size() { return gui_context->font_size; }
+  void push_font(font_t* font) {
+    context_t& g = *gui_context;
     font = font ? font : default_font();
-    g.FontStack.push_back(font);
+    g.font_stack.push_back(font);
     set_font(font);
-    g.CurrentWindow->DrawList->_SetTextureID(font->ContainerAtlas->TexID);
-}
-void    ImGui::PopFont()
-{
-    ImGuiContext& g = *GImGui;
-    if (g.FontStack.Size == 0)
-        return;
-    g.FontStack.pop_back();
-    ImFont* font = g.FontStack.Size ? g.FontStack.back() : default_font();
+    g.current_window->draw_list->_SetTextureID(font->container_atlas->tex_id);
+  }
+  void pop_font() {
+    context_t& g = *gui_context;
+    if (g.font_stack.size == 0) { return; }
+    g.font_stack.pop_back();
+    font_t* font = g.font_stack.size ? g.font_stack.back() : default_font();
     set_font(font);
-    g.CurrentWindow->DrawList->_SetTextureID(font->ContainerAtlas->TexID);
-}
+    g.current_window->draw_list->_SetTextureID(font->container_atlas->tex_id);
+  }
 
-ImU32 ImGui::GetColorU32(ImGuiCol i, float times) { ImGuiStyle& s = GImGui->Style; ImVec4 c = s.Colors[i]; c.w *= s.Alpha * times; return ColorConvertFloat4ToU32(c); }
-ImU32 ImGui::GetColorU32(const ImVec4& col) { ImVec4 c = col; c.w *= GImGui->Style.Alpha; return ColorConvertFloat4ToU32(c); }
-ImU32 ImGui::GetColorU32(ImU32 col, float times)
-{
-    times *= GImGui->Style.Alpha;
-    if (times >= 1.0f)
-        return col;
-    return (col & ~IM_COL32_A_MASK) | ((ImU32)((col >> IM_COL32_A_SHIFT) * times) << IM_COL32_A_SHIFT);
-}
-const ImVec4& ImGui::GetStyleColorVec4(ImGuiCol i) { return GImGui->Style.Colors[i]; }
+  std::uint32_t get_color_u32(col_t i, float times) {
+    style_t& s = gui_context->style;
+    fan::color c = s.Colors[i];
+    c.a *= s.Alpha * times;
+    return c.get_gui_color();
+  }
+  std::uint32_t get_color_u32(const fan::color& col) {
+    fan::color c = col;
+    c.a *= gui_context->style.Alpha;
+    return c.get_gui_color();
+  }
+  std::uint32_t get_color_u32(std::uint32_t col, float times) {
+    times *= gui_context->style.Alpha;
+    if (times >= 1.0f) { return col; }
+    return (col & ~col32_a_mask) | ((std::uint32_t)((col >> col32_a_shift) * times) << col32_a_shift);
+  }
+  const fan::color& get_style_color(col_t i) { return gui_context->style.Colors[i]; }
 
-void ImGui::PushStyleColor(ImGuiCol i, const ImVec4& col)
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiContext::ColorMod mod;
-    mod.Col = i;
-    mod.Old = g.Style.Colors[i];
-    g.ColorStack.push_back(mod);
-    g.Style.Colors[i] = col;
-}
-void ImGui::PushStyleColor(ImGuiCol i, ImU32 col) { PushStyleColor(i, ColorConvertU32ToFloat4(col)); }
-void ImGui::PopStyleColor(int count)
-{
-    ImGuiContext& g = *GImGui;
-    for (; count > 0 && g.ColorStack.Size > 0; count--)
-    {
-        g.Style.Colors[g.ColorStack.back().Col] = g.ColorStack.back().Old;
-        g.ColorStack.pop_back();
+  void push_style_color(col_t i, const fan::color& col) {
+    context_t& g = *gui_context;
+    context_t::color_mod_t mod;
+    mod.col = i;
+    mod.old = g.style.Colors[i];
+    g.color_stack.push_back(mod);
+    g.style.Colors[i] = col;
+  }
+  void push_style_color(col_t i, std::uint32_t col) { push_style_color(i, fan::color::from_abgr(col)); }
+  void pop_style_color(int count) {
+    context_t& g = *gui_context;
+    for (; count > 0 && g.color_stack.size > 0; count--) {
+      g.style.Colors[g.color_stack.back().col] = g.color_stack.back().old;
+      g.color_stack.pop_back();
     }
-}
+  }
 
-#define F(m) { 1, (int)offsetof(ImGuiStyle, m) }
-#define V(m) { 2, (int)offsetof(ImGuiStyle, m) }
-static const struct { int Count, At; } style_vars[] =       // as in ImGuiStyleVar_
-{
-    F(Alpha), F(DisabledAlpha), V(WindowPadding), F(WindowRounding), F(WindowBorderSize), V(WindowMinSize), V(WindowTitleAlign),
-    F(ChildRounding), F(ChildBorderSize), F(PopupRounding), F(PopupBorderSize), V(FramePadding), F(FrameRounding), F(FrameBorderSize),
-    V(ItemSpacing), V(ItemInnerSpacing), F(IndentSpacing), V(CellPadding), F(ScrollbarSize), F(ScrollbarRounding), F(GrabMinSize),
-    F(GrabRounding), F(TabRounding), F(TabBorderSize), F(TabBarBorderSize), F(TabBarOverlineSize), F(TableAngledHeadersAngle),
-    V(TableAngledHeadersTextAlign), V(ButtonTextAlign), V(SelectableTextAlign), F(SeparatorTextBorderSize), V(SeparatorTextAlign),
-    V(SeparatorTextPadding), F(DockingSeparatorSize)
-};
+#define F(m) {1, (int)offsetof(style_t, m)}
+#define V(m) {2, (int)offsetof(style_t, m)}
+  static const struct {
+    int count, at;
+  } style_vars[] = // in the order of style_var_e
+    {F(Alpha), F(DisabledAlpha), V(WindowPadding), F(WindowRounding), F(WindowBorderSize), V(WindowMinSize), V(WindowTitleAlign),
+      F(ChildRounding), F(ChildBorderSize), F(PopupRounding), F(PopupBorderSize), V(FramePadding), F(FrameRounding),
+      F(FrameBorderSize), V(ItemSpacing), V(ItemInnerSpacing), F(IndentSpacing), V(CellPadding), F(ScrollbarSize),
+      F(ScrollbarRounding), F(GrabMinSize), F(GrabRounding), F(TabRounding), F(TabBorderSize), F(TabBarBorderSize),
+      F(TabBarOverlineSize), F(TableAngledHeadersAngle), V(TableAngledHeadersTextAlign), V(ButtonTextAlign),
+      V(SelectableTextAlign), F(SeparatorTextBorderSize), V(SeparatorTextAlign), V(SeparatorTextPadding),
+      F(DockingSeparatorSize)};
 #undef F
 #undef V
-static_assert(IM_ARRAYSIZE(style_vars) == ImGuiStyleVar_COUNT, "one for each ImGuiStyleVar_");
-static float* style_var(int i) { return (float*)((char*)&GImGui->Style + style_vars[i].At); }
+  static_assert(arraysize(style_vars) == style_var_count, "one for each style var");
+  static float* style_var(int i) { return (float*)((char*)&gui_context->style + style_vars[i].at); }
 
-void ImGui::PushStyleVar(ImGuiStyleVar i, const ImVec2& v)
-{
+  void push_style_var(style_var_t i, const fan::vec2& v) {
     float* at = style_var(i);
-    ImGuiContext::StyleMod mod;
-    mod.Var = i;
-    mod.Old = ImVec2(at[0], style_vars[i].Count == 2 ? at[1] : 0.0f);
-    GImGui->StyleVarStack.push_back(mod);
+    context_t::style_mod_t mod;
+    mod.var = i;
+    mod.old = fan::vec2(at[0], style_vars[i].count == 2 ? at[1] : 0.0f);
+    gui_context->style_var_stack.push_back(mod);
     at[0] = v.x;
-    if (style_vars[i].Count == 2)
-        at[1] = v.y;
-}
-void ImGui::PushStyleVar(ImGuiStyleVar i, float v) { PushStyleVar(i, ImVec2(v, v)); }
-void ImGui::PopStyleVar(int count)
-{
-    ImGuiContext& g = *GImGui;
-    for (; count > 0 && g.StyleVarStack.Size > 0; count--)
-    {
-        const ImGuiContext::StyleMod mod = g.StyleVarStack.back();
-        g.StyleVarStack.pop_back();
-        float* at = style_var(mod.Var);
-        at[0] = mod.Old.x;
-        if (style_vars[mod.Var].Count == 2)
-            at[1] = mod.Old.y;
+    if (style_vars[i].count == 2) { at[1] = v.y; }
+  }
+  void push_style_var(style_var_t i, float v) { push_style_var(i, fan::vec2(v, v)); }
+  void pop_style_var(int count) {
+    context_t& g = *gui_context;
+    for (; count > 0 && g.style_var_stack.size > 0; count--) {
+      const context_t::style_mod_t mod = g.style_var_stack.back();
+      g.style_var_stack.pop_back();
+      float* at = style_var(mod.var);
+      at[0] = mod.old.x;
+      if (style_vars[mod.var].count == 2) { at[1] = mod.old.y; }
     }
-}
+  }
 
-//------------------------------------------------------- text and frames
+  //------------------------------------------------------- text and frames
 
-const char* ImGui::FindRenderedTextEnd(const char* text, const char* end)       // to ##
-{
+  const char* find_rendered_text_end(const char* text, const char* end) // to ##
+  {
     const char* p = text;
-    while ((end ? p < end : true) && *p && !(p[0] == '#' && p[1] == '#'))
-        p++;
+    while ((end ? p < end : true) && *p && !(p[0] == '#' && p[1] == '#')) { p++; }
     return p;
-}
-ImVec2 ImGui::CalcTextSize(const char* text, const char* end, bool hide_after_hash, float wrap_width)
-{
-    ImGuiContext& g = *GImGui;
-    if (hide_after_hash)
-        end = FindRenderedTextEnd(text, end);
-    if (text == end)
-        return ImVec2(0.0f, g.FontSize);
-    ImVec2 size = g.Font->CalcTextSizeA(g.FontSize, FLT_MAX, wrap_width, text, end, NULL);
-    size.x = IM_TRUNC(size.x + 0.99999f);
+  }
+  fan::vec2 calc_text_size(const char* text, const char* end, bool hide_after_hash, float wrap_width) {
+    context_t& g = *gui_context;
+    if (hide_after_hash) { end = find_rendered_text_end(text, end); }
+    if (text == end) { return fan::vec2(0.0f, g.font_size); }
+    fan::vec2 size = g.font->calc_text_size_a(g.font_size, FLT_MAX, wrap_width, text, end, NULL);
+    size.x = trunc_(size.x + 0.99999f);
     return size;
-}
-void ImGui::RenderText(ImVec2 pos, const char* text, const char* end, bool hide_after_hash)
-{
-    ImGuiContext& g = *GImGui;
-    end = hide_after_hash ? FindRenderedTextEnd(text, end) : end ? end : text + strlen(text);
-    if (text != end)
-        g.CurrentWindow->DrawList->AddText(g.Font, g.FontSize, pos, GetColorU32(ImGuiCol_Text), text, end);
-}
-void ImGui::RenderTextWrapped(ImVec2 pos, const char* text, const char* end, float wrap_width)
-{
-    ImGuiContext& g = *GImGui;
+  }
+  void render_text(fan::vec2 pos, const char* text, const char* end, bool hide_after_hash) {
+    context_t& g = *gui_context;
+    end = hide_after_hash ? find_rendered_text_end(text, end) : end ? end : text + strlen(text);
+    if (text != end) { g.current_window->draw_list->add_text(g.font, g.font_size, pos, get_color_u32(col_text), text, end); }
+  }
+  void render_text_wrapped(fan::vec2 pos, const char* text, const char* end, float wrap_width) {
+    context_t& g = *gui_context;
     end = end ? end : text + strlen(text);
-    if (text != end)
-        g.CurrentWindow->DrawList->AddText(g.Font, g.FontSize, pos, GetColorU32(ImGuiCol_Text), text, end, wrap_width);
-}
-void ImGui::RenderTextClippedEx(ImDrawList* list, const ImVec2& min, const ImVec2& max, const char* text, const char* end, const ImVec2* known, const ImVec2& align, const ImRect* clip)
-{
-    ImVec2 pos = min;
-    const ImVec2 size = known ? *known : CalcTextSize(text, end, false, 0.0f);
-    const ImVec2 a = clip ? clip->Min : min, b = clip ? clip->Max : max;
+    if (text != end) {
+      g.current_window->draw_list->add_text(g.font, g.font_size, pos, get_color_u32(col_text), text, end, wrap_width);
+    }
+  }
+  void render_text_clipped_ex(draw_list_t* list, const fan::vec2& min, const fan::vec2& max, const char* text, const char* end,
+    const fan::vec2* known, const fan::vec2& align, const fan::rect_t* clip) {
+    fan::vec2 pos = min;
+    const fan::vec2 size = known ? *known : calc_text_size(text, end, false, 0.0f);
+    const fan::vec2 a = clip ? clip->min : min, b = clip ? clip->max : max;
     const bool cut = pos.x + size.x >= b.x || pos.y + size.y >= b.y || (clip && (pos.x < a.x || pos.y < a.y));
-    if (align.x > 0.0f) pos.x = ImMax(pos.x, pos.x + (max.x - pos.x - size.x) * align.x);
-    if (align.y > 0.0f) pos.y = ImMax(pos.y, pos.y + (max.y - pos.y - size.y) * align.y);
-    const ImVec4 r(a.x, a.y, b.x, b.y);
-    list->AddText(NULL, 0.0f, pos, GetColorU32(ImGuiCol_Text), text, end, 0.0f, cut ? &r : NULL);
-}
-void ImGui::RenderTextClipped(const ImVec2& min, const ImVec2& max, const char* text, const char* end, const ImVec2* known, const ImVec2& align, const ImRect* clip)
-{
-    end = FindRenderedTextEnd(text, end);
-    if (text != end)
-        RenderTextClippedEx(GImGui->CurrentWindow->DrawList, min, max, text, end, known, align, clip);
-}
-void ImGui::RenderTextEllipsis(ImDrawList* list, const ImVec2& min, const ImVec2& max, float clip_max_x, float ellipsis_max_x, const char* text, const char* end, const ImVec2* known)
-{
-    if (end == NULL)
-        end = FindRenderedTextEnd(text);
-    const ImVec2 size = known ? *known : CalcTextSize(text, end, false, 0.0f);
-    if (size.x <= max.x - min.x)
-    {
-        RenderTextClippedEx(list, min, ImVec2(clip_max_x, max.y), text, end, &size);
-        return;
+    if (align.x > 0.0f) { pos.x = max_of(pos.x, pos.x + (max.x - pos.x - size.x) * align.x); }
+    if (align.y > 0.0f) { pos.y = max_of(pos.y, pos.y + (max.y - pos.y - size.y) * align.y); }
+    const fan::vec4 r(a.x, a.y, b.x, b.y);
+    list->add_text(NULL, 0.0f, pos, get_color_u32(col_text), text, end, 0.0f, cut ? &r : NULL);
+  }
+  void render_text_clipped(const fan::vec2& min, const fan::vec2& max, const char* text, const char* end, const fan::vec2* known,
+    const fan::vec2& align, const fan::rect_t* clip) {
+    end = find_rendered_text_end(text, end);
+    if (text != end) { render_text_clipped_ex(gui_context->current_window->draw_list, min, max, text, end, known, align, clip); }
+  }
+  void render_text_ellipsis(draw_list_t* list, const fan::vec2& min, const fan::vec2& max, float clip_max_x, float ellipsis_max_x,
+    const char* text, const char* end, const fan::vec2* known) {
+    if (end == NULL) { end = find_rendered_text_end(text); }
+    const fan::vec2 size = known ? *known : calc_text_size(text, end, false, 0.0f);
+    if (size.x <= max.x - min.x) {
+      render_text_clipped_ex(list, min, fan::vec2(clip_max_x, max.y), text, end, &size);
+      return;
     }
-    ImFont* font = list->_Data->Font;
-    const float font_size = list->_Data->FontSize, scale = list->_Data->FontScale, dots = font->EllipsisWidth * scale;
+    font_t* font = list->_Data->font;
+    const float font_size = list->_Data->font_size, scale = list->_Data->font_scale, dots = font->ellipsis_width * scale;
     const char* cut = NULL;
-    float width = font->CalcTextSizeA(font_size, ImMax(ImMax(max.x, ellipsis_max_x) - dots - min.x, 1.0f), 0.0f, text, end, &cut).x;
-    if (cut == text && cut < end)       // one letter at least
+    float width =
+      font->calc_text_size_a(font_size, max_of(max_of(max.x, ellipsis_max_x) - dots - min.x, 1.0f), 0.0f, text, end, &cut).x;
+    if (cut == text && cut < end) // one letter at least
     {
-        unsigned int c;
-        cut = text + ImTextCharFromUtf8(&c, text, end);
-        width = font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, text, cut).x;
+      unsigned int c;
+      cut = text + text_char_from_utf8(&c, text, end);
+      width = font->calc_text_size_a(font_size, FLT_MAX, 0.0f, text, cut).x;
     }
-    while (cut > text && ImCharIsBlankA(cut[-1]))
-    {
-        cut--;
-        width -= font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, cut, cut + 1).x;
+    while (cut > text && char_is_blank_a(cut[-1])) {
+      cut--;
+      width -= font->calc_text_size_a(font_size, FLT_MAX, 0.0f, cut, cut + 1).x;
     }
-    RenderTextClippedEx(list, min, ImVec2(clip_max_x, max.y), text, cut, &size);
-    ImVec2 pos = ImTrunc(ImVec2(min.x + width, min.y));
-    if (pos.x + dots <= ellipsis_max_x)
-        for (int i = 0; i < font->EllipsisCharCount; i++, pos.x += font->EllipsisCharStep * scale)
-            font->RenderChar(list, font_size, pos, GetColorU32(ImGuiCol_Text), font->EllipsisChar);
-}
-void ImGui::RenderFrameBorder(ImVec2 min, ImVec2 max, float rounding)
-{
-    ImGuiContext& g = *GImGui;
-    const float size = g.Style.FrameBorderSize;
-    if (size <= 0.0f)
-        return;
-    g.CurrentWindow->DrawList->AddRect(min + ImVec2(1, 1), max + ImVec2(1, 1), GetColorU32(ImGuiCol_BorderShadow), rounding, 0, size);
-    g.CurrentWindow->DrawList->AddRect(min, max, GetColorU32(ImGuiCol_Border), rounding, 0, size);
-}
-void ImGui::RenderFrame(ImVec2 min, ImVec2 max, ImU32 fill, bool borders, float rounding)
-{
-    GImGui->CurrentWindow->DrawList->AddRectFilled(min, max, fill, rounding);
-    if (borders)
-        RenderFrameBorder(min, max, rounding);
-}
+    render_text_clipped_ex(list, min, fan::vec2(clip_max_x, max.y), text, cut, &size);
+    fan::vec2 pos = trunc(fan::vec2(min.x + width, min.y));
+    if (pos.x + dots <= ellipsis_max_x) {
+      for (int i = 0; i < font->ellipsis_char_count; i++, pos.x += font->ellipsis_char_step * scale) {
+        font->render_char(list, font_size, pos, get_color_u32(col_text), font->ellipsis_char);
+      }
+    }
+  }
+  void render_frame_border(fan::vec2 min, fan::vec2 max, float rounding) {
+    context_t& g = *gui_context;
+    const float size = g.style.FrameBorderSize;
+    if (size <= 0.0f) { return; }
+    g.current_window->draw_list->add_rect(
+      min + fan::vec2(1, 1), max + fan::vec2(1, 1), get_color_u32(col_border_shadow), rounding, 0, size);
+    g.current_window->draw_list->add_rect(min, max, get_color_u32(col_border), rounding, 0, size);
+  }
+  void render_frame(fan::vec2 min, fan::vec2 max, std::uint32_t fill, bool borders, float rounding) {
+    gui_context->current_window->draw_list->add_rect_filled(min, max, fill, rounding);
+    if (borders) { render_frame_border(min, max, rounding); }
+  }
 
-//------------------------------------------------------- drag and drop
+  //------------------------------------------------------- drag and drop
 
-void ImGui::ClearDragDrop()
-{
-    ImGuiContext& g = *GImGui;
-    g.DragDropActive = false;
-    g.DragDropPayload.Clear();
-    g.DragDropAcceptFlags = 0;
-    g.DragDropAcceptIdCurr = g.DragDropAcceptIdPrev = 0;
-    g.DragDropAcceptIdCurrRectSurface = FLT_MAX;
-    g.DragDropAcceptFrameCount = -1;
-    g.DragDropPayloadBuf.clear();
-}
-bool ImGui::IsDragDropActive() { return GImGui->DragDropActive; }
+  void clear_drag_drop() {
+    context_t& g = *gui_context;
+    g.drag_drop_active = false;
+    g.drag_drop_payload.clear();
+    g.drag_drop_accept_flags = 0;
+    g.drag_drop_accept_id_curr = g.drag_drop_accept_id_prev = 0;
+    g.drag_drop_accept_id_curr_rect_surface = FLT_MAX;
+    g.drag_drop_accept_frame_count = -1;
+    g.drag_drop_payload_buf.clear();
+  }
+  bool is_drag_drop_active() { return gui_context->drag_drop_active; }
 
-bool ImGui::BeginDragDropSource(ImGuiDragDropFlags flags)
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiWindow* window = g.CurrentWindow;
-    int button = ImGuiMouseButton_Left;
-    ImGuiID source, parent = 0;
-    if (flags & ImGuiDragDropFlags_SourceExtern)
-    {
-        source = ImHashStr("#SourceExtern");
-        button = g.IO.MouseDown[0] ? 0 : -1;
-        KeepAliveID(source);
-        SetActiveID(source, NULL);
+  bool begin_drag_drop_source(drag_drop_flags_t flags) {
+    context_t& g = *gui_context;
+    window_t* window = g.current_window;
+    int button = mouse_button_left;
+    id_t source, parent = 0;
+    if (flags & drag_drop_flags_source_extern) {
+      source = hash_str("#SourceExtern");
+      button = g.io.MouseDown[0] ? 0 : -1;
+      keep_alive_id(source);
+      set_active_id(source, NULL);
     }
-    else
-    {
-        source = g.LastItemData.ID;
-        if (source != 0)
-        {
-            if (g.ActiveId != source)
-                return false;
-            if (g.ActiveIdMouseButton != -1)
-                button = g.ActiveIdMouseButton;
-            if (!g.IO.MouseDown[button] || window->SkipItems)
-                return false;
-            g.ActiveIdAllowOverlap = false;
+    else {
+      source = g.last_item_data.id;
+      if (source != 0) {
+        if (g.active_id != source) { return false; }
+        if (g.active_id_mouse_button != -1) { button = g.active_id_mouse_button; }
+        if (!g.io.MouseDown[button] || window->skip_items) { return false; }
+        g.active_id_allow_overlap = false;
+      }
+      else // a text or a picture has no id: it gets one from its place
+      {
+        if (!(flags & drag_drop_flags_source_allow_null_id) || !g.io.MouseDown[button] || window->skip_items) { return false; }
+        if (!(g.last_item_data.status_flags & item_status_flags_hovered_rect) &&
+            (g.active_id == 0 || g.active_id_window != window)) {
+          return false;
         }
-        else        // a text or a picture has no id: it gets one from its place
-        {
-            if (!(flags & ImGuiDragDropFlags_SourceAllowNullID) || !g.IO.MouseDown[button] || window->SkipItems)
-                return false;
-            if (!(g.LastItemData.StatusFlags & ImGuiItemStatusFlags_HoveredRect) && (g.ActiveId == 0 || g.ActiveIdWindow != window))
-                return false;
-            source = g.LastItemData.ID = window->GetIDFromPos(g.LastItemData.Rect.Min);
-            KeepAliveID(source);
-            const bool hovered = ItemHoverable(g.LastItemData.Rect, source, g.LastItemData.ItemFlags);
-            if (hovered && g.IO.MouseClicked[button])
-            {
-                SetActiveID(source, window);
-                FocusWindow(window);
-            }
-            if (g.ActiveId == source)
-                g.ActiveIdAllowOverlap = hovered;
+        source = g.last_item_data.id = window->get_id_from_pos(g.last_item_data.rect.min);
+        keep_alive_id(source);
+        const bool hovered = item_hoverable(g.last_item_data.rect, source, g.last_item_data.item_flags);
+        if (hovered && g.io.MouseClicked[button]) {
+          set_active_id(source, window);
+          focus_window(window);
         }
-        if (g.ActiveId != source || !IsMouseDragging(button))
-            return false;
-        parent = window->IDStack.back();
+        if (g.active_id == source) { g.active_id_allow_overlap = hovered; }
+      }
+      if (g.active_id != source || !is_mouse_dragging(button)) { return false; }
+      parent = window->id_stack.back();
     }
-    if (!g.DragDropActive)
-    {
-        ClearDragDrop();
-        g.DragDropPayload.SourceId = source;
-        g.DragDropPayload.SourceParentId = parent;
-        g.DragDropActive = true;
-        g.DragDropSourceFlags = flags;
-        g.DragDropMouseButton = button;
-        if (source == g.ActiveId)
-            g.ActiveIdNoClearOnFocusLoss = true;
+    if (!g.drag_drop_active) {
+      clear_drag_drop();
+      g.drag_drop_payload.source_id = source;
+      g.drag_drop_payload.source_parent_id = parent;
+      g.drag_drop_active = true;
+      g.drag_drop_source_flags = flags;
+      g.drag_drop_mouse_button = button;
+      if (source == g.active_id) { g.active_id_no_clear_on_focus_loss = true; }
     }
-    g.DragDropSourceFrameCount = g.FrameCount;
-    g.DragDropWithinSource = true;
-    if (!(flags & ImGuiDragDropFlags_SourceNoPreviewTooltip))
-    {
-        BeginTooltip();
-        if (g.DragDropAcceptIdPrev && (g.DragDropAcceptFlags & ImGuiDragDropFlags_AcceptNoPreviewTooltip))
-        {
-            g.CurrentWindow->Hidden = g.CurrentWindow->SkipItems = true;
-            g.CurrentWindow->HiddenFramesCanSkipItems = 1;
-        }
+    g.drag_drop_source_frame_count = g.frame_count;
+    g.drag_drop_within_source = true;
+    if (!(flags & drag_drop_flags_source_no_preview_tooltip)) {
+      begin_tooltip();
+      if (g.drag_drop_accept_id_prev && (g.drag_drop_accept_flags & drag_drop_flags_accept_no_preview_tooltip)) {
+        g.current_window->hidden = g.current_window->skip_items = true;
+        g.current_window->hidden_frames_can_skip_items = 1;
+      }
     }
-    if (!(flags & (ImGuiDragDropFlags_SourceNoDisableHover | ImGuiDragDropFlags_SourceExtern)))
-        g.LastItemData.StatusFlags &= ~ImGuiItemStatusFlags_HoveredRect;
+    if (!(flags & (drag_drop_flags_source_no_disable_hover | drag_drop_flags_source_extern))) {
+      g.last_item_data.status_flags &= ~item_status_flags_hovered_rect;
+    }
     return true;
-}
-void ImGui::EndDragDropSource()
-{
-    ImGuiContext& g = *GImGui;
-    if (!(g.DragDropSourceFlags & ImGuiDragDropFlags_SourceNoPreviewTooltip))
-        EndTooltip();
-    if (g.DragDropPayload.DataFrameCount == -1)     // nothing was given
-        ClearDragDrop();
-    g.DragDropWithinSource = false;
-}
-bool ImGui::SetDragDropPayload(const char* type, const void* data, size_t size, ImGuiCond cond)
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiPayload& payload = g.DragDropPayload;
-    if (cond == 0 || cond == ImGuiCond_Always || payload.DataFrameCount == -1)
-    {
-        ImStrncpy(payload.DataType, type, IM_ARRAYSIZE(payload.DataType));
-        g.DragDropPayloadBuf.resize((int)size);
-        if (size > 0)
-            memcpy(g.DragDropPayloadBuf.Data, data, size);
-        payload.Data = size > 0 ? g.DragDropPayloadBuf.Data : NULL;
-        payload.DataSize = (int)size;
+  }
+  void end_drag_drop_source() {
+    context_t& g = *gui_context;
+    if (!(g.drag_drop_source_flags & drag_drop_flags_source_no_preview_tooltip)) { end_tooltip(); }
+    if (g.drag_drop_payload.data_frame_count == -1) { // nothing was given
+      clear_drag_drop();
     }
-    payload.DataFrameCount = g.FrameCount;
-    return g.DragDropAcceptFrameCount == g.FrameCount || g.DragDropAcceptFrameCount == g.FrameCount - 1;
-}
+    g.drag_drop_within_source = false;
+  }
+  bool set_drag_drop_payload(const char* type, const void* data, size_t size, cond_t cond) {
+    context_t& g = *gui_context;
+    payload_t& payload = g.drag_drop_payload;
+    if (cond == 0 || cond == cond_always || payload.data_frame_count == -1) {
+      copy_text(payload.data_type, type, arraysize(payload.data_type));
+      g.drag_drop_payload_buf.resize((int)size);
+      if (size > 0) { memcpy(g.drag_drop_payload_buf.data, data, size); }
+      payload.data = size > 0 ? g.drag_drop_payload_buf.data : NULL;
+      payload.data_size = (int)size;
+    }
+    payload.data_frame_count = g.frame_count;
+    return g.drag_drop_accept_frame_count == g.frame_count || g.drag_drop_accept_frame_count == g.frame_count - 1;
+  }
 
-static bool begin_target(const ImRect& bb, ImGuiID id)
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiWindow *window = g.CurrentWindow, *hovered = g.HoveredWindowUnderMovingWindow;
-    if (hovered == NULL || window->RootWindowDockTree != hovered->RootWindowDockTree || window->SkipItems || id == g.DragDropPayload.SourceId)
-        return false;
-    g.DragDropTargetRect = bb;
-    g.DragDropTargetClipRect = window->ClipRect;
-    g.DragDropTargetId = id;
-    g.DragDropWithinTarget = true;
+  static bool begin_target(const fan::rect_t& bb, id_t id) {
+    context_t& g = *gui_context;
+    window_t *window = g.current_window, *hovered = g.hovered_window_under_moving_window;
+    if (hovered == NULL || window->root_window_dock_tree != hovered->root_window_dock_tree || window->skip_items ||
+        id == g.drag_drop_payload.source_id) {
+      return false;
+    }
+    g.drag_drop_target_rect = bb;
+    g.drag_drop_target_clip_rect = window->clip_rect;
+    g.drag_drop_target_id = id;
+    g.drag_drop_within_target = true;
     return true;
-}
-bool ImGui::BeginDragDropTargetCustom(const ImRect& bb, ImGuiID id) { return GImGui->DragDropActive && IsMouseHoveringRect(bb.Min, bb.Max) && begin_target(bb, id); }
-bool ImGui::BeginDragDropTarget()
-{
-    ImGuiContext& g = *GImGui;
-    if (!g.DragDropActive || !(g.LastItemData.StatusFlags & ImGuiItemStatusFlags_HoveredRect))
-        return false;
-    const ImRect& rect = g.LastItemData.StatusFlags & ImGuiItemStatusFlags_HasDisplayRect ? g.LastItemData.DisplayRect : g.LastItemData.Rect;
-    ImGuiID id = g.LastItemData.ID;
-    if (id == 0)
-        KeepAliveID(id = g.CurrentWindow->GetIDFromPos(rect.Min));
+  }
+  bool begin_drag_drop_target_custom(const fan::rect_t& bb, id_t id) {
+    return gui_context->drag_drop_active && is_mouse_hovering_rect(bb.min, bb.max) && begin_target(bb, id);
+  }
+  bool begin_drag_drop_target() {
+    context_t& g = *gui_context;
+    if (!g.drag_drop_active || !(g.last_item_data.status_flags & item_status_flags_hovered_rect)) { return false; }
+    const fan::rect_t& rect =
+      g.last_item_data.status_flags & item_status_flags_has_display_rect ? g.last_item_data.display_rect : g.last_item_data.rect;
+    id_t id = g.last_item_data.id;
+    if (id == 0) { keep_alive_id(id = g.current_window->get_id_from_pos(rect.min)); }
     return begin_target(rect, id);
-}
-const ImGuiPayload* ImGui::AcceptDragDropPayload(const char* type, ImGuiDragDropFlags flags)
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiPayload& payload = g.DragDropPayload;
-    if (type && !payload.IsDataType(type))
-        return NULL;
-    const bool was = g.DragDropAcceptIdPrev == g.DragDropTargetId;
-    const ImRect& r = g.DragDropTargetRect;
-    if (r.GetArea() > g.DragDropAcceptIdCurrRectSurface)       // a smaller one inside takes it
-        return NULL;
-    g.DragDropAcceptFlags = flags;
-    g.DragDropAcceptIdCurr = g.DragDropTargetId;
-    g.DragDropAcceptIdCurrRectSurface = r.GetArea();
-    g.DragDropAcceptFrameCount = g.FrameCount;
-    payload.Preview = was;
-    if (was && !((flags | g.DragDropSourceFlags) & ImGuiDragDropFlags_AcceptNoDrawDefaultRect))
-    {
-        ImGuiWindow* window = g.CurrentWindow;
-        ImRect bb = r;
-        bb.ClipWith(g.DragDropTargetClipRect);
-        bb.Expand(3.5f);
-        const bool outside = !window->ClipRect.Contains(bb);
-        if (outside)
-            window->DrawList->PushClipRectFullScreen();
-        window->DrawList->AddRect(bb.Min, bb.Max, GetColorU32(ImGuiCol_DragDropTarget), 0.0f, 0, 2.0f);
-        if (outside)
-            window->DrawList->PopClipRect();
+  }
+  const payload_t* accept_drag_drop_payload(const char* type, drag_drop_flags_t flags) {
+    context_t& g = *gui_context;
+    payload_t& payload = g.drag_drop_payload;
+    if (type && !payload.is_data_type(type)) { return NULL; }
+    const bool was = g.drag_drop_accept_id_prev == g.drag_drop_target_id;
+    const fan::rect_t& r = g.drag_drop_target_rect;
+    if (r.get_area() > g.drag_drop_accept_id_curr_rect_surface) { // a smaller one inside takes it
+      return NULL;
     }
-    if ((g.DragDropSourceFlags & ImGuiDragDropFlags_SourceExtern) && g.DragDropMouseButton == -1)
-        payload.Delivery = was && g.DragDropSourceFrameCount < g.FrameCount;
-    else
-        payload.Delivery = was && !IsMouseDown(g.DragDropMouseButton);
-    return payload.Delivery || (flags & ImGuiDragDropFlags_AcceptBeforeDelivery) ? &payload : NULL;
-}
-void ImGui::EndDragDropTarget()
-{
-    GImGui->DragDropWithinTarget = false;
-    if (GImGui->DragDropPayload.Delivery)
-        ClearDragDrop();
-}
-const ImGuiPayload* ImGui::GetDragDropPayload() { ImGuiContext& g = *GImGui; return g.DragDropActive && g.DragDropPayload.DataFrameCount != -1 ? &g.DragDropPayload : NULL; }
+    g.drag_drop_accept_flags = flags;
+    g.drag_drop_accept_id_curr = g.drag_drop_target_id;
+    g.drag_drop_accept_id_curr_rect_surface = r.get_area();
+    g.drag_drop_accept_frame_count = g.frame_count;
+    payload.preview = was;
+    if (was && !((flags | g.drag_drop_source_flags) & drag_drop_flags_accept_no_draw_default_rect)) {
+      window_t* window = g.current_window;
+      fan::rect_t bb = r;
+      bb.clip_with(g.drag_drop_target_clip_rect);
+      bb.expand(3.5f);
+      const bool outside = !window->clip_rect.contains(bb);
+      if (outside) { window->draw_list->push_clip_rect_full_screen(); }
+      window->draw_list->add_rect(bb.min, bb.max, get_color_u32(col_drag_drop_target), 0.0f, 0, 2.0f);
+      if (outside) { window->draw_list->pop_clip_rect(); }
+    }
+    if ((g.drag_drop_source_flags & drag_drop_flags_source_extern) && g.drag_drop_mouse_button == -1) {
+      payload.delivery = was && g.drag_drop_source_frame_count < g.frame_count;
+    }
+    else { payload.delivery = was && !is_mouse_down(g.drag_drop_mouse_button); }
+    return payload.delivery || (flags & drag_drop_flags_accept_before_delivery) ? &payload : NULL;
+  }
+  void end_drag_drop_target() {
+    gui_context->drag_drop_within_target = false;
+    if (gui_context->drag_drop_payload.delivery) { clear_drag_drop(); }
+  }
+  const payload_t* get_drag_drop_payload() {
+    context_t& g = *gui_context;
+    return g.drag_drop_active && g.drag_drop_payload.data_frame_count != -1 ? &g.drag_drop_payload : NULL;
+  }
 
-//------------------------------------------------------- the settings file
+  //------------------------------------------------------- the settings file
 
-void ImGui::AddSettingsPart(const SettingsPart& part) { settings_parts.push_back(part); }
-void ImGui::MarkIniSettingsDirty() { ImGuiContext& g = *GImGui; if (g.SettingsDirtyTimer <= 0.0f) g.SettingsDirtyTimer = g.IO.IniSavingRate; }
+  void add_settings_part(const settings_part_t& part) { settings_parts.push_back(part); }
+  void mark_ini_settings_dirty() {
+    context_t& g = *gui_context;
+    if (g.settings_dirty_timer <= 0.0f) { g.settings_dirty_timer = g.io.IniSavingRate; }
+  }
 
 #ifdef _WIN32
-extern "C" __declspec(dllimport) int __stdcall MultiByteToWideChar(unsigned int, unsigned long, const char*, int, wchar_t*, int);
-static FILE* open_file(const char* path, const wchar_t* mode)
-{
+  extern "C"
+    __declspec(dllimport) int __stdcall MultiByteToWideChar(unsigned int, unsigned long, const char*, int, wchar_t*, int);
+  static FILE* open_file(const char* path, const wchar_t* mode) {
     wchar_t wide[1024];
-    if (!MultiByteToWideChar(65001, 0, path, -1, wide, IM_ARRAYSIZE(wide)))
-        return NULL;
+    if (!MultiByteToWideChar(65001, 0, path, -1, wide, arraysize(wide))) { return NULL; }
     FILE* f = NULL;
     _wfopen_s(&f, wide, mode);
     return f;
-}
+  }
 #define OPEN(path, mode) open_file(path, L##mode)
 #else
 #define OPEN(path, mode) fopen(path, mode)
 #endif
 
-// [type][name], then lines for whoever keeps that type
-static void load_settings(const char* path)
-{
+  // [type][name], then lines for whoever keeps that type
+  static void load_settings(const char* path) {
     FILE* f = OPEN(path, "rb");
-    if (!f)
-        return;
-    ImVector<char> text;
+    if (!f) { return; }
+    vector_t<char> text;
     char part[4096];
-    for (size_t n; (n = fread(part, 1, sizeof(part), f)) > 0;)
-    {
-        text.resize(text.Size + (int)n);
-        memcpy(text.Data + text.Size - n, part, n);
+    for (size_t n; (n = fread(part, 1, sizeof(part), f)) > 0;) {
+      text.resize(text.size + (int)n);
+      memcpy(text.data + text.size - n, part, n);
     }
     fclose(f);
     text.push_back(0);
 
-    for (auto& p : settings_parts)
-        if (p.Clear)
-            p.Clear();
+    for (auto& p : settings_parts) {
+      if (p.clear) { p.clear(); }
+    }
     void* entry = NULL;
     void (*take)(void*, const char*) = NULL;
-    for (char *line = text.Data, *next; *line; line = next)
-    {
-        char* end = line + strcspn(line, "\r\n");
-        next = end + strspn(end, "\r\n");
-        *end = 0;
-        if (line[0] == '[' && end > line && end[-1] == ']')
-        {
-            end[-1] = 0;
-            char* type_end = strchr(line + 1, ']');
-            char* name = type_end ? strchr(type_end + 1, '[') : NULL;
-            if (!name)
-                continue;
-            *type_end = 0;
-            entry = NULL;
-            for (auto& p : settings_parts)
-                if (strcmp(p.Type, line + 1) == 0)
-                {
-                    entry = p.Open(name + 1);
-                    take = p.Line;
-                }
+    for (char *line = text.data, *next; *line; line = next) {
+      char* end = line + strcspn(line, "\r\n");
+      next = end + strspn(end, "\r\n");
+      *end = 0;
+      if (line[0] == '[' && end > line && end[-1] == ']') {
+        end[-1] = 0;
+        char* type_end = strchr(line + 1, ']');
+        char* name = type_end ? strchr(type_end + 1, '[') : NULL;
+        if (!name) { continue; }
+        *type_end = 0;
+        entry = NULL;
+        for (auto& p : settings_parts) {
+          if (strcmp(p.type, line + 1) == 0) {
+            entry = p.open(name + 1);
+            take = p.line;
+          }
         }
-        else if (entry && *line && *line != ';')
-            take(entry, line);
+      }
+      else if (entry && *line && *line != ';') { take(entry, line); }
     }
-    for (auto& p : settings_parts)
-        if (p.Apply)
-            p.Apply();
-}
-static void save_settings(const char* path)
-{
-    GImGui->SettingsDirtyTimer = 0.0f;
-    ImVector<char> text;
-    for (auto& p : settings_parts)
-        p.Write(&text);
-    if (FILE* f = OPEN(path, "wt"))
-    {
-        fwrite(text.Data, 1, (size_t)text.Size, f);
-        fclose(f);
+    for (auto& p : settings_parts) {
+      if (p.apply) { p.apply(); }
     }
-}
+  }
+  static void save_settings(const char* path) {
+    gui_context->settings_dirty_timer = 0.0f;
+    vector_t<char> text;
+    for (auto& p : settings_parts) { p.write(&text); }
+    if (FILE* f = OPEN(path, "wt")) {
+      fwrite(text.data, 1, (size_t)text.size, f);
+      fclose(f);
+    }
+  }
 
-//------------------------------------------------------- where the system shows what is being composed (Chinese, Japanese)
+  //------------------------------------------------------- where the system shows what is being composed (Chinese, Japanese)
 
 #if defined(_WIN32)
 #ifdef _MSC_VER
 #pragma comment(lib, "imm32")
 #endif
-static void set_ime_position(ImGuiContext*, ImGuiViewport* viewport, ImGuiPlatformImeData* data)
-{
-    HWND window = (HWND)viewport->PlatformHandleRaw;
+  static void set_ime_position(context_t*, viewport_t* viewport, platform_ime_data_t* data) {
+    HWND window = (HWND)viewport->platform_handle_raw;
     HIMC ime = window ? ::ImmGetContext(window) : NULL;
-    if (!ime)
-        return;
-    const POINT at = { (LONG)(data->InputPos.x - viewport->Pos.x), (LONG)(data->InputPos.y - viewport->Pos.y) };
+    if (!ime) { return; }
+    const POINT at = {(LONG)(data->input_pos.x - viewport->pos.x), (LONG)(data->input_pos.y - viewport->pos.y)};
     COMPOSITIONFORM text = {};
     text.ptCurrentPos = at;
     text.dwStyle = CFS_FORCE_POSITION;
@@ -2092,7 +1909,8 @@ static void set_ime_position(ImGuiContext*, ImGuiViewport* viewport, ImGuiPlatfo
     list.ptCurrentPos = at;
     ::ImmSetCandidateWindow(ime, &list);
     ::ImmReleaseContext(window, ime);
-}
+  }
 #else
-static void set_ime_position(ImGuiContext*, ImGuiViewport*, ImGuiPlatformImeData*) {}
+  static void set_ime_position(context_t*, viewport_t*, platform_ime_data_t*) {}
 #endif
+}

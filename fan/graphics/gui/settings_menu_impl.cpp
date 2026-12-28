@@ -335,7 +335,7 @@ namespace fan::graphics::gui {
     gloco()->open_props.blur_focus_position = config.post_processing.blur_focus_position;
     gloco()->open_props.blur_focus_radius = config.post_processing.blur_focus_radius;
     gloco()->open_props.blur_focus_falloff = config.post_processing.blur_focus_falloff;
-    
+
     sync_vulkan_post_processing(config.post_processing);
     gloco()->set_culling_enabled(config.debug.frustum_culling_enabled);
   }
@@ -372,7 +372,6 @@ namespace fan::graphics::gui {
 
     {
       gui::settings_heading("POST PROCESSING");
-
 
       gui::settings_line("Clear color", [&] {
         fan::color& c = menu->config.post_processing.clear_color;
@@ -565,7 +564,7 @@ namespace fan::graphics::gui {
         }
       });
     }
-    
+
     {
       gui::settings_heading("PERFORMANCE STATS");
       {
@@ -794,19 +793,6 @@ namespace fan::graphics::gui {
       is_dirty = false;
     }
   }
-  void settings_menu_t::change_target_fps(int dir) {
-    int idx = 0;
-    for (int i = 0; i < std::size(fps_values); ++i) {
-      if (fps_values[i] == gloco()->target_fps) {
-        idx = i;
-        break;
-      }
-    }
-    idx = (idx + dir + std::size(fps_values)) % std::size(fps_values);
-    gloco()->set_target_fps(fps_values[idx]);
-    config.display.target_fps = fps_values[idx];
-    mark_dirty();
-  }
 
   void settings_menu_t::render_display_mode() {
     gui::settings_line("Display Mode", [&] {
@@ -957,19 +943,6 @@ namespace fan::graphics::gui {
     }
   }
 
-  void settings_menu_t::render_separator_full_width(f32_t y_offset) {
-    auto* draw_list = gui::get_window_draw_list();
-    fan::vec2 win_pos = gui::get_window_pos();
-    fan::vec2 win_size = gui::get_window_size();
-    f32_t y = win_pos.y + gui::get_cursor_pos().y + y_offset;
-    draw_list->AddLine(
-      fan::vec2(win_pos.x, y),
-      fan::vec2(win_pos.x + win_size.x, y),
-      gui::get_color_u32(gui::col_separator),
-      1.0f
-    );
-  }
-
   void settings_menu_t::render_settings_left(const fan::vec2& next_window_position, const fan::vec2& next_window_size) {
     pages[current_page].render_page_left(this, next_window_position, next_window_size);
   }
@@ -1014,13 +987,13 @@ namespace fan::graphics::gui {
       f32_t hot = gui::slide_to("##hot", gui::is_item_hovered() || (int)i == current_page ? 1.f : 0.f);
       gui::pop_id();
       pages[i].toggle = (int)i == current_page;
-      list->AddText(at + fan::vec2(0.f, (tab_height - text_size.y) * 0.5f), gui::mix_color(0xff606060u, 0xffffffffu, hot), name);
+      list->add_text(at + fan::vec2(0.f, (tab_height - text_size.y) * 0.5f), gui::mix_color(0xff606060u, 0xffffffffu, hot), name);
       if ((int)i == current_page) {
         gui::tab_underline(at, at + size);
       }
       x += size.x + gap;
     }
-    list->AddLine(window_at + fan::vec2(0.f, bottom), window_at + fan::vec2(window_size.x, bottom), gui::tone::line, 1.f);
+    list->add_line(window_at + fan::vec2(0.f, bottom), window_at + fan::vec2(window_size.x, bottom), gui::tone::line, 1.f);
     gui::end();
     gui::pop_font();
     return window_size;

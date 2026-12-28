@@ -26,54 +26,12 @@ namespace fan::graphics::gui {
     }
   }
 
-  void text_logger_t::set_text_fade_time(f32_t seconds) {
-    for (auto& msg : floating_texts) {
-      if (!msg.is_static) {
-        msg.fade_time = fan::time::timer(seconds, false);
-      }
-    }
-  }
-
   void text_logger_t::add_floating(const std::string& text, const fan::color& color) {
     floating_texts.emplace_back(text, color, false);
   }
 
   void text_logger_t::add_static(const std::string& text, const fan::color& color) {
     static_texts.emplace_back(text, color, true);
-  }
-
-  void text_logger_t::clear_static() {
-    static_texts.clear();
-  }
-
-  void text_logger_t::queue_floating_formatted(const std::string& raw_text, std::streamsize tab_width, const fan::color& color) {
-    text_t entry(raw_text, color, false);
-    entry.needs_formatting = true;
-    entry.tab_width = tab_width;
-
-    std::istringstream iss(raw_text);
-    std::string token;
-    while (iss >> token) {
-      entry.raw_columns.push_back(token);
-    }
-
-    pending_floating.push_back(entry);
-    column_widths_dirty = true;
-  }
-
-  void text_logger_t::queue_static_formatted(const std::string& raw_text, std::streamsize tab_width, const fan::color& color) {
-    text_t entry(raw_text, color, true);
-    entry.needs_formatting = true;
-    entry.tab_width = tab_width;
-
-    std::istringstream iss(raw_text);
-    std::string token;
-    while (iss >> token) {
-      entry.raw_columns.push_back(token);
-    }
-
-    pending_static.push_back(entry);
-    column_widths_dirty = true;
   }
 
   void text_logger_t::calculate_max_column_widths() {
@@ -176,21 +134,17 @@ namespace fan::graphics::gui {
       f32_t total_height = lines.size() * line_height;
       fan::vec2 bg_min = position + fan::vec2(-5, -5);
       fan::vec2 bg_max = position + fan::vec2(max_width + 5, total_height + 5);
-      draw_list->AddRectFilled(bg_min, bg_max, fan::color(0, 0, 0, (int)(244 * color.a)).get_gui_color(), 3.0f);
+      draw_list->add_rect_filled(bg_min, bg_max, fan::color(0, 0, 0, (int)(244 * color.a)).get_gui_color(), 3.0f);
 
       for (int i = 0; i < lines.size(); ++i) {
         if (!lines[i].empty()) {
           fan::vec2 line_pos = position + fan::vec2(0, i * line_height);
-          draw_list->AddText(line_pos, color.get_gui_color(), lines[i].c_str());
+          draw_list->add_text(line_pos, color.get_gui_color(), lines[i].c_str());
         }
       }
     }
 
     return lines.size();
-  }
-
-  void text_logger_t::clear_static_text() {
-    clear_static();
   }
 
   void text_logger_t::render() {
@@ -237,14 +191,6 @@ namespace fan::graphics::gui {
 
       ++it;
     }
-  }
-
-  void set_text_fade_time(f32_t seconds) {
-    ((text_logger_t*)fan::graphics::ctx().text_logger)->set_text_fade_time(seconds);
-  }
-
-  void clear_static_text() {
-    ((text_logger_t*)fan::graphics::ctx().text_logger)->clear_static_text();
   }
 
 }

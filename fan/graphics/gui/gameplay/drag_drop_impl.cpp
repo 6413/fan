@@ -130,12 +130,12 @@ namespace fan::graphics::gui::drag_drop {
     fan::vec2 p_min = mouse_pos - size * 0.5f;
     fan::vec2 p_max = p_min + size;
 
-    dl->AddRectFilled(p_min, p_max, theme.slot_bg_hover.get_gui_color(), 6);
-    dl->AddRect(p_min, p_max, theme.slot_border.get_gui_color(), 6, 0, 2);
+    dl->add_rect_filled(p_min, p_max, theme.slot_bg_hover.get_gui_color(), 6);
+    dl->add_rect(p_min, p_max, theme.slot_border.get_gui_color(), 6, 0, 2);
 
     if (def->icon.valid()) {
       fan::vec2 pad(6, 6);
-      dl->AddImage(
+      dl->add_image(
         fan::graphics::image_get_handle(def->icon),
         p_min + pad,
         p_max - pad
@@ -146,7 +146,7 @@ namespace fan::graphics::gui::drag_drop {
       std::string s = std::to_string(drag_state.stack_size);
       fan::vec2 ts = gui::calc_text_size(s);
       fan::vec2 pos(p_max.x - ts.x - 6, p_max.y - ts.y - 6);
-      dl->AddText(pos, fan::colors::white.get_gui_color(), s.c_str());
+      dl->add_text(pos, fan::colors::white.get_gui_color(), s.c_str());
     }
   }
 }

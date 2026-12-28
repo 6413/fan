@@ -11,7 +11,6 @@ import std;
 
 import fan.types;
 import fan.types.vector;
-import fan.print.error;
 import fan.physics.types;
 
 export namespace fan::spatial {

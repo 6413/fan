@@ -247,7 +247,7 @@ void loco_t::draw_gui() {
     fan::vec2 middle(s->position.x, s->position.y);
     fan::vec2 from = fan::graphics::world_to_screen(middle - s->size, orthographic_render_view);
     fan::vec2 to = fan::graphics::world_to_screen(middle + s->size, orthographic_render_view);
-    back->AddImage((::gui::texture_id_t)fan::graphics::image_get_handle(s->image), from, to, s->tc_position, s->tc_position + s->tc_size);
+    back->add_image((::gui::texture_id_t)fan::graphics::image_get_handle(s->image), from, to, s->tc_position, s->tc_position + s->tc_size);
   }
 
   for (auto it = gui.gui_draw_cb.GetNodeFirst(); it != gui.gui_draw_cb.dst;) {
@@ -290,7 +290,7 @@ void loco_t::draw_gui() {
     gui.fps_timer.restart();
   }
   if (gui.show_fps) {
-    ::gui::get_foreground_draw_list()->AddText(fan::vec2(window.get_size().x - 40.f, 4.f), fan::color(0, 1, 0, 1).get_gui_color(),
+    ::gui::get_foreground_draw_list()->add_text(fan::vec2(window.get_size().x - 40.f, 4.f), fan::color(0, 1, 0, 1).get_gui_color(),
       std::to_string(gui.last_fps).c_str());
   }
   ::gui::enforce_topmost();

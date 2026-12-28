@@ -412,15 +412,15 @@ export namespace fan::graphics::editor {
             for (std::size_t pi = 0; pi + 1 < pts.size(); ++pi) {
               fan::vec2 a = to_screen(rotate(pts[pi]));
               fan::vec2 b = to_screen(rotate(pts[pi + 1]));
-              dl->AddLine(a, b, c, 2.f);
+              dl->add_line(a, b, c, 2.f);
             }
             if (pts.size() > 2) {
               fan::vec2 a = to_screen(rotate(pts.back()));
               fan::vec2 b = to_screen(rotate(pts.front()));
-              dl->AddLine(a, b, c, 2.f);
+              dl->add_line(a, b, c, 2.f);
             }
             for (auto& pt : pts) {
-              dl->AddCircleFilled(to_screen(rotate(pt)), 4.f, pc);
+              dl->add_circle_filled(to_screen(rotate(pt)), 4.f, pc);
             }
           }
           else switch (obj->physics.shape_type) {
@@ -430,15 +430,15 @@ export namespace fan::graphics::editor {
                 fan::vec2 local((i & 1) ? sz.x : -sz.x, (i & 2) ? sz.y : -sz.y);
                 corners[i] = to_screen(rotate(local));
               }
-              dl->AddLine(corners[0], corners[1], c, 2.f);
-              dl->AddLine(corners[1], corners[3], c, 2.f);
-              dl->AddLine(corners[3], corners[2], c, 2.f);
-              dl->AddLine(corners[2], corners[0], c, 2.f);
+              dl->add_line(corners[0], corners[1], c, 2.f);
+              dl->add_line(corners[1], corners[3], c, 2.f);
+              dl->add_line(corners[3], corners[2], c, 2.f);
+              dl->add_line(corners[2], corners[0], c, 2.f);
               break;
             }
             case 1: {
               fan::vec2 center = to_screen(pos);
-              dl->AddCircle(center, sz.max() * zoom, c, 0, 2.f);
+              dl->add_circle(center, sz.max() * zoom, c, 0, 2.f);
               break;
             }
             case 2: {
@@ -459,15 +459,15 @@ export namespace fan::graphics::editor {
                   fan::vec2 p = to_screen(center + fan::vec2(std::cos(ang), std::sin(ang)) * cap_r);
                   if (j == 0) *out_first = p;
                   if (j == segs) *out_last = p;
-                  if (j > 0) dl->AddLine(prev, p, c, 2.f);
+                  if (j > 0) dl->add_line(prev, p, c, 2.f);
                   prev = p;
                 }
               };
               fan::vec2 arc0_first, arc0_last, arc1_first, arc1_last;
               arc(cw0, a0 + fan::math::half_pi, a0 + fan::math::pi * 1.5f, &arc0_first, &arc0_last);
-              dl->AddLine(arc0_last, to_screen(cw1 - perp * cap_r), c, 2.f);
+              dl->add_line(arc0_last, to_screen(cw1 - perp * cap_r), c, 2.f);
               arc(cw1, a0 - fan::math::half_pi, a0 + fan::math::half_pi, &arc1_first, &arc1_last);
-              dl->AddLine(arc1_last, arc0_first, c, 2.f);
+              dl->add_line(arc1_last, arc0_first, c, 2.f);
               break;
             }
           }
@@ -494,13 +494,13 @@ export namespace fan::graphics::editor {
           for (std::size_t pi = 0; pi + 1 < pts.size(); ++pi) {
             fan::vec2 a = to_screen(rotate(pts[pi]));
             fan::vec2 b = to_screen(rotate(pts[pi + 1]));
-            dl->AddLine(a, b, lc, 2.f);
+            dl->add_line(a, b, lc, 2.f);
           }
           if (pts.size() > 2) {
-            dl->AddLine(to_screen(rotate(pts.back())), to_screen(rotate(pts.front())), lc, 2.f);
+            dl->add_line(to_screen(rotate(pts.back())), to_screen(rotate(pts.front())), lc, 2.f);
           }
           for (auto& pt : pts) {
-            dl->AddCircleFilled(to_screen(rotate(pt)), 4.f, pc);
+            dl->add_circle_filled(to_screen(rotate(pt)), 4.f, pc);
           }
         }
       }
@@ -522,7 +522,7 @@ export namespace fan::graphics::editor {
         for (std::size_t i = 0; i < pts.size(); ++i) {
           auto sc = to_screen(rotate(pts[i]));
           f32_t r = (int)i == segment_drag_idx ? 6.f : 4.f;
-          dl->AddCircleFilled(sc, r, c);
+          dl->add_circle_filled(sc, r, c);
         }
       }
       if (current_shape && current_shape->physics.enabled && current_shape->physics.collision_shape == 1) {

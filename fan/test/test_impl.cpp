@@ -78,7 +78,7 @@ namespace fan::test {
   }
   static int gui_frame() {
   #if defined(FAN_GUI)
-    return ImGui::GetCurrentContext() ? ImGui::GetFrameCount() : 0;
+    return fan::graphics::gui::core::get_current_context() ? fan::graphics::gui::core::get_frame_count() : 0;
   #else
     return 0;
   #endif
@@ -529,23 +529,23 @@ namespace fan::test {
 // The gui tells every item it makes
 #if defined(FAN_GUI)
 namespace {
-  void gui_item(ImGuiID id, const ImRect& bb) {
+  void gui_item(fan::graphics::gui::core::id_t id, const fan::rect_t& bb) {
     if (id == 0) {
       return;
     }
     auto& item = fan::test::items()[id];
-    fan::vec2 origin(ImGui::GetMainViewport()->Pos.x, ImGui::GetMainViewport()->Pos.y);
-    item.min = fan::vec2(bb.Min.x, bb.Min.y) - origin;
-    item.max = fan::vec2(bb.Max.x, bb.Max.y) - origin;
-    item.frame = ImGui::GetFrameCount();
+    fan::vec2 origin(fan::graphics::gui::core::get_main_viewport()->pos.x, fan::graphics::gui::core::get_main_viewport()->pos.y);
+    item.min = fan::vec2(bb.min.x, bb.min.y) - origin;
+    item.max = fan::vec2(bb.max.x, bb.max.y) - origin;
+    item.frame = fan::graphics::gui::core::get_frame_count();
   }
-  void gui_label(ImGuiID id, const char* label) {
+  void gui_label(fan::graphics::gui::core::id_t id, const char* label) {
     if (id != 0 && label) {
       fan::test::items()[id].label = label;
     }
   }
   struct gui_hooks_t {
-    gui_hooks_t() { GTestItemAdd = gui_item; GTestItemInfo = gui_label; }
+    gui_hooks_t() { fan::graphics::gui::core::g_test_item_add = gui_item; fan::graphics::gui::core::g_test_item_info = gui_label; }
   } gui_hooks;
 }
 #endif

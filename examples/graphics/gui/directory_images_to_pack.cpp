@@ -34,10 +34,10 @@ void gui_images_to_texturepack(loco_t::texturepack_t& tp) {
   static fan::graphics::file_open_dialog_t open_file_dialog;
 
 
-  ImGui::Begin("Import images");
+  fan::graphics::gui::core::begin("Import images");
 
   static std::vector<std::string> image_names;
-  if (ImGui::Button("select models")) {
+  if (fan::graphics::gui::core::button("select models")) {
     image_names.clear();
     open_file_dialog.load("webp", &image_names);
   }
@@ -51,24 +51,24 @@ void gui_images_to_texturepack(loco_t::texturepack_t& tp) {
     open_file_dialog.finished = false;
   }
 
-  ImGui::End();
+  fan::graphics::gui::core::end();
 }
 
 void gui_render_texturepack(loco_t::texturepack_t& tp) {
-  ImGui::Begin("render texturepack");
+  fan::graphics::gui::core::begin("render texturepack");
   int images_per_row = 4;
   int image_width = 200;
   int image_height = 200;
 
   int image_count = 0;
   for (auto& pd : tp.pixel_data_list) {
-    ImGui::Image(pd.image, fan::vec2(image_width, image_height));
+    fan::graphics::gui::core::image(pd.image, fan::vec2(image_width, image_height));
     image_count++;
     if (image_count % images_per_row != 0) {
-      ImGui::SameLine();
+      fan::graphics::gui::core::same_line();
     }
   }
-  ImGui::End();
+  fan::graphics::gui::core::end();
 }
 
 int main() {

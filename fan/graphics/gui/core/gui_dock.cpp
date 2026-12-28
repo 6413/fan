@@ -4,2091 +4,1810 @@ module;
 
 #include <float.h>
 #include <limits.h>
-#include <math.h>
-#include <stdarg.h>
-#include <stddef.h>
-#include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-#include <algorithm>
 
 module fan.graphics.gui.core;
 
-namespace ImGui
-{
-    // gui_tabs.cpp
-    ImGuiTabBar* TabBarCreate();
-    void TabBarCloseTab(ImGuiTabBar* bar, ImGuiTabItem* tab);
-    void TabItemLabel(ImDrawList* list, const ImRect& bb, ImGuiTabItemFlags flags, ImVec2 padding, const char* label, ImGuiID tab_id, ImGuiID close_id, bool visible, bool* closed, bool* clipped);
-    // gui_core.cpp
-    void RenderWindowOuterBorders(ImGuiWindow* window);
+import std;
 
-    void DockUndockRequested();
-    bool DockWindowHole(ImGuiWindow* window, const ImVec2& pos);
-    // the docks saved for windows that were not opened yet are known to gui_core.cpp only
-    void (*DockRenameSaved)(ImGuiID from, ImGuiID to) = NULL;
-    int  (*DockCountSaved)(ImGuiID id) = NULL;
-}
+namespace fan::graphics::gui::core {
 
-enum { ChannelBack, ChannelFront };                        // of a host's draw list
-static const char* PayloadWindow = "_IMWINDOW";
-// kept per window for its tab, in the order of DockTabColors
-static const ImGuiCol TabColors[8] = { ImGuiCol_Text, ImGuiCol_TabHovered, ImGuiCol_Tab, ImGuiCol_TabSelected, ImGuiCol_TabSelectedOverline, ImGuiCol_TabDimmed, ImGuiCol_TabDimmedSelected, ImGuiCol_TabDimmedSelectedOverline };
+  // gui_tabs.cpp
+  tab_bar_t* tab_bar_create();
+  void tab_bar_close_tab(tab_bar_t* bar, tab_item_t* tab);
+  void tab_item_label(draw_list_t* list, const fan::rect_t& bb, tab_item_flags_t flags, fan::vec2 padding, const char* label,
+    id_t tab_id, id_t close_id, bool visible, bool* closed, bool* clipped);
+  // gui_core.cpp
+  void render_window_outer_borders(window_t* window);
 
-// who says where a node is: itself, or its window
-enum class Place { Auto, Node, Window };
+  void dock_undock_requested();
+  bool dock_window_hole(window_t* window, const fan::vec2& pos);
+  // the docks saved for windows that were not opened yet are known to gui_core.cpp only
+  void (*dock_rename_saved)(id_t from, id_t to) = NULL;
+  int (*dock_count_saved)(id_t id) = NULL;
 
-// what only this file needs of a node. Every node is made here
-struct Node : ImGuiDockNode
-{
-    using ImGuiDockNode::ImGuiDockNode;
-    ImGuiDockNodeFlags FlagsOfWindows = 0;
-    Place   PosBy = Place::Node, SizeBy = Place::Node;
-    Node*   OnlyWithWindows = NULL;                        // root: the single node that has windows
-    int     WithWindows = 0;
-    ImGuiID LastFocusedId = 0;                             // root
-    ImU32   BackColor = 0;
-    int     BackFrame = -1;
-    bool    HasCentralBelow = false, HasCloseButton = false, HasMenuButton = false;
-    bool    KeepSizeOnce = false, WantMouseMove = false, CheckHiddenBar = false, WaitsForSize = false;
+  enum { channel_back, channel_front }; // of a host's draw list
+  static const char* payload_window = "_IMWINDOW";
+  // kept per window for its tab, in the order of dock_tab_colors
+  static const col_t tab_colors[8] = {col_text, col_tab_hovered, col_tab, col_tab_selected, col_tab_selected_overline,
+    col_tab_dimmed, col_tab_dimmed_selected, col_tab_dimmed_selected_overline};
 
-    Node* Child(int i) const { return (Node*)ChildNodes[i]; }
-    Node* Parent() const { return (Node*)ParentNode; }
-    Node* Top() { return (Node*)Root(); }
-    void  Merge() { MergedFlags = SharedFlags | LocalFlags | FlagsOfWindows; }
-    void  SetLocal(ImGuiDockNodeFlags flags) { LocalFlags = flags; Merge(); }
-    bool  HasBar() const { return TabBar && !IsHiddenTabBar() && !IsNoTabBar(); }
-};
+  // who says where a node is: itself, or its window
+  enum class place_t { auto_, node_t, window };
 
-struct Request
-{
-    bool         Dock = false;
-    ImGuiWindow* Target = NULL;
-    ImGuiWindow* Payload = NULL;                           // or the window to take out
-    Node*        TargetNode = NULL;                        // or the node to take out
-    ImGuiDir     Split = ImGuiDir_None;
-    float        Ratio = 0.5f;
-};
-struct SavedNode
-{
-    ImGuiID ID = 0, Parent = 0, Window = 0, Selected = 0;
-    int     Axis = ImGuiAxis_None, Depth = 0, Pos[2] = {}, Size[2] = {}, SizeRef[2] = {};
-    ImGuiDockNodeFlags Flags = 0;
-};
-struct Hole { ImGuiWindow* Window; ImRect Rect; int Frame; };
+  // what only this file needs of a node. Every node is made here
+  struct node_t : dock_node_t {
+    using dock_node_t::dock_node_t;
+    dock_node_flags_t flags_of_windows = 0;
+    place_t place_by = place_t::node_t;
+    node_t* only_with_windows = NULL; // root: the single node that has windows
+    int with_windows = 0;
+    id_t last_focused_id = 0; // root
+    std::uint32_t back_color = 0;
+    int back_frame = -1;
+    bool has_central_below = false, has_close_button = false, has_menu_button = false;
+    bool keep_size_once = false, want_mouse_move = false, check_hidden_bar = false, waits_for_size = false;
 
-static ImVector<Request>   Requests;
-static ImVector<SavedNode> Saved;
-static ImVector<Hole>      Holes;
-static ImGuiStorage        FirstConds;                     // by window: may still be docked once by the program
+    node_t* child(int i) const { return (node_t*)child_nodes[i]; }
+    node_t* parent() const { return (node_t*)parent_node; }
+    node_t* top() { return (node_t*)root(); }
+    void merge() { merged_flags = shared_flags | local_flags | flags_of_windows; }
+    void set_local(dock_node_flags_t flags) {
+      local_flags = flags;
+      merge();
+    }
+    bool has_bar() const { return tab_bar && !is_hidden_tab_bar() && !is_no_tab_bar(); }
+  };
 
-static void UpdateNode(Node* node);
-static void MergeChildren(Node* parent, Node* lead);
-static void ClearNodes(bool forget);
-static bool DockingOn() { return (GImGui->IO.ConfigFlags & ImGuiConfigFlags_DockingEnable) != 0; }
+  struct request_t {
+    bool dock = false;
+    window_t* target = NULL;
+    window_t* payload = NULL; // or the window to take out
+    node_t* target_node = NULL; // or the node to take out
+    dir_t split = dir_none;
+    float ratio = 0.5f;
+  };
+  struct saved_node_t {
+    id_t id = 0, parent = 0, window = 0, selected = 0;
+    int axis = axis_none, depth = 0, pos[2] = {}, size[2] = {}, size_ref[2] = {};
+    dock_node_flags_t flags = 0;
+  };
+  struct hole_t {
+    window_t* window;
+    fan::rect_t rect;
+    int frame;
+  };
 
-//------------------------------------------------------- nodes
+  static vector_t<request_t> requests;
+  static vector_t<saved_node_t> saved;
+  static vector_t<hole_t> holes;
+  static storage_t first_conds; // by window: may still be docked once by the program
 
-ImGuiDockNode* ImGui::DockFindNode(ImGuiID id)
-{
-    if (id != 0)
-        for (ImGuiDockNode* node : GImGui->DockNodes)
-            if (node->ID == id)
-                return node;
+  static void update_node(node_t* node);
+  static void merge_children(node_t* parent, node_t* lead);
+  static void clear_nodes(bool forget);
+  static bool docking_on() { return (gui_context->io.ConfigFlags & config_flags_docking_enable) != 0; }
+
+  //------------------------------------------------------- nodes
+
+  dock_node_t* dock_find_node(id_t id) {
+    if (id != 0) {
+      for (dock_node_t* node : gui_context->dock_nodes) {
+        if (node->id == id) { return node; }
+      }
+    }
     return NULL;
-}
-static Node* Find(ImGuiID id) { return (Node*)ImGui::DockFindNode(id); }
+  }
+  static node_t* find(id_t id) { return (node_t*)dock_find_node(id); }
 
-static ImGuiID FreeNodeID()
-{
-    ImGuiID id = 1;
-    while (Find(id))
-        id++;
+  static id_t free_node_id() {
+    id_t id = 1;
+    while (find(id)) { id++; }
     return id;
-}
+  }
 
-// kept in order of the ids, the file is the same every time
-static Node* AddNode(ImGuiID id = 0)
-{
-    ImVector<ImGuiDockNode*>& nodes = GImGui->DockNodes;
-    Node* node = IM_NEW<Node>(id ? id : FreeNodeID());
+  // kept in order of the ids, the file is the same every time
+  static node_t* add_node(id_t id = 0) {
+    vector_t<dock_node_t*>& nodes = gui_context->dock_nodes;
+    node_t* node = new_<node_t>(id ? id : free_node_id());
     int at = 0;
-    while (at < nodes.Size && nodes[at]->ID < node->ID)
-        at++;
-    nodes.insert(nodes.Data + at, node);
+    while (at < nodes.size && nodes[at]->id < node->id) { at++; }
+    nodes.insert(nodes.data + at, node);
     return node;
-}
+  }
 
-static void RemoveTabBar(Node* node)
-{
-    if (node->TabBar == NULL)
-        return;
-    ImGuiContext& g = *GImGui;
-    if (g.CurrentTabBar == node->TabBar)
-        g.CurrentTabBar = NULL;
-    IM_DELETE(node->TabBar);
-    node->TabBar = NULL;
-}
+  static void remove_tab_bar(node_t* node) {
+    if (node->tab_bar == NULL) { return; }
+    context_t& g = *gui_context;
+    if (g.current_tab_bar == node->tab_bar) { g.current_tab_bar = NULL; }
+    delete_(node->tab_bar);
+    node->tab_bar = NULL;
+  }
 
-static void DeleteNode(Node* node)
-{
-    for (Request& r : Requests)
-        if (r.TargetNode == node)
-            r = Request();
-    for (ImGuiDockNode* other : GImGui->DockNodes)
-        if (((Node*)other)->OnlyWithWindows == node)
-            ((Node*)other)->OnlyWithWindows = NULL;
-    RemoveTabBar(node);
-    GImGui->DockNodes.find_erase(node);
-    IM_DELETE(node);
-}
-
-// its sibling takes the parent's place
-static void RemoveNode(Node* node)
-{
-    if (node->HostWindow)
-        node->HostWindow->DockNodeAsHost = NULL;
-    if (Node* parent = node->Parent())
-        MergeChildren(parent, parent->Child(parent->Child(0) == node ? 1 : 0));
-    else
-        DeleteNode(node);
-}
-
-static void RenameNode(ImGuiID from, ImGuiID to)
-{
-    for (ImGuiWindow* window : GImGui->Windows)
-        if (window->DockId == from && window->DockNode == NULL)
-            window->DockId = to;
-    if (ImGui::DockRenameSaved)
-        ImGui::DockRenameSaved(from, to);
-}
-
-static void UpdateVisible(Node* node)
-{
-    node->IsVisible = (node->ParentNode ? node->IsCentralNode() : node->IsDockSpace()) || node->Windows.Size > 0
-        || (node->Child(0) && node->Child(0)->IsVisible) || (node->Child(1) && node->Child(1)->IsVisible);
-}
-
-static void MarkCentral(Node* root)
-{
-    for (Node* n = (Node*)root->CentralNode; n; n = n->Parent())
-        n->HasCentralBelow = true;
-}
-static void ClearCentral(Node* node)
-{
-    node->HasCentralBelow = false;
-    for (int i = 0; i < 2; i++)
-        if (node->Child(i))
-            ClearCentral(node->Child(i));
-}
-
-static void SetParent(ImGuiWindow* window, ImGuiWindowFlags flags, ImGuiWindow* parent)
-{
-    window->ParentWindow = parent;
-    window->RootWindow = window->RootWindowPopupTree = window->RootWindowDockTree = window->RootWindowForTitleBarHighlight = window;
-    if (parent == NULL)
-        return;
-    if ((flags & ImGuiWindowFlags_ChildWindow) && !(flags & ImGuiWindowFlags_Tooltip))
-    {
-        window->RootWindowDockTree = parent->RootWindowDockTree;
-        if (!window->DockIsActive && !(parent->Flags & ImGuiWindowFlags_DockNodeHost))
-            window->RootWindow = parent->RootWindow;
+  static void delete_node(node_t* node) {
+    for (request_t& r : requests) {
+      if (r.target_node == node) { r = request_t(); }
     }
-    if (flags & ImGuiWindowFlags_Popup)
-        window->RootWindowPopupTree = parent->RootWindowPopupTree;
-    if (!(flags & ImGuiWindowFlags_Modal) && (flags & (ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_Popup)))
-        window->RootWindowForTitleBarHighlight = parent->RootWindowForTitleBarHighlight;
-}
-
-static void Orphan(ImGuiWindow* window)
-{
-    window->Flags &= ~ImGuiWindowFlags_ChildWindow;
-    if (window->ParentWindow)
-        window->ParentWindow->DC.ChildWindows.find_erase(window);
-    SetParent(window, window->Flags, NULL);
-}
-
-// not seen until the host is there
-static void HideForHost(ImGuiWindow* window)
-{
-    window->Hidden = true;
-    window->HiddenFramesCanSkipItems = window->Active ? 1 : 2;
-}
-
-static void RemoveWindow(Node* node, ImGuiWindow* window, ImGuiID keep_id)
-{
-    window->DockNode = NULL;
-    window->DockIsActive = window->DockTabWantClose = false;
-    window->DockId = keep_id;
-    Orphan(window);
-    node->Windows.find_erase(window);
-    if (node->VisibleWindow == window)
-        node->VisibleWindow = NULL;
-    node->CheckHiddenBar = true;
-    if (node->TabBar)
-    {
-        ImGui::TabBarRemoveTab(node->TabBar, window->TabId);
-        if (node->Windows.Size < (node->IsCentralNode() ? 1 : 2))
-            RemoveTabBar(node);
+    for (dock_node_t* other : gui_context->dock_nodes) {
+      if (((node_t*)other)->only_with_windows == node) { ((node_t*)other)->only_with_windows = NULL; }
     }
-    if (node->Windows.Size == 0 && !node->IsCentralNode() && !node->IsDockSpace() && window->DockId != node->ID)
-    {
-        RemoveNode(node);
-        return;
-    }
-    if (node->Windows.Size == 1 && !node->IsCentralNode() && node->HostWindow)
-        node->Windows[0]->Collapsed = node->HostWindow->Collapsed;
-    UpdateVisible(node);
-}
+    remove_tab_bar(node);
+    gui_context->dock_nodes.find_erase(node);
+    delete_(node);
+  }
 
-static void AddWindow(Node* node, ImGuiWindow* window, bool add_tab)
-{
-    if (window->DockNode)
-        RemoveWindow((Node*)window->DockNode, window, 0);
-    if (node->HostWindow == NULL && node->Windows.Size == 1 && !node->Windows[0]->WasActive)
-        HideForHost(node->Windows[0]);
-    node->Windows.push_back(window);
-    node->CheckHiddenBar = true;
-    window->DockNode = node;
-    window->DockId = node->ID;
-    window->DockIsActive = node->Windows.Size > 1;
-    window->DockTabWantClose = false;
+  // its sibling takes the parent's place
+  static void remove_node(node_t* node) {
+    if (node->host_window) { node->host_window->dock_node_as_host = NULL; }
+    if (node_t* parent = node->parent()) { merge_children(parent, parent->child(parent->child(0) == node ? 1 : 0)); }
+    else { delete_node(node); }
+  }
+
+  static void rename_node(id_t from, id_t to) {
+    for (window_t* window : gui_context->windows) {
+      if (window->dock_id == from && window->dock_node == NULL) { window->dock_id = to; }
+    }
+    dock_rename_saved(from, to);
+  }
+
+  static void update_visible(node_t* node) {
+    node->is_visible = (node->parent_node ? node->is_central_node() : node->is_dock_space()) || node->windows.size > 0 ||
+                       (node->child(0) && node->child(0)->is_visible) || (node->child(1) && node->child(1)->is_visible);
+  }
+
+  static void mark_central(node_t* root) {
+    for (node_t* n = (node_t*)root->central_node; n; n = n->parent()) { n->has_central_below = true; }
+  }
+  static void clear_central(node_t* node) {
+    node->has_central_below = false;
+    for (int i = 0; i < 2; i++) {
+      if (node->child(i)) { clear_central(node->child(i)); }
+    }
+  }
+
+  static void set_parent(window_t* window, window_flags_t flags, window_t* parent) {
+    window->parent_window = parent;
+    window->root_window = window->root_window_popup_tree = window->root_window_dock_tree =
+      window->root_window_for_title_bar_highlight = window;
+    if (parent == NULL) { return; }
+    if ((flags & window_flags_child_window) && !(flags & window_flags_tooltip)) {
+      window->root_window_dock_tree = parent->root_window_dock_tree;
+      if (!window->dock_is_active && !(parent->flags & window_flags_dock_node_host)) {
+        window->root_window = parent->root_window;
+      }
+    }
+    if (flags & window_flags_popup) { window->root_window_popup_tree = parent->root_window_popup_tree; }
+    if (!(flags & window_flags_modal) && (flags & (window_flags_child_window | window_flags_popup))) {
+      window->root_window_for_title_bar_highlight = parent->root_window_for_title_bar_highlight;
+    }
+  }
+
+  static void orphan(window_t* window) {
+    window->flags &= ~window_flags_child_window;
+    if (window->parent_window) { window->parent_window->dc.child_windows.find_erase(window); }
+    set_parent(window, window->flags, NULL);
+  }
+
+  // not seen until the host is there
+  static void hide_for_host(window_t* window) {
+    window->hidden = true;
+    window->hidden_frames_can_skip_items = window->active ? 1 : 2;
+  }
+
+  static void remove_window(node_t* node, window_t* window, id_t keep_id) {
+    window->dock_node = NULL;
+    window->dock_is_active = window->dock_tab_want_close = false;
+    window->dock_id = keep_id;
+    orphan(window);
+    node->windows.find_erase(window);
+    if (node->visible_window == window) { node->visible_window = NULL; }
+    node->check_hidden_bar = true;
+    if (node->tab_bar) {
+      tab_bar_remove_tab(node->tab_bar, window->tab_id);
+      if (node->windows.size < (node->is_central_node() ? 1 : 2)) { remove_tab_bar(node); }
+    }
+    if (node->windows.size == 0 && !node->is_central_node() && !node->is_dock_space() && window->dock_id != node->id) {
+      remove_node(node);
+      return;
+    }
+    if (node->windows.size == 1 && !node->is_central_node() && node->host_window) {
+      node->windows[0]->collapsed = node->host_window->collapsed;
+    }
+    update_visible(node);
+  }
+
+  static void add_window(node_t* node, window_t* window, bool add_tab) {
+    if (window->dock_node) { remove_window((node_t*)window->dock_node, window, 0); }
+    if (node->host_window == NULL && node->windows.size == 1 && !node->windows[0]->was_active) {
+      hide_for_host(node->windows[0]);
+    }
+    node->windows.push_back(window);
+    node->check_hidden_bar = true;
+    window->dock_node = node;
+    window->dock_id = node->id;
+    window->dock_is_active = node->windows.size > 1;
+    window->dock_tab_want_close = false;
 
     // the first window gives the new host its place
-    if (node->HostWindow == NULL && node->IsFloatingNode())
-    {
-        if (node->PosBy == Place::Auto)  node->PosBy = Place::Window;
-        if (node->SizeBy == Place::Auto) node->SizeBy = Place::Window;
+    if (node->host_window == NULL && node->is_floating_node()) {
+      if (node->place_by == place_t::auto_) { node->place_by = place_t::window; }
     }
-    if (add_tab)
-    {
-        if (node->TabBar == NULL)
-        {
-            node->TabBar = ImGui::TabBarCreate();
-            node->TabBar->SelectedTabId = node->TabBar->NextSelectedTabId = node->SelectedTabId;
-            for (int i = 0; i < node->Windows.Size - 1; i++)
-                ImGui::TabBarAddTab(node->TabBar, 0, node->Windows[i]);
-        }
-        ImGui::TabBarAddTab(node->TabBar, ImGuiTabItemFlags_Unsorted, window);
+    if (add_tab) {
+      if (node->tab_bar == NULL) {
+        node->tab_bar = tab_bar_create();
+        node->tab_bar->selected_tab_id = node->tab_bar->next_selected_tab_id = node->selected_tab_id;
+        for (int i = 0; i < node->windows.size - 1; i++) { tab_bar_add_tab(node->tab_bar, 0, node->windows[i]); }
+      }
+      tab_bar_add_tab(node->tab_bar, tab_item_flags_unsorted, window);
     }
-    UpdateVisible(node);
-    if (node->HostWindow)
-        SetParent(window, window->Flags | ImGuiWindowFlags_ChildWindow, node->HostWindow);
-}
+    update_visible(node);
+    if (node->host_window) { set_parent(window, window->flags | window_flags_child_window, node->host_window); }
+  }
 
-static void MoveWindows(Node* to, Node* from)
-{
-    const bool move_bar = from->TabBar && to->TabBar == NULL;
-    if (move_bar)
-    {
-        to->TabBar = from->TabBar;
-        from->TabBar = NULL;
+  static void move_windows(node_t* to, node_t* from) {
+    const bool move_bar = from->tab_bar && to->tab_bar == NULL;
+    if (move_bar) {
+      to->tab_bar = from->tab_bar;
+      from->tab_bar = NULL;
     }
-    for (ImGuiWindow* window : from->Windows)
-    {
-        window->DockNode = NULL;
-        window->DockIsActive = false;
-        AddWindow(to, window, !move_bar);
+    for (window_t* window : from->windows) {
+      window->dock_node = NULL;
+      window->dock_is_active = false;
+      add_window(to, window, !move_bar);
     }
-    from->Windows.clear();
-    if (from->TabBar)
-    {
-        if (to->TabBar)
-            to->TabBar->SelectedTabId = from->TabBar->SelectedTabId;
-        RemoveTabBar(from);
+    from->windows.clear();
+    if (from->tab_bar) {
+      if (to->tab_bar) { to->tab_bar->selected_tab_id = from->tab_bar->selected_tab_id; }
+      remove_tab_bar(from);
     }
-}
+  }
 
-static void MoveChildren(Node* to, Node* from)
-{
-    for (int i = 0; i < 2; i++)
-    {
-        to->ChildNodes[i] = from->ChildNodes[i];
-        if (to->ChildNodes[i])
-            to->ChildNodes[i]->ParentNode = to;
-        from->ChildNodes[i] = NULL;
+  static void move_children(node_t* to, node_t* from) {
+    for (int i = 0; i < 2; i++) {
+      to->child_nodes[i] = from->child_nodes[i];
+      if (to->child_nodes[i]) { to->child_nodes[i]->parent_node = to; }
+      from->child_nodes[i] = NULL;
     }
-    to->SplitAxis = from->SplitAxis;
-    to->SizeRef = from->SizeRef;
-}
+    to->split_axis = from->split_axis;
+    to->size_ref = from->size_ref;
+  }
 
-static void DrawnBy(Node* node, ImGuiWindow* host)
-{
-    if (node->HostWindow && node->HostWindow != host && node->HostWindow->DockNodeAsHost == node)
-        node->HostWindow->DockNodeAsHost = NULL;
-    host->DockNodeAsHost = node;
-    node->HostWindow = host;
-}
+  static void leave_host(node_t* node) {
+    if (node->host_window && node->host_window->dock_node_as_host == node) { node->host_window->dock_node_as_host = NULL; }
+    node->host_window = NULL;
+  }
 
-// a single window needs no host around it
-static void HideHost(Node* node)
-{
-    if (node->HostWindow)
-    {
-        if (node->HostWindow->DockNodeAsHost == node)
-            node->HostWindow->DockNodeAsHost = NULL;
-        node->HostWindow = NULL;
+  static void drawn_by(node_t* node, window_t* host) {
+    leave_host(node);
+    host->dock_node_as_host = node;
+    node->host_window = host;
+  }
+
+  // a single window needs no host around it
+  static void hide_host(node_t* node) {
+    leave_host(node);
+    if (node->windows.size == 1) {
+      node->visible_window = node->windows[0];
+      node->windows[0]->dock_is_active = false;
     }
-    if (node->Windows.Size == 1)
-    {
-        node->VisibleWindow = node->Windows[0];
-        node->Windows[0]->DockIsActive = false;
+    remove_tab_bar(node);
+  }
+
+  //------------------------------------------------------- two in one
+
+  static bool is_below(dock_node_t* node, dock_node_t* top) {
+    for (; node; node = node->parent_node) {
+      if (node == top) { return true; }
     }
-    RemoveTabBar(node);
-}
-
-//------------------------------------------------------- two in one
-
-static bool IsBelow(ImGuiDockNode* node, ImGuiDockNode* top)
-{
-    for (; node; node = node->ParentNode)
-        if (node == top)
-            return true;
     return false;
-}
+  }
 
-// shares out the size. With only: that hidden node gets the place it would have, the others stay
-static void SetPosSize(Node* node, ImVec2 pos, ImVec2 size, Node* only = NULL)
-{
-    if (only == NULL || only == node)
-    {
-        node->Pos = pos;
-        node->Size = size;
+  // shares out the size. With only: that hidden node gets the place it would have, the others stay
+  static void set_pos_size(node_t* node, fan::vec2 pos, fan::vec2 size, node_t* only = NULL) {
+    if (only == NULL || only == node) {
+      node->pos = pos;
+      node->size = size;
     }
-    if (node->IsLeafNode())
-        return;
-    const ImGuiStyle& style = GImGui->Style;
-    Node* c[2] = { node->Child(0), node->Child(1) };
-    const bool toward[2] = { only && IsBelow(only, c[0]), only && IsBelow(only, c[1]) };
-    ImVec2 p[2] = { pos, pos }, s[2] = { size, size };
-    if ((c[0]->IsVisible || toward[0]) && (c[1]->IsVisible || toward[1]))
-    {
-        const int a = node->SplitAxis;
-        const float room = ImMax(size[a] - style.DockingSeparatorSize, 0.0f);
-        const float least = ImTrunc(ImMin(room, style.WindowMinSize[a] * 2.0f) * 0.5f);
-        if (c[0]->KeepSizeOnce != c[1]->KeepSizeOnce)
-        {
-            // a splitter of another node moved: only the side it touches changes
-            const int k = c[0]->KeepSizeOnce ? 0 : 1;
-            s[k][a] = c[k]->SizeRef[a] = ImMin(room - 1.0f, c[k]->Size[a]);
-            s[k ^ 1][a] = c[k ^ 1]->SizeRef[a] = room - s[k][a];
-        }
-        else if (c[0]->KeepSizeOnce)
-        {
-            s[0][a] = c[0]->SizeRef[a] = ImTrunc(room * (s[0][a] / (s[0][a] + s[1][a])));
-            s[1][a] = c[1]->SizeRef[a] = room - s[0][a];
-        }
-        else if (c[0]->SizeRef[a] != 0.0f && c[1]->HasCentralBelow)
-        {
-            // the central node takes what the program's window grows
-            s[0][a] = ImMin(room - least, c[0]->SizeRef[a]);
-            s[1][a] = room - s[0][a];
-        }
-        else if (c[1]->SizeRef[a] != 0.0f && c[0]->HasCentralBelow)
-        {
-            s[1][a] = ImMin(room - least, c[1]->SizeRef[a]);
-            s[0][a] = room - s[1][a];
-        }
-        else
-        {
-            const float sum = c[0]->SizeRef[a] + c[1]->SizeRef[a];
-            s[0][a] = ImMax(least, ImTrunc(room * (sum > 0.0f ? c[0]->SizeRef[a] / sum : 0.5f) + 0.5f));
-            s[1][a] = room - s[0][a];
-        }
-        p[1][a] += style.DockingSeparatorSize + s[0][a];
+    if (node->is_leaf_node()) { return; }
+    const style_t& style = gui_context->style;
+    node_t* c[2] = {node->child(0), node->child(1)};
+    const bool toward[2] = {only && is_below(only, c[0]), only && is_below(only, c[1])};
+    fan::vec2 p[2] = {pos, pos}, s[2] = {size, size};
+    if ((c[0]->is_visible || toward[0]) && (c[1]->is_visible || toward[1])) {
+      const int a = node->split_axis;
+      const float room = max_of(size[a] - style.DockingSeparatorSize, 0.0f);
+      const float least = trunc(min_of(room, style.WindowMinSize[a] * 2.0f) * 0.5f);
+      const bool keep[2] = {c[0]->keep_size_once, c[1]->keep_size_once};
+      int k = 0; // the one that says its size, the other gets the rest
+      float own;
+      if (keep[0] != keep[1]) {
+        // a splitter of another node moved: only the side it touches changes
+        k = keep[0] ? 0 : 1;
+        own = min_of(room - 1.0f, c[k]->size[a]);
+      }
+      else if (keep[0]) { own = trunc(room * 0.5f); }
+      else if (c[0]->size_ref[a] != 0.0f && c[1]->has_central_below) {
+        // the central node takes what the program's window grows
+        own = min_of(room - least, c[0]->size_ref[a]);
+      }
+      else if (c[1]->size_ref[a] != 0.0f && c[0]->has_central_below) {
+        k = 1;
+        own = min_of(room - least, c[1]->size_ref[a]);
+      }
+      else {
+        const float sum = c[0]->size_ref[a] + c[1]->size_ref[a];
+        own = max_of(least, trunc(room * (sum > 0.0f ? c[0]->size_ref[a] / sum : 0.5f) + 0.5f));
+      }
+      s[k][a] = own;
+      s[k ^ 1][a] = room - own;
+      if (keep[0] || keep[1]) { c[0]->size_ref[a] = s[0][a], c[1]->size_ref[a] = s[1][a]; }
+      p[1][a] += style.DockingSeparatorSize + s[0][a];
     }
-    if (only == NULL)
-        c[0]->KeepSizeOnce = c[1]->KeepSizeOnce = false;
-    for (int i = 0; i < 2; i++)
-        if (only ? toward[i] : c[i]->IsVisible)
-            SetPosSize(c[i], p[i], s[i], only);
-}
-
-// old: the child that gets what was here. added: a node for the other, or a new one
-static void Split(Node* parent, ImGuiAxis axis, int old, float ratio, Node* added)
-{
-    const ImGuiStyle& style = GImGui->Style;
-    Node* c[2];
-    for (int i = 0; i < 2; i++)
-        c[i] = added && old != i ? added : AddNode();
-    Node* heir = c[old];
-    MoveChildren(heir, parent);
-    for (int i = 0; i < 2; i++)
-    {
-        c[i]->ParentNode = parent;
-        parent->ChildNodes[i] = c[i];
+    if (only == NULL) { c[0]->keep_size_once = c[1]->keep_size_once = false; }
+    for (int i = 0; i < 2; i++) {
+      if (only ? toward[i] : c[i]->is_visible) { set_pos_size(c[i], p[i], s[i], only); }
     }
-    heir->VisibleWindow = parent->VisibleWindow;
-    parent->VisibleWindow = NULL;
-    parent->SplitAxis = axis;
-    parent->PosBy = parent->SizeBy = Place::Node;
+  }
 
-    const float room = ImMax(parent->Size[axis] - style.DockingSeparatorSize, style.WindowMinSize[axis] * 2.0f);
-    c[0]->SizeRef = c[1]->SizeRef = parent->Size;
-    c[0]->SizeRef[axis] = ImTrunc(room * ratio);
-    c[1]->SizeRef[axis] = ImTrunc(room - c[0]->SizeRef[axis]);
-    MoveWindows(heir, parent);
-    RenameNode(parent->ID, heir->ID);
-    ClearCentral(parent->Top());
-    MarkCentral(parent->Top());
-    SetPosSize(parent, parent->Pos, parent->Size);
+  // old: the child that gets what was here. added: a node for the other, or a new one
+  static void split(node_t* parent, axis_t axis, int old, float ratio, node_t* added) {
+    const style_t& style = gui_context->style;
+    node_t* c[2];
+    for (int i = 0; i < 2; i++) { c[i] = added && old != i ? added : add_node(); }
+    node_t* heir = c[old];
+    move_children(heir, parent);
+    for (int i = 0; i < 2; i++) {
+      c[i]->parent_node = parent;
+      parent->child_nodes[i] = c[i];
+    }
+    heir->visible_window = parent->visible_window;
+    parent->visible_window = NULL;
+    parent->split_axis = axis;
+    parent->place_by = place_t::node_t;
 
-    c[0]->SharedFlags = c[1]->SharedFlags = parent->SharedFlags & ImGuiDockNodeFlags_SharedFlagsInheritMask_;
-    heir->LocalFlags = parent->LocalFlags & ImGuiDockNodeFlags_LocalFlagsTransferMask_;
-    parent->LocalFlags &= ~ImGuiDockNodeFlags_LocalFlagsTransferMask_;
-    c[0]->Merge();
-    c[1]->Merge();
-    parent->Merge();
-    if (heir->IsCentralNode())
-        parent->Top()->CentralNode = heir;
-}
+    const float room = max_of(parent->size[axis] - style.DockingSeparatorSize, style.WindowMinSize[axis] * 2.0f);
+    c[0]->size_ref = c[1]->size_ref = parent->size;
+    c[0]->size_ref[axis] = trunc(room * ratio);
+    c[1]->size_ref[axis] = trunc(room - c[0]->size_ref[axis]);
+    move_windows(heir, parent);
+    rename_node(parent->id, heir->id);
+    clear_central(parent->top());
+    mark_central(parent->top());
+    set_pos_size(parent, parent->pos, parent->size);
 
-static void MergeChildren(Node* parent, Node* lead)
-{
-    Node* c[2] = { parent->Child(0), parent->Child(1) };
-    const ImVec2 size_ref = parent->SizeRef;
-    MoveChildren(parent, lead);
+    c[0]->shared_flags = c[1]->shared_flags = parent->shared_flags & dock_inherit_mask;
+    heir->local_flags = parent->local_flags & dock_transfer_mask;
+    parent->local_flags &= ~dock_transfer_mask;
+    c[0]->merge();
+    c[1]->merge();
+    parent->merge();
+    if (heir->is_central_node()) { parent->top()->central_node = heir; }
+  }
+
+  static void merge_children(node_t* parent, node_t* lead) {
+    node_t* c[2] = {parent->child(0), parent->child(1)};
+    const fan::vec2 size_ref = parent->size_ref;
+    move_children(parent, lead);
     // a lead that was split gave its children away, itself it is one of the two
-    ImGuiDockNodeFlags flags = 0, of_windows = 0;
-    for (Node* child : c)
-        if (child)
-        {
-            MoveWindows(parent, child);
-            RenameNode(child->ID, parent->ID);
-            flags |= child->LocalFlags & ImGuiDockNodeFlags_LocalFlagsTransferMask_;
-            of_windows |= child->FlagsOfWindows;
-        }
-    for (ImGuiWindow* window : parent->Windows)
-    {
-        ImGui::SetWindowPos(window, parent->Pos, ImGuiCond_Always);
-        ImGui::SetWindowSize(window, parent->Size, ImGuiCond_Always);
+    dock_node_flags_t flags = 0, of_windows = 0;
+    for (node_t* child : c) {
+      if (child) {
+        move_windows(parent, child);
+        rename_node(child->id, parent->id);
+        flags |= child->local_flags & dock_transfer_mask;
+        of_windows |= child->flags_of_windows;
+      }
     }
-    parent->PosBy = parent->SizeBy = Place::Auto;
-    parent->VisibleWindow = lead->VisibleWindow;
-    parent->SizeRef = size_ref;
-    parent->LocalFlags = (parent->LocalFlags & ~ImGuiDockNodeFlags_LocalFlagsTransferMask_) | flags;
-    parent->FlagsOfWindows = of_windows;
-    parent->Merge();
-    for (Node* child : c)
-        if (child)
-        {
-            if (parent->Top()->CentralNode == child)
-                parent->Top()->CentralNode = parent;
-            DeleteNode(child);
-        }
-}
-
-// the nodes that lie along a splitter, on one side of it
-static void FindTouching(Node* node, int axis, int side, ImVector<Node*>* out)
-{
-    if (node->IsLeafNode())
-    {
-        out->push_back(node);
-        return;
+    for (window_t* window : parent->windows) {
+      set_window_pos(window, parent->pos, cond_always);
+      set_window_size(window, parent->size, cond_always);
     }
-    for (int i = 0; i < 2; i++)
-        if (node->Child(i)->IsVisible && (node->SplitAxis != axis || side == i || !node->Child(i ^ 1)->IsVisible))
-            FindTouching(node->Child(i), axis, side, out);
-}
+    parent->place_by = place_t::auto_;
+    parent->visible_window = lead->visible_window;
+    parent->size_ref = size_ref;
+    parent->local_flags = (parent->local_flags & ~dock_transfer_mask) | flags;
+    parent->flags_of_windows = of_windows;
+    parent->merge();
+    for (node_t* child : c) {
+      if (child) {
+        if (parent->top()->central_node == child) { parent->top()->central_node = parent; }
+        delete_node(child);
+      }
+    }
+  }
 
-static void UpdateSplitters(Node* node)
-{
-    if (node->IsLeafNode())
-        return;
-    ImGuiContext& g = *GImGui;
-    Node* c[2] = { node->Child(0), node->Child(1) };
-    if (c[0]->IsVisible && c[1]->IsVisible)
-    {
-        const int a = node->SplitAxis;
-        ImRect bb(c[0]->Pos, c[1]->Pos);
-        bb.Min[a] += c[0]->Size[a];
-        bb.Max[a ^ 1] += c[1]->Size[a ^ 1];
-        const ImGuiDockNodeFlags fixed = ImGuiDockNodeFlags_NoResize | (a == ImGuiAxis_X ? ImGuiDockNodeFlags_NoResizeX : ImGuiDockNodeFlags_NoResizeY);
-        if ((c[0]->MergedFlags | c[1]->MergedFlags) & fixed)
-            g.CurrentWindow->DrawList->AddRectFilled(bb.Min, bb.Max, ImGui::GetColorU32(ImGuiCol_Separator), g.Style.FrameRounding);
-        else
-        {
-            ImGui::PushID((int)node->ID);
-            const ImGuiID id = ImGui::GetID("##Splitter");
-            const float least = g.Style.WindowMinSize[a];
-            float limit[2] = { c[0]->Pos[a] + least, c[1]->Pos[a] + c[1]->Size[a] - least };
-            ImVector<Node*> touching[2];
-            if (g.ActiveId == id)
-            {
-                // none along it gets too small
-                FindTouching(c[0], a, 1, &touching[0]);
-                FindTouching(c[1], a, 0, &touching[1]);
-                for (Node* n : touching[0]) limit[0] = ImMax(limit[0], n->Rect().Min[a] + least);
-                for (Node* n : touching[1]) limit[1] = ImMin(limit[1], n->Rect().Max[a] - least);
+  // the nodes that lie along a splitter, on one side of it
+  static void find_touching(node_t* node, int axis, int side, vector_t<node_t*>* out) {
+    if (node->is_leaf_node()) {
+      out->push_back(node);
+      return;
+    }
+    for (int i = 0; i < 2; i++) {
+      if (node->child(i)->is_visible && (node->split_axis != axis || side == i || !node->child(i ^ 1)->is_visible)) {
+        find_touching(node->child(i), axis, side, out);
+      }
+    }
+  }
+
+  static void update_splitters(node_t* node) {
+    if (node->is_leaf_node()) { return; }
+    context_t& g = *gui_context;
+    node_t* c[2] = {node->child(0), node->child(1)};
+    if (c[0]->is_visible && c[1]->is_visible) {
+      const int a = node->split_axis;
+      fan::rect_t bb(c[0]->pos, c[1]->pos);
+      bb.min[a] += c[0]->size[a];
+      bb.max[a ^ 1] += c[1]->size[a ^ 1];
+      const dock_node_flags_t fixed = dock_node_flags_no_resize | (a == axis_x ? dock_no_resize_x : dock_no_resize_y);
+      if ((c[0]->merged_flags | c[1]->merged_flags) & fixed) {
+        g.current_window->draw_list->add_rect_filled(bb.min, bb.max, get_color_u32(col_separator), g.style.FrameRounding);
+      }
+      else {
+        push_id((int)node->id);
+        const id_t id = get_id("##Splitter");
+        const float least = g.style.WindowMinSize[a];
+        float limit[2] = {c[0]->pos[a] + least, c[1]->pos[a] + c[1]->size[a] - least};
+        vector_t<node_t*> touching[2];
+        if (g.active_id == id) {
+          // none along it gets too small
+          find_touching(c[0], a, 1, &touching[0]);
+          find_touching(c[1], a, 0, &touching[1]);
+          for (node_t* n : touching[0]) { limit[0] = max_of(limit[0], n->rect().min[a] + least); }
+          for (node_t* n : touching[1]) { limit[1] = min_of(limit[1], n->rect().max[a] - least); }
+        }
+        float size0 = c[0]->size[a], size1 = c[1]->size[a];
+        const float min0 = limit[0] - c[0]->pos[a], min1 = c[1]->pos[a] + c[1]->size[a] - limit[1];
+        if (splitter_behavior(
+              bb, id, (axis_t)a, &size0, &size1, min0, min1, windows_hover_padding, 0.04f, get_color_u32(col_window_bg)) &&
+            touching[0].size > 0 && touching[1].size > 0) {
+          c[0]->size[a] = c[0]->size_ref[a] = size0;
+          c[1]->pos[a] -= size1 - c[1]->size[a];
+          c[1]->size[a] = c[1]->size_ref[a] = size1;
+          // splits of the same direction further in: the far part keeps its size
+          for (int side = 0; side < 2; side++) {
+            for (node_t* n : touching[side]) {
+              for (; n->parent_node != node; n = n->parent()) {
+                if (n->parent_node->split_axis == a) { n->parent()->child(side)->keep_size_once = true; }
+              }
             }
-            float size0 = c[0]->Size[a], size1 = c[1]->Size[a];
-            const float min0 = limit[0] - c[0]->Pos[a], min1 = c[1]->Pos[a] + c[1]->Size[a] - limit[1];
-            if (ImGui::SplitterBehavior(bb, id, (ImGuiAxis)a, &size0, &size1, min0, min1, WindowsHoverPadding, 0.04f, ImGui::GetColorU32(ImGuiCol_WindowBg)) && touching[0].Size > 0 && touching[1].Size > 0)
-            {
-                c[0]->Size[a] = c[0]->SizeRef[a] = size0;
-                c[1]->Pos[a] -= size1 - c[1]->Size[a];
-                c[1]->Size[a] = c[1]->SizeRef[a] = size1;
-                // splits of the same direction further in: the far part keeps its size
-                for (int side = 0; side < 2; side++)
-                    for (Node* n : touching[side])
-                        for (; n->ParentNode != node; n = n->Parent())
-                            if (n->ParentNode->SplitAxis == a)
-                                n->Parent()->Child(side)->KeepSizeOnce = true;
-                SetPosSize(c[0], c[0]->Pos, c[0]->Size);
-                SetPosSize(c[1], c[1]->Pos, c[1]->Size);
-                ImGui::MarkIniSettingsDirty();
-            }
-            ImGui::PopID();
+          }
+          set_pos_size(c[0], c[0]->pos, c[0]->size);
+          set_pos_size(c[1], c[1]->pos, c[1]->size);
+          mark_ini_settings_dirty();
         }
+        pop_id();
+      }
     }
-    for (Node* child : c)
-        if (child->IsVisible)
-            UpdateSplitters(child);
-}
+    for (node_t* child : c) {
+      if (child->is_visible) { update_splitters(child); }
+    }
+  }
 
-static Node* FirstLeaf(Node* node) { while (!node->IsLeafNode()) node = node->Child(0); return node; }
-
-static Node* VisibleAt(Node* node, ImVec2 pos)
-{
-    if (!node->IsVisible || !node->Rect().Contains(pos))
-        return NULL;
-    if (!node->IsLeafNode())
-        for (int i = 0; i < 2; i++)
-            if (Node* hit = VisibleAt(node->Child(i), pos))
-                return hit;
+  static node_t* first_leaf(node_t* node) {
+    while (!node->is_leaf_node()) { node = node->child(0); }
     return node;
-}
+  }
 
-//------------------------------------------------------- in and out
-
-static ImVec2 FitUndocked(ImVec2 size) { return ImMin(size, ImTrunc(GImGui->MainViewport.WorkSize * 0.90f)); }
-
-static void UndockWindow(ImGuiWindow* window, bool forget = true)
-{
-    if (window->DockNode)
-        RemoveWindow((Node*)window->DockNode, window, forget ? 0 : window->DockId);
-    else if (forget)
-        window->DockId = 0;
-    window->Collapsed = false;
-    window->DockIsActive = window->DockNodeIsVisible = window->DockTabIsVisible = false;
-    window->Size = window->SizeFull = FitUndocked(window->SizeFull);
-    ImGui::MarkIniSettingsDirty();
-}
-
-static void UndockNode(Node* node)
-{
-    if (node->Windows.Size == 0)
-        return;
-    if (node->IsRootNode() || node->IsCentralNode())
-    {
-        // these stay, the windows leave
-        Node* fresh = AddNode();
-        fresh->Pos = node->Pos;
-        fresh->Size = node->Size;
-        fresh->SizeRef = node->SizeRef;
-        MoveWindows(fresh, node);
-        RenameNode(node->ID, fresh->ID);
-        node = fresh;
+  static node_t* visible_at(node_t* node, fan::vec2 pos) {
+    if (!node->is_visible || !node->rect().contains(pos)) { return NULL; }
+    if (!node->is_leaf_node()) {
+      for (int i = 0; i < 2; i++) {
+        if (node_t* hit = visible_at(node->child(i), pos)) { return hit; }
+      }
     }
-    else
-    {
-        Node* parent = node->Parent();
-        const int at = parent->Child(0) == node ? 0 : 1;
-        parent->ChildNodes[at] = NULL;
-        node->ParentNode = NULL;
-        MergeChildren(parent, parent->Child(at ^ 1));
-    }
-    for (ImGuiWindow* window : node->Windows)
-        Orphan(window);
-    node->PosBy = node->SizeBy = Place::Node;
-    node->Size = FitUndocked(node->Size);
-    node->WantMouseMove = true;
-    ImGui::MarkIniSettingsDirty();
-}
+    return node;
+  }
 
-static void DockNow(const Request& r)
-{
-    ImGuiWindow* payload = r.Payload;
-    ImGuiWindow* target = r.Target;
-    Node* node = r.TargetNode;
-    if (payload == NULL || (node == NULL && target == NULL))
-        return;
+  //------------------------------------------------------- in and out
+
+  static fan::vec2 fit_undocked(fan::vec2 size) { return min_of(size, trunc(gui_context->main_viewport.work_size * 0.90f)); }
+
+  static void undock_window(window_t* window, bool forget = true) {
+    if (window->dock_node) { remove_window((node_t*)window->dock_node, window, forget ? 0 : window->dock_id); }
+    else if (forget) { window->dock_id = 0; }
+    window->collapsed = false;
+    window->dock_is_active = window->dock_node_is_visible = window->dock_tab_is_visible = false;
+    window->size = window->size_full = fit_undocked(window->size_full);
+    mark_ini_settings_dirty();
+  }
+
+  static void undock_node(node_t* node) {
+    if (node->windows.size == 0) { return; }
+    if (node->is_root_node() || node->is_central_node()) {
+      // these stay, the windows leave
+      node_t* fresh = add_node();
+      fresh->pos = node->pos;
+      fresh->size = node->size;
+      fresh->size_ref = node->size_ref;
+      move_windows(fresh, node);
+      rename_node(node->id, fresh->id);
+      node = fresh;
+    }
+    else {
+      node_t* parent = node->parent();
+      const int at = parent->child(0) == node ? 0 : 1;
+      parent->child_nodes[at] = NULL;
+      node->parent_node = NULL;
+      merge_children(parent, parent->child(at ^ 1));
+    }
+    for (window_t* window : node->windows) { orphan(window); }
+    node->place_by = place_t::node_t;
+    node->size = fit_undocked(node->size);
+    node->want_mouse_move = true;
+    mark_ini_settings_dirty();
+  }
+
+  static void dock_now(const request_t& r) {
+    window_t* payload = r.payload;
+    window_t* target = r.target;
+    node_t* node = r.target_node;
+    if (payload == NULL || (node == NULL && target == NULL)) { return; }
 
     // a lone window, or a host with its nodes
-    Node* from = (Node*)payload->DockNodeAsHost;
-    payload->DockNodeAsHost = NULL;
-    ImGuiID select = 0;
-    if (from == NULL)
-        select = payload->TabId;
-    else if (from->IsLeafNode() && from->TabBar)
-        select = from->TabBar->NextSelectedTabId ? from->TabBar->NextSelectedTabId : from->TabBar->SelectedTabId;
-
-    if (node == NULL)
-    {
-        // onto a window that floats
-        node = AddNode();
-        node->Pos = target->Pos;
-        node->Size = target->Size;
-        if (target->DockNodeAsHost == NULL)
-        {
-            AddWindow(node, target, true);
-            node->TabBar->Tabs[0].Flags &= ~ImGuiTabItemFlags_Unsorted;
-            target->DockIsActive = true;
-        }
+    node_t* from = (node_t*)payload->dock_node_as_host;
+    payload->dock_node_as_host = NULL;
+    id_t select = 0;
+    if (from == NULL) { select = payload->tab_id; }
+    else if (from->is_leaf_node() && from->tab_bar) {
+      select = from->tab_bar->next_selected_tab_id ? from->tab_bar->next_selected_tab_id : from->tab_bar->selected_tab_id;
     }
-    if (r.Split != ImGuiDir_None)
-    {
-        const ImGuiAxis axis = r.Split == ImGuiDir_Left || r.Split == ImGuiDir_Right ? ImGuiAxis_X : ImGuiAxis_Y;
-        const int old = r.Split == ImGuiDir_Left || r.Split == ImGuiDir_Up ? 1 : 0;
-        Split(node, axis, old, r.Ratio, from);
-        Node* fresh = node->Child(old ^ 1);
-        fresh->HostWindow = node->HostWindow;
-        node = fresh;
+
+    if (node == NULL) {
+      // onto a window that floats
+      node = add_node();
+      node->pos = target->pos;
+      node->size = target->size;
+      if (target->dock_node_as_host == NULL) {
+        add_window(node, target, true);
+        node->tab_bar->tabs[0].flags &= ~tab_item_flags_unsorted;
+        target->dock_is_active = true;
+      }
     }
-    node->SetLocal(node->LocalFlags & ~ImGuiDockNodeFlags_HiddenTabBar);
-
-    if (node == from)
-        node->CheckHiddenBar = true;
-    else
-    {
-        if (node->Windows.Size > 0 && node->TabBar == NULL)
-        {
-            node->TabBar = ImGui::TabBarCreate();
-            for (ImGuiWindow* window : node->Windows)
-                ImGui::TabBarAddTab(node->TabBar, 0, window);
-        }
-        if (from == NULL)
-        {
-            const ImGuiID old_id = payload->DockId;
-            node->VisibleWindow = payload;
-            AddWindow(node, payload, true);
-            if (old_id != 0)
-                RenameNode(old_id, node->ID);
-        }
-        else
-        {
-            if (from->IsSplitNode())
-            {
-                // the whole tree moves in. Windows here join its only node that has some
-                if (node->Windows.Size > 0 && from->OnlyWithWindows)
-                {
-                    Node* visible = from->OnlyWithWindows;
-                    MoveWindows(visible, node);
-                    RenameNode(node->ID, visible->ID);
-                }
-                if (node->IsCentralNode())
-                {
-                    Node* central = Find(from->LastFocusedId);
-                    if (central == NULL || !IsBelow(central, from))
-                        central = FirstLeaf(from);
-                    central->SetLocal(central->LocalFlags | ImGuiDockNodeFlags_CentralNode);
-                    node->SetLocal(node->LocalFlags & ~ImGuiDockNodeFlags_CentralNode);
-                    node->Top()->CentralNode = central;
-                }
-                MoveChildren(node, from);
-            }
-            else
-            {
-                const ImGuiID old_id = from->ID;
-                MoveWindows(node, from);
-                RenameNode(old_id, node->ID);
-            }
-            RemoveNode(from);
-        }
+    if (r.split != dir_none) {
+      const axis_t axis = r.split == dir_left || r.split == dir_right ? axis_x : axis_y;
+      const int old = r.split == dir_left || r.split == dir_up ? 1 : 0;
+      split(node, axis, old, r.ratio, from);
+      node_t* fresh = node->child(old ^ 1);
+      fresh->host_window = node->host_window;
+      node = fresh;
     }
-    if (node->TabBar)
-        node->TabBar->NextSelectedTabId = select;
-    ImGui::MarkIniSettingsDirty();
-}
+    node->set_local(node->local_flags & ~dock_hidden_tab_bar);
 
-// from gui_tabs.cpp: the tab was pulled away from its bar
-void DockQueueUndockWindow(ImGuiWindow* window)
-{
-    Request r;
-    r.Payload = window;
-    Requests.push_back(r);
-}
+    if (node == from) { node->check_hidden_bar = true; }
+    else {
+      if (node->windows.size > 0 && node->tab_bar == NULL) {
+        node->tab_bar = tab_bar_create();
+        for (window_t* window : node->windows) { tab_bar_add_tab(node->tab_bar, 0, window); }
+      }
+      if (from == NULL) {
+        const id_t old_id = payload->dock_id;
+        node->visible_window = payload;
+        add_window(node, payload, true);
+        if (old_id != 0) { rename_node(old_id, node->id); }
+      }
+      else {
+        if (from->is_split_node()) {
+          // the whole tree moves in. Windows here join its only node that has some
+          if (node->windows.size > 0 && from->only_with_windows) {
+            node_t* visible = from->only_with_windows;
+            move_windows(visible, node);
+            rename_node(node->id, visible->id);
+          }
+          if (node->is_central_node()) {
+            node_t* central = find(from->last_focused_id);
+            if (central == NULL || !is_below(central, from)) { central = first_leaf(from); }
+            central->set_local(central->local_flags | dock_central_node);
+            node->set_local(node->local_flags & ~dock_central_node);
+            node->top()->central_node = central;
+          }
+          move_children(node, from);
+        }
+        else {
+          const id_t old_id = from->id;
+          move_windows(node, from);
+          rename_node(old_id, node->id);
+        }
+        remove_node(from);
+      }
+    }
+    if (node->tab_bar) { node->tab_bar->next_selected_tab_id = select; }
+    mark_ini_settings_dirty();
+  }
 
-void ImGui::DockUndockRequested()
-{
-    if (!DockingOn())
-        return;
+  // from gui_tabs.cpp: the tab was pulled away from its bar
+  void dock_queue_undock_window(window_t* window) { requests.push_back({.payload = window}); }
+
+  void dock_undock_requested() {
+    if (!docking_on()) { return; }
     // by index: one can take away nodes the later ones name
-    for (int i = 0; i < Requests.Size; i++)
-    {
-        const Request r = Requests[i];
-        if (r.Dock)
-            continue;
-        Requests[i] = Request();
-        if (r.Payload)
-            UndockWindow(r.Payload);
-        else if (r.TargetNode)
-            UndockNode(r.TargetNode);
+    for (int i = 0; i < requests.size; i++) {
+      if (requests[i].dock) { continue; }
+      const request_t r = std::exchange(requests[i], request_t());
+      if (r.payload) { undock_window(r.payload); }
+      else if (r.target_node) { undock_node(r.target_node); }
     }
-}
+  }
 
-void ImGui::StartMouseMovingWindowOrNode(ImGuiWindow* window, ImGuiDockNode* base, bool undock)
-{
-    ImGuiContext& g = *GImGui;
-    Node* node = (Node*)base;
+  void start_mouse_moving_window_or_node(window_t* window, dock_node_t* base, bool undock) {
+    context_t& g = *gui_context;
+    node_t* node = (node_t*)base;
     // not the only one of its host, that one moves as a whole
     bool take_out = false;
-    if (undock && node && node->VisibleWindow && !(node->VisibleWindow->Flags & ImGuiWindowFlags_NoMove) && !(node->MergedFlags & ImGuiDockNodeFlags_NoUndocking))
-        take_out = node->Top()->OnlyWithWindows != node || node->Top()->CentralNode != NULL;
-    const bool dragging = IsMouseDragging(0);
-    if (take_out)
-    {
-        if (dragging)
-        {
-            Request r;
-            r.TargetNode = node;
-            Requests.push_back(r);
-        }
+    if (undock && node && node->visible_window && !(node->visible_window->flags & window_flags_no_move) &&
+        !(node->merged_flags & dock_node_flags_no_undocking)) {
+      take_out = node->top()->only_with_windows != node || node->top()->central_node != NULL;
     }
-    else if ((IsMouseClicked(0) || dragging) && g.MovingWindow != window)
-        StartMouseMovingWindow(window);
-}
-
-static void MoveWithMouse(Node* node, ImGuiWindow* window)
-{
-    ImGuiContext& g = *GImGui;
-    ImGui::StartMouseMovingWindow(window);
-    g.ActiveIdClickOffset = g.IO.MouseClickedPos[0] - node->Pos;
-    g.MovingWindow = window;
-    node->WantMouseMove = false;
-}
-
-//------------------------------------------------------- the bar of a node
-
-static void BarLayout(const ImVec2& pos, float width, bool close, bool menu, ImRect* title, ImRect* tabs, ImVec2* menu_pos, ImVec2* close_pos)
-{
-    ImGuiContext& g = *GImGui;
-    const ImGuiStyle& style = g.Style;
-    const float size = g.FontSize, gap = style.ItemInnerSpacing.x, in = style.WindowBorderSize + style.FramePadding.x;
-    ImRect r(pos.x, pos.y, pos.x + width, pos.y + size + style.FramePadding.y * 2.0f);
-    *title = r;
-    r.Min.x += in;
-    r.Max.x -= in;
-    const float y = r.Min.y + style.FramePadding.y;
-    *menu_pos = ImVec2(r.Min.x, y);
-    if (close)
-    {
-        *close_pos = ImVec2(r.Max.x - size, y);
-        r.Max.x -= size + gap;
+    const bool dragging = is_mouse_dragging(0);
+    if (take_out) {
+      if (dragging) { requests.push_back({.target_node = node}); }
     }
-    if (menu && style.WindowMenuButtonPosition == ImGuiDir_Left)
-        r.Min.x += size + gap;
-    else if (menu && style.WindowMenuButtonPosition == ImGuiDir_Right)
-    {
-        *menu_pos = ImVec2(r.Max.x - size, y);
-        r.Max.x -= size + gap;
+    else if ((is_mouse_clicked(0) || dragging) && g.moving_window != window) { start_mouse_moving_window(window); }
+  }
+
+  static void move_with_mouse(node_t* node, window_t* window) {
+    context_t& g = *gui_context;
+    start_mouse_moving_window(window);
+    g.active_id_click_offset = g.io.MouseClickedPos[0] - node->pos;
+    g.moving_window = window;
+    node->want_mouse_move = false;
+  }
+
+  //------------------------------------------------------- the bar of a node
+
+  struct bar_places_t {
+    fan::rect_t title, tabs;
+    fan::vec2 menu{}, close{};
+  };
+  static bar_places_t bar_places(const fan::vec2& pos, float width, bool close, bool menu) {
+    context_t& g = *gui_context;
+    const style_t& style = g.style;
+    const float size = g.font_size, gap = style.ItemInnerSpacing.x, in = style.WindowBorderSize + style.FramePadding.x;
+    bar_places_t p;
+    fan::rect_t& r = p.tabs;
+    p.title = r = fan::rect_t(pos.x, pos.y, pos.x + width, pos.y + size + style.FramePadding.y * 2.0f);
+    r.min.x += in;
+    r.max.x -= in;
+    const float y = r.min.y + style.FramePadding.y;
+    p.menu = fan::vec2(r.min.x, y);
+    if (close) {
+      p.close = fan::vec2(r.max.x - size, y);
+      r.max.x -= size + gap;
     }
-    *tabs = r;
-}
+    if (menu && style.WindowMenuButtonPosition == dir_left) { r.min.x += size + gap; }
+    else if (menu && style.WindowMenuButtonPosition == dir_right) {
+      p.menu = fan::vec2(r.max.x - size, y);
+      r.max.x -= size + gap;
+    }
+    return p;
+  }
 
-static ImDrawFlags RoundAsIn(const ImRect& r, const ImRect& outer)
-{
-    const float near_ = GImGui->Style.DockingSeparatorSize;
-    const bool l = r.Min.x <= outer.Min.x + near_, rt = r.Max.x >= outer.Max.x - near_, t = r.Min.y <= outer.Min.y + near_, b = r.Max.y >= outer.Max.y - near_;
-    return ImDrawFlags_RoundCornersNone | (t && l ? ImDrawFlags_RoundCornersTopLeft : 0) | (t && rt ? ImDrawFlags_RoundCornersTopRight : 0)
-        | (b && l ? ImDrawFlags_RoundCornersBottomLeft : 0) | (b && rt ? ImDrawFlags_RoundCornersBottomRight : 0);
-}
+  static draw_flags_t round_as_in(const fan::rect_t& r, const fan::rect_t& outer) {
+    const float near_ = gui_context->style.DockingSeparatorSize;
+    const bool l = r.min.x <= outer.min.x + near_, rt = r.max.x >= outer.max.x - near_, t = r.min.y <= outer.min.y + near_,
+               b = r.max.y >= outer.max.y - near_;
+    return draw_flags_round_corners_none | (t && l ? draw_flags_round_corners_top_left : 0) |
+           (t && rt ? draw_flags_round_corners_top_right : 0) | (b && l ? draw_flags_round_corners_bottom_left : 0) |
+           (b && rt ? draw_flags_round_corners_bottom_right : 0);
+  }
 
-static bool IsHighlighted(Node* node, Node* root)
-{
-    ImGuiContext& g = *GImGui;
-    if (g.NavWindow == NULL || root->LastFocusedId != node->ID)
-        return false;
-    ImGuiWindow* window = g.NavWindow->RootWindow;
-    while (window->Flags & ImGuiWindowFlags_ChildMenu)
-        window = window->ParentWindow->RootWindow;
+  static bool is_highlighted(node_t* node, node_t* root) {
+    context_t& g = *gui_context;
+    if (g.nav_window == NULL || root->last_focused_id != node->id) { return false; }
+    window_t* window = g.nav_window->root_window;
+    while (window->flags & window_flags_child_menu) { window = window->parent_window->root_window; }
     // through docks inside docked windows
-    for (ImGuiDockNode* n = window->DockNodeAsHost ? window->DockNodeAsHost : window->DockNode; n; n = n->HostWindow ? n->HostWindow->RootWindow->DockNode : NULL)
-        if ((n = n->Root()) == root)
-            return true;
-    return false;
-}
-
-static void WindowMenu(Node* node)
-{
-    ImGuiTabBar* bar = node->TabBar;
-    const bool left = GImGui->Style.WindowMenuButtonPosition == ImGuiDir_Left;
-    ImGui::SetNextWindowPos(node->Pos + ImVec2(left ? 0.0f : node->Size.x, ImGui::GetFrameHeight()), ImGuiCond_Always, ImVec2(left ? 0.0f : 1.0f, 0.0f));
-    if (!ImGui::BeginPopup("#WindowMenu"))
-        return;
-    node->IsFocused = true;
-    if (bar->Tabs.Size == 1)
-    {
-        if (ImGui::MenuItem("Hide tab bar###HideTabBar", NULL, node->IsHiddenTabBar()))
-            node->WantHiddenTabBarToggle = true;
+    for (dock_node_t* n = window->dock_node_as_host ? window->dock_node_as_host : window->dock_node; n;
+      n = n->host_window ? n->host_window->root_window->dock_node : NULL) {
+      if ((n = n->root()) == root) { return true; }
     }
-    else
-        for (ImGuiTabItem& tab : bar->Tabs)
-        {
-            if (tab.Flags & ImGuiTabItemFlags_Button)
-                continue;
-            if (ImGui::Selectable(ImGui::TabBarGetTabName(bar, &tab), tab.ID == bar->SelectedTabId))
-                bar->NextSelectedTabId = tab.ID;
-            ImGui::SameLine();
-            ImGui::Text("   ");
-        }
-    ImGui::EndPopup();
-}
+    return false;
+  }
 
-static void UpdateTabBar(Node* node, ImGuiWindow* host)
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiStyle& style = g.Style;
-    const bool was_active = node->LastFrameActive + 1 == g.FrameCount;
-    const bool closed_all = node->WantCloseAll && was_active;
-    const ImGuiID closed_one = was_active ? node->WantCloseTabId : 0;
-    node->WantCloseAll = false;
-    node->WantCloseTabId = 0;
-    Node* root = node->Top();
-    bool focused = IsHighlighted(node, root);
-    node->IsFocused = focused;
+  static void window_menu(node_t* node) {
+    tab_bar_t* bar = node->tab_bar;
+    const bool left = gui_context->style.WindowMenuButtonPosition == dir_left;
+    set_next_window_pos(
+      node->pos + fan::vec2(left ? 0.0f : node->size.x, get_frame_height()), cond_always, fan::vec2(left ? 0.0f : 1.0f, 0.0f));
+    if (!begin_popup("#WindowMenu")) { return; }
+    node->is_focused = true;
+    if (bar->tabs.size == 1) {
+      if (menu_item("Hide tab bar###HideTabBar", NULL, node->is_hidden_tab_bar())) { node->want_hidden_tab_bar_toggle = true; }
+    }
+    else {
+      for (tab_item_t& tab : bar->tabs) {
+        if (tab.flags & tab_item_flags_button) { continue; }
+        if (selectable(tab_bar_get_tab_name(bar, &tab), tab.id == bar->selected_tab_id)) { bar->next_selected_tab_id = tab.id; }
+        same_line();
+        text("   ");
+      }
+    }
+    end_popup();
+  }
 
-    if (node->IsHiddenTabBar() || node->IsNoTabBar())
-    {
-        node->VisibleWindow = node->Windows[0];
-        if (focused || root->VisibleWindow == NULL)
-            root->VisibleWindow = node->VisibleWindow;
-        if (node->TabBar)
-            node->TabBar->VisibleTabId = node->VisibleWindow->TabId;
-        return;
+  static void update_tab_bar(node_t* node, window_t* host) {
+    context_t& g = *gui_context;
+    style_t& style = g.style;
+    const bool was_active = node->last_frame_active + 1 == g.frame_count;
+    const bool closed_all = node->want_close_all && was_active;
+    const id_t closed_one = was_active ? node->want_close_tab_id : 0;
+    node->want_close_all = false;
+    node->want_close_tab_id = 0;
+    node_t* root = node->top();
+    bool focused = is_highlighted(node, root);
+    node->is_focused = focused;
+
+    if (node->is_hidden_tab_bar() || node->is_no_tab_bar()) {
+      node->visible_window = node->windows[0];
+      if (focused || root->visible_window == NULL) { root->visible_window = node->visible_window; }
+      if (node->tab_bar) { node->tab_bar->visible_tab_id = node->visible_window->tab_id; }
+      return;
     }
 
     // a collapsed host still draws its bar
-    const bool old_skip = host->SkipItems, dock_space = node->IsDockSpace();
-    if (!dock_space)
-    {
-        host->SkipItems = false;
-        host->DC.MenuLayer = true;
+    const bool old_skip = host->skip_items, dock_space = node->is_dock_space();
+    if (!dock_space) {
+      host->skip_items = false;
+      host->dc.menu_layer = true;
     }
-    ImGui::PushOverrideID(node->ID);
-    const bool fresh = node->TabBar == NULL;
-    if (fresh)
-        node->TabBar = ImGui::TabBarCreate();
-    ImGuiTabBar* bar = node->TabBar;
-    ImGuiID focus_tab = 0;
+    push_override_id(node->id);
+    const bool fresh = node->tab_bar == NULL;
+    if (fresh) { node->tab_bar = tab_bar_create(); }
+    tab_bar_t* bar = node->tab_bar;
+    id_t focus_tab = 0;
 
-    const bool menu = !(node->MergedFlags & ImGuiDockNodeFlags_NoWindowMenuButton) && style.WindowMenuButtonPosition != ImGuiDir_None;
-    if (menu && ImGui::IsPopupOpen("#WindowMenu"))
-    {
-        const ImGuiID before = bar->NextSelectedTabId;
-        WindowMenu(node);
-        if (bar->NextSelectedTabId != 0 && bar->NextSelectedTabId != before)
-            focus_tab = bar->NextSelectedTabId;
-        focused |= node->IsFocused;
+    const bool menu = !(node->merged_flags & dock_no_window_menu_button) && style.WindowMenuButtonPosition != dir_none;
+    if (menu && is_popup_open("#WindowMenu")) {
+      const id_t before = bar->next_selected_tab_id;
+      window_menu(node);
+      if (bar->next_selected_tab_id != 0 && bar->next_selected_tab_id != before) { focus_tab = bar->next_selected_tab_id; }
+      focused |= node->is_focused;
     }
 
-    ImRect title, tabs;
-    ImVec2 menu_pos, close_pos;
-    BarLayout(node->Pos, node->Size.x, node->HasCloseButton, node->HasMenuButton, &title, &tabs, &menu_pos, &close_pos);
-    const int old_count = bar->Tabs.Size;
-    for (ImGuiWindow* window : node->Windows)
-        if (ImGui::TabBarFindTabByID(bar, window->TabId) == NULL)
-            ImGui::TabBarAddTab(bar, ImGuiTabItemFlags_Unsorted, window);
+    const bar_places_t at = bar_places(node->pos, node->size.x, node->has_close_button, node->has_menu_button);
+    const int old_count = bar->tabs.size;
+    for (window_t* window : node->windows) {
+      if (tab_bar_find_tab_by_id(bar, window->tab_id) == NULL) { tab_bar_add_tab(bar, tab_item_flags_unsorted, window); }
+    }
 
-    host->DrawList->AddRectFilled(title.Min, title.Max, ImGui::GetColorU32(host->Collapsed ? ImGuiCol_TitleBgCollapsed : focused ? ImGuiCol_TitleBgActive : ImGuiCol_TitleBg), host->WindowRounding, RoundAsIn(title, host->Rect()));
-    if (menu)
-    {
-        if (ImGui::CollapseButton(host->GetID("#COLLAPSE"), menu_pos, node))
-            ImGui::OpenPopup("#WindowMenu");
-        if (ImGui::IsItemActive())
-            focus_tab = bar->SelectedTabId;
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_DelayNormal) && g.HoveredIdTimer > 0.5f)
-            ImGui::SetTooltip("%s", "Click and drag to move or undock whole node.");
+    host->draw_list->add_rect_filled(at.title.min, at.title.max,
+      get_color_u32(host->collapsed ? col_title_bg_collapsed
+                    : focused       ? col_title_bg_active
+                                    : col_title_bg),
+      host->WindowRounding, round_as_in(at.title, host->rect()));
+    if (menu) {
+      if (collapse_button(host->get_id("#COLLAPSE"), at.menu, node)) { open_popup("#WindowMenu"); }
+      if (is_item_active()) { focus_tab = bar->selected_tab_id; }
+      if (is_item_hovered(hovered_flags_for_tooltip | hovered_flags_delay_normal) && g.hovered_id_timer > 0.5f) {
+        set_tooltip("%s", "Click and drag to move or undock whole node.");
+      }
     }
 
     // new ones go to the place they had last time
-    int first_new = bar->Tabs.Size;
-    while (first_new > 0 && (bar->Tabs[first_new - 1].Flags & ImGuiTabItemFlags_Unsorted))
-        bar->Tabs[--first_new].Flags &= ~ImGuiTabItemFlags_Unsorted;
-    std::stable_sort(bar->Tabs.begin() + first_new, bar->Tabs.end(), [](const ImGuiTabItem& a, const ImGuiTabItem& b)
-    {
-        return (a.Window->DockOrder == -1 ? INT_MAX : a.Window->DockOrder) < (b.Window->DockOrder == -1 ? INT_MAX : b.Window->DockOrder);
+    int first_new = bar->tabs.size;
+    while (first_new > 0 && (bar->tabs[first_new - 1].flags & tab_item_flags_unsorted)) {
+      bar->tabs[--first_new].flags &= ~tab_item_flags_unsorted;
+    }
+    std::stable_sort(bar->tabs.begin() + first_new, bar->tabs.end(), [](const tab_item_t& a, const tab_item_t& b) {
+      return (a.window->dock_order == -1 ? INT_MAX : a.window->dock_order) <
+             (b.window->dock_order == -1 ? INT_MAX : b.window->dock_order);
     });
-    if (g.NavWindow && g.NavWindow->RootWindow->DockNode == node)
-        bar->SelectedTabId = g.NavWindow->RootWindow->TabId;
-    if (fresh && ImGui::TabBarFindTabByID(bar, node->SelectedTabId))
-        bar->SelectedTabId = bar->NextSelectedTabId = node->SelectedTabId;
-    else if (bar->Tabs.Size > old_count)
-        bar->SelectedTabId = bar->NextSelectedTabId = bar->Tabs.back().Window->TabId;
+    if (g.nav_window && g.nav_window->root_window->dock_node == node) {
+      bar->selected_tab_id = g.nav_window->root_window->tab_id;
+    }
+    if (fresh && tab_bar_find_tab_by_id(bar, node->selected_tab_id)) {
+      bar->selected_tab_id = bar->next_selected_tab_id = node->selected_tab_id;
+    }
+    else if (bar->tabs.size > old_count) { bar->selected_tab_id = bar->next_selected_tab_id = bar->tabs.back().window->tab_id; }
 
-    ImGuiTabBarFlags flags = ImGuiTabBarFlags_Reorderable | ImGuiTabBarFlags_AutoSelectNewTabs | ImGuiTabBarFlags_SaveSettings | ImGuiTabBarFlags_DockNode | ImGuiTabBarFlags_DrawSelectedOverline;
-    if (!host->Collapsed && focused)
-        flags |= ImGuiTabBarFlags_IsFocused;
-    bar->ID = ImGui::GetID("#TabBar");
-    bar->SeparatorMinX = node->Pos.x + host->WindowBorderSize;
-    bar->SeparatorMaxX = node->Pos.x + node->Size.x - host->WindowBorderSize;
-    ImGui::BeginTabBarEx(bar, tabs, flags);
+    tab_bar_flags_t flags = tab_bar_flags_reorderable | tab_bar_flags_auto_select_new_tabs | tab_bar_flags_save_settings |
+                            tab_bar_flags_dock_node | tab_bar_flags_draw_selected_overline;
+    if (!host->collapsed && focused) { flags |= tab_bar_flags_is_focused; }
+    bar->id = get_id("#TabBar");
+    bar->separator_min_x = node->pos.x + host->WindowBorderSize;
+    bar->separator_max_x = node->pos.x + node->size.x - host->WindowBorderSize;
+    begin_tab_bar_ex(bar, at.tabs, flags);
 
     // each tab in its window's own colours
-    ImVec4 old_colors[8];
-    for (int i = 0; i < 8; i++)
-        old_colors[i] = style.Colors[TabColors[i]];
-    node->VisibleWindow = NULL;
-    for (ImGuiWindow* window : node->Windows)
-    {
-        const bool unsaved = (window->Flags & ImGuiWindowFlags_UnsavedDocument) != 0;
-        if ((closed_all || closed_one == window->TabId) && window->HasCloseButton && !unsaved)
-            continue;
-        if (window->LastFrameActive + 1 < g.FrameCount && was_active)
-            continue;
-        for (int i = 0; i < 8; i++)
-            style.Colors[TabColors[i]] = ImGui::ColorConvertU32ToFloat4(window->DockTabColors[i]);
-        bool open = true;
-        ImGui::TabItemEx(bar, window->Name, window->HasCloseButton ? &open : NULL, window->WindowClass.TabItemFlagsOverrideSet | (unsaved ? ImGuiTabItemFlags_UnsavedDocument : 0), window);
-        if (!open)
-            node->WantCloseTabId = window->TabId;
-        if (bar->VisibleTabId == window->TabId)
-            node->VisibleWindow = window;
-        window->DockTabItemRect = g.LastItemData.Rect;
+    fan::color old_colors[8]{};
+    for (int i = 0; i < 8; i++) { old_colors[i] = style.Colors[tab_colors[i]]; }
+    node->visible_window = NULL;
+    for (window_t* window : node->windows) {
+      const bool unsaved = (window->flags & window_flags_unsaved_document) != 0;
+      if ((closed_all || closed_one == window->tab_id) && window->has_close_button && !unsaved) { continue; }
+      if (window->last_frame_active + 1 < g.frame_count && was_active) { continue; }
+      for (int i = 0; i < 8; i++) { style.Colors[tab_colors[i]] = fan::color::from_abgr(window->dock_tab_colors[i]); }
+      bool open = true;
+      tab_item_ex(bar, window->name, window->has_close_button ? &open : NULL,
+        window->window_class.tab_item_flags_override_set | (unsaved ? tab_item_flags_unsaved_document : 0), window);
+      if (!open) { node->want_close_tab_id = window->tab_id; }
+      if (bar->visible_tab_id == window->tab_id) { node->visible_window = window; }
+      window->dock_tab_item_rect = g.last_item_data.rect;
     }
-    for (int i = 0; i < 8; i++)
-        style.Colors[TabColors[i]] = old_colors[i];
-    if (node->VisibleWindow && (focused || root->VisibleWindow == NULL))
-        root->VisibleWindow = node->VisibleWindow;
+    for (int i = 0; i < 8; i++) { style.Colors[tab_colors[i]] = old_colors[i]; }
+    if (node->visible_window && (focused || root->visible_window == NULL)) { root->visible_window = node->visible_window; }
 
     // closes all. Dim while the shown one can not be closed
-    if (node->HasCloseButton)
-    {
-        const bool enabled = node->VisibleWindow && node->VisibleWindow->HasCloseButton;
-        if (!enabled)
-        {
-            ImGui::PushItemFlag(ImGuiItemFlags_Disabled, true);
-            ImGui::PushStyleColor(ImGuiCol_Text, style.Colors[ImGuiCol_Text] * ImVec4(1.0f, 1.0f, 1.0f, 0.4f));
-        }
-        if (ImGui::CloseButton(host->GetID("#CLOSE"), close_pos))
-        {
-            node->WantCloseAll = true;
-            for (ImGuiTabItem& tab : bar->Tabs)
-                ImGui::TabBarCloseTab(bar, &tab);
-        }
-        if (!enabled)
-        {
-            ImGui::PopStyleColor();
-            ImGui::PopItemFlag();
-        }
+    if (node->has_close_button) {
+      const bool enabled = node->visible_window && node->visible_window->has_close_button;
+      if (!enabled) {
+        push_item_flag(item_flags_disabled, true);
+        fan::color quiet = style.Colors[col_text];
+        quiet.a *= 0.4f;
+        push_style_color(col_text, quiet);
+      }
+      if (close_button(host->get_id("#CLOSE"), at.close)) {
+        node->want_close_all = true;
+        for (tab_item_t& tab : bar->tabs) { tab_bar_close_tab(bar, &tab); }
+      }
+      if (!enabled) {
+        pop_style_color();
+        pop_item_flag();
+      }
     }
 
     // the empty part of the bar moves all of it
-    const ImGuiID title_id = host->GetID("#TITLEBAR");
-    if (g.HoveredId == 0 || g.HoveredId == title_id || g.ActiveId == title_id)
-    {
-        bool held;
-        ImGui::KeepAliveID(title_id);
-        ImGui::ButtonBehavior(title, title_id, NULL, &held, ImGuiButtonFlags_AllowOverlap);
-        if (g.HoveredId == title_id)
-            g.LastItemData.ID = title_id;
-        if (held)
-        {
-            if (ImGui::IsMouseClicked(0))
-                focus_tab = bar->SelectedTabId;
-            if (ImGuiTabItem* tab = ImGui::TabBarFindTabByID(bar, bar->SelectedTabId))
-                ImGui::StartMouseMovingWindowOrNode(tab->Window ? tab->Window : node->HostWindow, node, false);
+    const id_t title_id = host->get_id("#TITLEBAR");
+    if (g.hovered_id == 0 || g.hovered_id == title_id || g.active_id == title_id) {
+      bool held;
+      keep_alive_id(title_id);
+      button_behavior(at.title, title_id, NULL, &held, button_flags_allow_overlap);
+      if (g.hovered_id == title_id) { g.last_item_data.id = title_id; }
+      if (held) {
+        if (is_mouse_clicked(0)) { focus_tab = bar->selected_tab_id; }
+        if (tab_item_t* tab = tab_bar_find_tab_by_id(bar, bar->selected_tab_id)) {
+          start_mouse_moving_window_or_node(tab->window ? tab->window : node->host_window, node, false);
         }
+      }
     }
-    if (bar->NextSelectedTabId)
-        focus_tab = bar->NextSelectedTabId;
-    if (ImGuiTabItem* tab = ImGui::TabBarFindTabByID(bar, focus_tab))
-        if (tab->Window)
-            ImGui::FocusWindow(tab->Window);
-    ImGui::EndTabBar();
-    ImGui::PopID();
-    if (!dock_space)
-    {
-        host->DC.MenuLayer = false;
-        host->SkipItems = old_skip;
+    if (bar->next_selected_tab_id) { focus_tab = bar->next_selected_tab_id; }
+    if (tab_item_t* tab = tab_bar_find_tab_by_id(bar, focus_tab)) {
+      if (tab->window) { focus_window(tab->window); }
     }
-}
+    end_tab_bar();
+    pop_id();
+    if (!dock_space) {
+      host->dc.menu_layer = false;
+      host->skip_items = old_skip;
+    }
+  }
 
-//------------------------------------------------------- a node each frame
+  //------------------------------------------------------- a node each frame
 
-// flags from above, and windows that closed or stopped being drawn leave
-static void UpdateFlags(Node* node)
-{
-    ImGuiContext& g = *GImGui;
-    if (node->ParentNode)
-        node->SharedFlags = node->ParentNode->SharedFlags & ImGuiDockNodeFlags_SharedFlagsInheritMask_;
-    node->HasCentralBelow = false;
-    for (int i = 0; i < 2; i++)
-        if (node->Child(i))
-            UpdateFlags(node->Child(i));
+  // flags from above, and windows that closed or stopped being drawn leave
+  static void update_flags(node_t* node) {
+    context_t& g = *gui_context;
+    if (node->parent_node) { node->shared_flags = node->parent_node->shared_flags & dock_inherit_mask; }
+    node->has_central_below = false;
+    for (int i = 0; i < 2; i++) {
+      if (node->child(i)) { update_flags(node->child(i)); }
+    }
 
-    node->FlagsOfWindows = 0;
-    const bool was_active = node->LastFrameActive + 1 == g.FrameCount;
-    for (int i = 0; i < node->Windows.Size; i++)
-    {
-        ImGuiWindow* window = node->Windows[i];
-        const bool closed = (node->WantCloseAll || node->WantCloseTabId == window->TabId) && window->HasCloseButton && !(window->Flags & ImGuiWindowFlags_UnsavedDocument);
-        if (window->DockTabWantClose || (was_active && (closed || window->LastFrameActive + 1 < g.FrameCount)))
-        {
-            // it keeps the id and comes back to the same place
-            const bool last = node->Windows.Size == 1 && !node->IsCentralNode();
-            if (last)
-                HideHost(node);
-            RemoveWindow(node, window, node->ID);
-            if (last)
-                return;
-            i--;
-            continue;
+    node->flags_of_windows = 0;
+    const bool was_active = node->last_frame_active + 1 == g.frame_count;
+    for (int i = 0; i < node->windows.size; i++) {
+      window_t* window = node->windows[i];
+      const bool closed = (node->want_close_all || node->want_close_tab_id == window->tab_id) && window->has_close_button &&
+                          !(window->flags & window_flags_unsaved_document);
+      if (window->dock_tab_want_close || (was_active && (closed || window->last_frame_active + 1 < g.frame_count))) {
+        // it keeps the id and comes back to the same place
+        const bool last = node->windows.size == 1 && !node->is_central_node();
+        if (last) { hide_host(node); }
+        remove_window(node, window, node->id);
+        if (last) { return; }
+        i--;
+        continue;
+      }
+      node->flags_of_windows |= window->window_class.dock_node_flags_override_set;
+    }
+    node->merge();
+
+    if (node->check_hidden_bar && node->windows.size == 1 && (node->merged_flags & dock_node_flags_auto_hide_tab_bar) &&
+        !node->is_hidden_tab_bar()) {
+      node->want_hidden_tab_bar_toggle = true;
+    }
+    node->check_hidden_bar = false;
+    if (node->want_hidden_tab_bar_toggle && node->visible_window &&
+        (node->visible_window->window_class.dock_node_flags_override_set & dock_hidden_tab_bar)) {
+      node->want_hidden_tab_bar_toggle = false;
+    }
+    if (node->windows.size > 1) { node->set_local(node->local_flags & ~dock_hidden_tab_bar); }
+    else if (node->want_hidden_tab_bar_toggle) { node->set_local(node->local_flags ^ dock_hidden_tab_bar); }
+    node->want_hidden_tab_bar_toggle = false;
+    update_visible(node);
+  }
+
+  static void find_info(node_t* node, node_t* root, node_t** first) {
+    if (node->windows.size > 0) {
+      if (*first == NULL) { *first = node; }
+      root->with_windows++;
+    }
+    if (node->is_central_node()) { root->central_node = node; }
+    for (int i = 0; i < 2; i++) {
+      if (node->child(i)) { find_info(node->child(i), root, first); }
+    }
+  }
+
+  static void update_root(node_t* root) {
+    update_flags(root);
+    node_t* first = NULL;
+    root->with_windows = 0;
+    find_info(root, root, &first);
+    root->only_with_windows = root->with_windows == 1 ? first : NULL;
+    if (first) {
+      if (root->last_focused_id == 0) { root->last_focused_id = first->id; }
+      root->window_class = first->windows[0]->window_class;
+      for (int i = 1; i < first->windows.size; i++) {
+        if (!first->windows[i]->window_class.docking_allow_unclassed) {
+          root->window_class = first->windows[i]->window_class;
+          break;
         }
-        node->FlagsOfWindows |= window->WindowClass.DockNodeFlagsOverrideSet;
+      }
     }
-    node->Merge();
+    mark_central(root);
+  }
 
-    if (node->CheckHiddenBar && node->Windows.Size == 1 && (node->MergedFlags & ImGuiDockNodeFlags_AutoHideTabBar) && !node->IsHiddenTabBar())
-        node->WantHiddenTabBarToggle = true;
-    node->CheckHiddenBar = false;
-    if (node->WantHiddenTabBarToggle && node->VisibleWindow && (node->VisibleWindow->WindowClass.DockNodeFlagsOverrideSet & ImGuiDockNodeFlags_HiddenTabBar))
-        node->WantHiddenTabBarToggle = false;
-    if (node->Windows.Size > 1)
-        node->SetLocal(node->LocalFlags & ~ImGuiDockNodeFlags_HiddenTabBar);
-    else if (node->WantHiddenTabBarToggle)
-        node->SetLocal(node->LocalFlags ^ ImGuiDockNodeFlags_HiddenTabBar);
-    node->WantHiddenTabBarToggle = false;
-    UpdateVisible(node);
-}
+  static bool drop_allowed(window_t* host, window_t* payload);
 
-static void FindInfo(Node* node, Node* root, Node** first)
-{
-    if (node->Windows.Size > 0)
-    {
-        if (*first == NULL)
-            *first = node;
-        root->WithWindows++;
+  // all of it but the central part
+  static void fill_around(draw_list_t* list, const fan::rect_t& o, const fan::rect_t& in, std::uint32_t col) {
+    const float x[4] = {o.min.x, in.min.x, in.max.x, o.max.x}, y[4] = {o.min.y, in.min.y, in.max.y, o.max.y};
+    for (int row = 0; row < 3; row++) {
+      for (int column = 0; column < 3; column++) {
+        if ((row != 1 || column != 1) && x[column] < x[column + 1] && y[row] < y[row + 1]) {
+          list->add_rect_filled(fan::vec2(x[column], y[row]), fan::vec2(x[column + 1], y[row + 1]), col);
+        }
+      }
     }
-    if (node->IsCentralNode())
-        root->CentralNode = node;
-    for (int i = 0; i < 2; i++)
-        if (node->Child(i))
-            FindInfo(node->Child(i), root, first);
-}
+  }
 
-static void UpdateRoot(Node* root)
-{
-    UpdateFlags(root);
-    Node* first = NULL;
-    root->WithWindows = 0;
-    FindInfo(root, root, &first);
-    root->OnlyWithWindows = root->WithWindows == 1 ? first : NULL;
-    if (first)
-    {
-        if (root->LastFocusedId == 0)
-            root->LastFocusedId = first->ID;
-        root->WindowClass = first->Windows[0]->WindowClass;
-        for (int i = 1; i < first->Windows.Size; i++)
-            if (!first->Windows[i]->WindowClass.DockingAllowUnclassed)
-            {
-                root->WindowClass = first->Windows[i]->WindowClass;
-                break;
-            }
+  // nothing is docked in the middle: the mouse goes through to what is behind
+  static void make_hole(node_t* root, window_t* host) {
+    const fan::rect_t all = root->rect();
+    fan::rect_t hole = root->central_node->rect();
+    for (int a = 0; a < 2; a++) {
+      // the splitters around it can still be caught
+      if (hole.min[a] > all.min[a]) { hole.min[a] += windows_hover_padding; }
+      if (hole.max[a] < all.max[a]) { hole.max[a] -= windows_hover_padding; }
     }
-    MarkCentral(root);
-}
-
-static bool DropAllowed(ImGuiWindow* host, ImGuiWindow* payload);
-
-// all of it but the central part
-static void FillAround(ImDrawList* list, const ImRect& o, const ImRect& in, ImU32 col)
-{
-    const float x[4] = { o.Min.x, in.Min.x, in.Max.x, o.Max.x }, y[4] = { o.Min.y, in.Min.y, in.Max.y, o.Max.y };
-    for (int row = 0; row < 3; row++)
-        for (int column = 0; column < 3; column++)
-            if ((row != 1 || column != 1) && x[column] < x[column + 1] && y[row] < y[row + 1])
-                list->AddRectFilled(ImVec2(x[column], y[row]), ImVec2(x[column + 1], y[row + 1]), col);
-}
-
-// nothing is docked in the middle: the mouse goes through to what is behind
-static void MakeHole(Node* root, ImGuiWindow* host)
-{
-    const ImRect all = root->Rect();
-    ImRect hole = root->CentralNode->Rect();
-    for (int a = 0; a < 2; a++)
-    {
-        // the splitters around it can still be caught
-        if (hole.Min[a] > all.Min[a]) hole.Min[a] += WindowsHoverPadding;
-        if (hole.Max[a] < all.Max[a]) hole.Max[a] -= WindowsHoverPadding;
+    if (hole.is_inverted()) { return; }
+    const int frame = gui_context->frame_count;
+    for (int i = holes.size - 1; i >= 0; i--) {
+      if (holes[i].window == host || holes[i].window == host->parent_window || holes[i].frame < frame - 1) {
+        holes.erase(holes.data + i);
+      }
     }
-    if (hole.IsInverted())
-        return;
-    const int frame = GImGui->FrameCount;
-    for (int i = Holes.Size - 1; i >= 0; i--)
-        if (Holes[i].Window == host || Holes[i].Window == host->ParentWindow || Holes[i].Frame < frame - 1)
-            Holes.erase(Holes.Data + i);
-    Holes.push_back({ host, hole, frame });
-    if (host->ParentWindow)
-        Holes.push_back({ host->ParentWindow, hole, frame });
-}
+    holes.push_back({host, hole, frame});
+    if (host->parent_window) { holes.push_back({host->parent_window, hole, frame}); }
+  }
 
-bool ImGui::DockWindowHole(ImGuiWindow* window, const ImVec2& pos)
-{
-    for (const Hole& hole : Holes)
-        if (hole.Window == window && hole.Frame >= GImGui->FrameCount - 1 && hole.Rect.Contains(pos))
-            return true;
+  bool dock_window_hole(window_t* window, const fan::vec2& pos) {
+    for (const hole_t& hole : holes) {
+      if (hole.window == window && hole.frame >= gui_context->frame_count - 1 && hole.rect.contains(pos)) { return true; }
+    }
     return false;
-}
+  }
 
-// a window of its own for a floating node, with no look of its own. Begin without End
-static ImGuiWindow* BeginHost(Node* node)
-{
-    ImGuiWindow* ref = node->Windows.Size > 0 ? node->Windows[0] : NULL;
-    if (node->PosBy == Place::Window && ref)
-        ImGui::SetNextWindowPos(ref->Pos);
-    else if (node->PosBy == Place::Node)
-        ImGui::SetNextWindowPos(node->Pos);
-    if (node->SizeBy == Place::Window && ref)
-    {
-        ImGui::SetNextWindowSize(ref->SizeFull);
-        ImGui::SetNextWindowCollapsed(ref->Collapsed);
+  // a window of its own for a floating node, with no look of its own. begin without end
+  static window_t* begin_host(node_t* node) {
+    window_t* ref = node->windows.size > 0 ? node->windows[0] : NULL;
+    if (node->place_by == place_t::window && ref) {
+      set_next_window_pos(ref->pos);
+      set_next_window_size(ref->size_full);
+      set_next_window_collapsed(ref->collapsed);
     }
-    else if (node->SizeBy == Place::Node)
-        ImGui::SetNextWindowSize(node->Size);
-    ImGui::SetNextWindowClass(&node->WindowClass);
-    ImGui::SetNextWindowBgAlpha(0.0f);
+    else if (node->place_by == place_t::node_t) {
+      set_next_window_pos(node->pos);
+      set_next_window_size(node->size);
+    }
+    set_next_window_class(&node->window_class);
+    set_next_window_bg_alpha(0.0f);
 
     char name[20];
-    ImFormatString(name, sizeof(name), "##DockNode_%02X", node->ID);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::Begin(name, NULL, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_DockNodeHost | ImGuiWindowFlags_NoFocusOnAppearing
-        | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar);
-    ImGui::PopStyleVar();
-    ImGuiWindow* host = GImGui->CurrentWindow;
-    DrawnBy(node, host);
-    host->DC.CursorPos = host->Pos;
-    node->Pos = host->Pos;
-    node->Size = host->Size;
-    if (host->Appearing)
-        ImGui::BringWindowToDisplayFront(host);
+    format_string(name, sizeof(name), "##DockNode_%02X", node->id);
+    push_style_var(style_var_window_padding, fan::vec2(0, 0));
+    begin(name, NULL,
+      window_flags_no_scrollbar | window_flags_no_scroll_with_mouse | window_flags_dock_node_host |
+        window_flags_no_focus_on_appearing | window_flags_no_saved_settings | window_flags_no_nav_focus |
+        window_flags_no_collapse | window_flags_no_title_bar);
+    pop_style_var();
+    window_t* host = gui_context->current_window;
+    drawn_by(node, host);
+    host->dc.cursor_pos = host->pos;
+    node->pos = host->pos;
+    node->size = host->size;
+    if (host->appearing) { bring_window_to_display_front(host); }
     return host;
-}
+  }
 
-static void UpdateNode(Node* node)
-{
-    ImGuiContext& g = *GImGui;
-    const bool root = node->IsRootNode();
-    node->LastFrameAlive = g.FrameCount;
-    node->CentralNode = NULL;
-    node->OnlyWithWindows = NULL;
-    if (root)
-        UpdateRoot(node);
-    if (node->TabBar && node->IsNoTabBar())
-        RemoveTabBar(node);
+  static void update_node(node_t* node) {
+    context_t& g = *gui_context;
+    const bool root = node->is_root_node();
+    node->last_frame_alive = g.frame_count;
+    node->central_node = NULL;
+    node->only_with_windows = NULL;
+    if (root) { update_root(node); }
+    if (node->tab_bar && node->is_no_tab_bar()) { remove_tab_bar(node); }
 
     // floating with one window or none: that window is as if not docked
-    if (node->IsFloatingNode() && ((node->Windows.Size <= 1 && node->IsLeafNode() && (node->Windows.Size == 0 || !node->Windows[0]->WindowClass.DockingAlwaysTabBar)) || node->WithWindows == 0))
-    {
-        if (node->Windows.Size == 1)
-        {
-            ImGuiWindow* single = node->Windows[0];
-            node->Pos = single->Pos;
-            node->Size = single->SizeFull;
-            node->PosBy = node->SizeBy = Place::Window;
-            if (node->HostWindow && g.NavWindow == node->HostWindow)
-                ImGui::FocusWindow(single);
-        }
-        HideHost(node);
-        node->WaitsForSize = false;
-        node->WantCloseAll = false;
-        node->WantCloseTabId = 0;
-        node->HasCloseButton = node->HasMenuButton = false;
-        node->LastFrameActive = g.FrameCount;
-        if (node->WantMouseMove && node->Windows.Size == 1)
-            MoveWithMouse(node, node->Windows[0]);
-        return;
+    if (node->is_floating_node() && ((node->windows.size <= 1 && node->is_leaf_node() &&
+                                       (node->windows.size == 0 || !node->windows[0]->window_class.docking_always_tab_bar)) ||
+                                      node->with_windows == 0)) {
+      if (node->windows.size == 1) {
+        window_t* single = node->windows[0];
+        node->pos = single->pos;
+        node->size = single->size_full;
+        node->place_by = place_t::window;
+        if (node->host_window && g.nav_window == node->host_window) { focus_window(single); }
+      }
+      hide_host(node);
+      node->waits_for_size = false;
+      node->want_close_all = false;
+      node->want_close_tab_id = 0;
+      node->has_close_button = node->has_menu_button = false;
+      node->last_frame_active = g.frame_count;
+      if (node->want_mouse_move && node->windows.size == 1) { move_with_mouse(node, node->windows[0]); }
+      return;
     }
 
     // the window still finds its size, the host waits for it
-    if (node->IsVisible && node->HostWindow == NULL && node->IsFloatingNode() && node->IsLeafNode())
-    {
-        ImGuiWindow* ref = node->Windows[0];
-        for (ImGuiWindow* window : node->Windows)
-            if (node->SelectedTabId != 0 && window->TabId == node->SelectedTabId)
-                ref = window;
-        if (ref->AutoFitFramesX > 0 || ref->AutoFitFramesY > 0)
-        {
-            node->WaitsForSize = true;
-            return;
-        }
+    if (node->is_visible && node->host_window == NULL && node->is_floating_node() && node->is_leaf_node()) {
+      window_t* ref = node->windows[0];
+      for (window_t* window : node->windows) {
+        if (node->selected_tab_id != 0 && window->tab_id == node->selected_tab_id) { ref = window; }
+      }
+      if (ref->auto_fit_frames_x > 0 || ref->auto_fit_frames_y > 0) {
+        node->waits_for_size = true;
+        return;
+      }
     }
 
-    node->HasMenuButton = node->Windows.Size > 0 && !(node->MergedFlags & ImGuiDockNodeFlags_NoWindowMenuButton);
-    node->HasCloseButton = false;
-    for (ImGuiWindow* window : node->Windows)
-    {
-        node->HasCloseButton |= window->HasCloseButton;
-        // one tab in a dock space is docked too, its Begin says so
-        window->DockIsActive = node->Windows.Size > 1;
+    node->has_menu_button = node->windows.size > 0 && !(node->merged_flags & dock_no_window_menu_button);
+    node->has_close_button = false;
+    for (window_t* window : node->windows) {
+      node->has_close_button |= window->has_close_button;
+      // one tab in a dock space is docked too, its begin says so
+      window->dock_is_active = node->windows.size > 1;
     }
-    if (node->MergedFlags & ImGuiDockNodeFlags_NoCloseButton)
-        node->HasCloseButton = false;
+    if (node->merged_flags & dock_no_close_button) { node->has_close_button = false; }
 
-    ImGuiWindow* host = NULL;
+    window_t* host = NULL;
     bool begun = false;
-    if (node->IsDockSpace())
-        host = node->HostWindow;
-    else
-    {
-        if (root && node->IsVisible)
-        {
-            host = BeginHost(node);
-            begun = true;
-            node->PosBy = node->SizeBy = Place::Auto;
-        }
-        else if (node->ParentNode)
-        {
-            node->HostWindow = host = node->ParentNode->HostWindow;
-            node->PosBy = node->SizeBy = Place::Auto;
-        }
-        if (node->WantMouseMove && node->HostWindow)
-            MoveWithMouse(node, node->HostWindow);
+    if (node->is_dock_space()) { host = node->host_window; }
+    else {
+      if (root && node->is_visible) {
+        host = begin_host(node);
+        begun = true;
+        node->place_by = place_t::auto_;
+      }
+      else if (node->parent_node) {
+        node->host_window = host = node->parent_node->host_window;
+        node->place_by = place_t::auto_;
+      }
+      if (node->want_mouse_move && node->host_window) { move_with_mouse(node, node->host_window); }
     }
 
     // which node had the keyboard last, also when a dock inside it has it now
-    if (root)
-        for (ImGuiWindow* window = g.NavWindow ? g.NavWindow->RootWindow : NULL; window && window->DockNode; )
-        {
-            ImGuiDockNode* top = window->DockNode->Root();
-            if (top == node)
-            {
-                node->LastFocusedId = window->DockNode->ID;
-                break;
-            }
-            window = top->HostWindow ? top->HostWindow->RootWindow : NULL;
+    if (root) {
+      for (window_t* window = g.nav_window ? g.nav_window->root_window : NULL; window && window->dock_node;) {
+        dock_node_t* top = window->dock_node->root();
+        if (top == node) {
+          node->last_focused_id = window->dock_node->id;
+          break;
         }
-
-    const bool see_through = root && host && (node->MergedFlags & ImGuiDockNodeFlags_PassthruCentralNode);
-    const bool hole = see_through && node->CentralNode && node->CentralNode->IsEmpty();
-    if (hole)
-    {
-        const ImGuiPayload* drag = ImGui::GetDragDropPayload();
-        if (!(drag && drag->IsDataType(PayloadWindow) && DropAllowed(host, *(ImGuiWindow**)drag->Data)))
-            MakeHole(node, host);
+        window = top->host_window ? top->host_window->root_window : NULL;
+      }
     }
 
-    if (root && host)
-    {
-        SetPosSize(node, host->Pos, host->Size);
-        ImGui::PushStyleColor(ImGuiCol_Separator, g.Style.Colors[ImGuiCol_Border]);
-        ImGui::PushStyleColor(ImGuiCol_SeparatorActive, g.Style.Colors[ImGuiCol_ResizeGripActive]);
-        ImGui::PushStyleColor(ImGuiCol_SeparatorHovered, g.Style.Colors[ImGuiCol_ResizeGripHovered]);
-        UpdateSplitters(node);
-        ImGui::PopStyleColor(3);
+    const bool see_through = root && host && (node->merged_flags & dock_node_flags_passthru_central_node);
+    const bool hole = see_through && node->central_node && node->central_node->is_empty();
+    if (hole) {
+      const payload_t* drag = get_drag_drop_payload();
+      if (!(drag && drag->is_data_type(payload_window) && drop_allowed(host, *(window_t**)drag->data))) { make_hole(node, host); }
+    }
+
+    if (root && host) {
+      set_pos_size(node, host->pos, host->size);
+      push_style_color(col_separator, g.style.Colors[col_border]);
+      push_style_color(col_separator_active, g.style.Colors[col_resize_grip_active]);
+      push_style_color(col_separator_hovered, g.style.Colors[col_resize_grip_hovered]);
+      update_splitters(node);
+      pop_style_color(3);
     }
 
     // what is behind
-    if (host)
-    {
-        host->DrawList->ChannelsSetCurrent(ChannelBack);
-        if (node->IsEmpty() && node->IsVisible)
-        {
-            node->BackColor = (node->MergedFlags & ImGuiDockNodeFlags_PassthruCentralNode) ? 0 : ImGui::GetColorU32(ImGuiCol_DockingEmptyBg);
-            node->BackFrame = g.FrameCount;
-            if (node->BackColor != 0)
-                host->DrawList->AddRectFilled(node->Pos, node->Pos + node->Size, node->BackColor);
-        }
-        if (see_through && node->IsVisible)
-        {
-            const ImU32 col = ImGui::GetColorU32(ImGuiCol_WindowBg);
-            if (hole)
-                FillAround(host->DrawList, node->Rect(), node->CentralNode->Rect(), col);
-            else
-                host->DrawList->AddRectFilled(node->Pos, node->Pos + node->Size, col);
-        }
-        host->DrawList->ChannelsSetCurrent(ChannelFront);
+    if (host) {
+      host->draw_list->channels_set_current(channel_back);
+      if (node->is_empty() && node->is_visible) {
+        node->back_color = (node->merged_flags & dock_node_flags_passthru_central_node) ? 0 : get_color_u32(col_docking_empty_bg);
+        node->back_frame = g.frame_count;
+        if (node->back_color != 0) { host->draw_list->add_rect_filled(node->pos, node->pos + node->size, node->back_color); }
+      }
+      if (see_through && node->is_visible) {
+        const std::uint32_t col = get_color_u32(col_window_bg);
+        if (hole) { fill_around(host->draw_list, node->rect(), node->central_node->rect(), col); }
+        else { host->draw_list->add_rect_filled(node->pos, node->pos + node->size, col); }
+      }
+      host->draw_list->channels_set_current(channel_front);
     }
 
-    if (host && node->Windows.Size > 0)
-        UpdateTabBar(node, host);
-    else
-    {
-        node->WantCloseAll = node->IsFocused = false;
-        node->WantCloseTabId = 0;
+    if (host && node->windows.size > 0) { update_tab_bar(node, host); }
+    else {
+      node->want_close_all = node->is_focused = false;
+      node->want_close_tab_id = 0;
     }
-    if (node->TabBar && node->TabBar->SelectedTabId)
-        node->SelectedTabId = node->TabBar->SelectedTabId;
-    else if (node->Windows.Size > 0)
-        node->SelectedTabId = node->Windows[0]->TabId;
+    if (node->tab_bar && node->tab_bar->selected_tab_id) { node->selected_tab_id = node->tab_bar->selected_tab_id; }
+    else if (node->windows.size > 0) { node->selected_tab_id = node->windows[0]->tab_id; }
 
-    if (host && node->IsVisible && root && (g.MovingWindow == NULL || g.MovingWindow->RootWindowDockTree != host))
-        ImGui::DockDropTarget(host);
-    node->LastFrameActive = g.FrameCount;
-    if (host)
-    {
-        for (int i = 0; i < 2; i++)
-            if (node->Child(i))
-                UpdateNode(node->Child(i));
-        if (root)
-            ImGui::RenderWindowOuterBorders(host);
+    if (host && node->is_visible && root && (g.moving_window == NULL || g.moving_window->root_window_dock_tree != host)) {
+      dock_drop_target(host);
     }
-    if (begun)
-        ImGui::End();
-}
+    node->last_frame_active = g.frame_count;
+    if (host) {
+      for (int i = 0; i < 2; i++) {
+        if (node->child(i)) { update_node(node->child(i)); }
+      }
+      if (root) { render_window_outer_borders(host); }
+    }
+    if (begun) { end(); }
+  }
 
-void ImGui::DockNewFrame()
-{
-    ImGuiContext& g = *GImGui;
-    if (!DockingOn())
-    {
-        if (g.DockNodes.Size > 0)
-            ClearNodes(true);
-        Requests.resize(0);
-        return;
+  void dock_new_frame() {
+    context_t& g = *gui_context;
+    if (!docking_on()) {
+      if (g.dock_nodes.size > 0) { clear_nodes(true); }
+      requests.resize(0);
+      return;
     }
-    DockUndockRequested();
-    for (int i = 0; i < Requests.Size; i++)
-        if (Requests[i].Dock)
-        {
-            const Request r = Requests[i];
-            Requests[i] = Request();
-            DockNow(r);
-        }
-    Requests.resize(0);
+    dock_undock_requested();
+    for (int i = 0; i < requests.size; i++) {
+      if (requests[i].dock) { dock_now(std::exchange(requests[i], request_t())); }
+    }
+    requests.resize(0);
 
     // by id: a node can go while another is updated
-    static ImVector<ImGuiID> floating;
+    static vector_t<id_t> floating;
     floating.resize(0);
-    for (ImGuiDockNode* node : g.DockNodes)
-        if (node->IsFloatingNode())
-            floating.push_back(node->ID);
-    for (ImGuiID id : floating)
-        if (Node* node = Find(id))
-            if (node->IsFloatingNode())
-                UpdateNode(node);
-}
-
-// a node whose window drew nothing this frame keeps the last colour, no blink
-void ImGui::DockEndFrame()
-{
-    ImGuiContext& g = *GImGui;
-    for (ImGuiDockNode* base : g.DockNodes)
-    {
-        Node* node = (Node*)base;
-        ImGuiWindow* host = node->HostWindow;
-        if (node->LastFrameActive != g.FrameCount || !node->IsVisible || host == NULL || !node->IsLeafNode() || node->BackFrame == g.FrameCount)
-            continue;
-        const ImRect rect(node->Pos + ImVec2(0.0f, GetFrameHeight()), node->Pos + node->Size);
-        host->DrawList->ChannelsSetCurrent(ChannelBack);
-        host->DrawList->AddRectFilled(rect.Min, rect.Max, node->BackColor ? node->BackColor : GetColorU32(ImGuiCol_WindowBg), host->WindowRounding, RoundAsIn(rect, host->Rect()));
+    for (dock_node_t* node : g.dock_nodes) {
+      if (node->is_floating_node()) { floating.push_back(node->id); }
     }
-}
-
-//------------------------------------------------------- windows
-
-static void StoreTabColors(ImGuiWindow* window)
-{
-    for (int i = 0; i < 8; i++)
-        window->DockTabColors[i] = ImGui::ColorConvertFloat4ToU32(GImGui->Style.Colors[TabColors[i]]);
-}
-
-bool ImGui::DockWantsOwnTabBar(ImGuiWindow* window)
-{
-    return window->WindowClass.DockingAlwaysTabBar && !(window->Flags & (ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoDocking));
-}
-
-void ImGui::DockSetWindow(ImGuiWindow* window, ImGuiID id, ImGuiCond cond)
-{
-    // once, unless the settings file knows the window. PosConds says so at its first Begin
-    int* left = FirstConds.GetIntRef(window->ID, window->PosConds);
-    if (cond == ImGuiCond_Appearing ? !window->Appearing : cond != 0 && cond != ImGuiCond_Always && !(*left & cond))
-        return;
-    *left &= ~(ImGuiCond_Once | ImGuiCond_FirstUseEver);
-    if (window->DockId == id)
-        return;
-    if (Node* node = Find(id))
-        if (node->IsSplitNode())
-        {
-            Node* root = node->Top();
-            id = root->CentralNode ? root->CentralNode->ID : root->LastFocusedId;
-            if (window->DockId == id)
-                return;
-        }
-    if (window->DockNode)
-        RemoveWindow((Node*)window->DockNode, window, 0);
-    window->DockId = id;
-}
-
-static Node* BindWindow(ImGuiWindow* window)
-{
-    Node* node = Find(window->DockId);
-    if (node && node->IsSplitNode())
-    {
-        UndockWindow(window);
-        return NULL;
+    for (id_t id : floating) {
+      if (node_t* node = find(id)) {
+        if (node->is_floating_node()) { update_node(node); }
+      }
     }
-    if (node == NULL)
-    {
-        node = AddNode(window->DockId);
-        node->PosBy = node->SizeBy = Place::Window;
-        node->LastFrameAlive = GImGui->FrameCount;
+  }
+
+  // a node whose window drew nothing this frame keeps the last colour, no blink
+  void dock_end_frame() {
+    context_t& g = *gui_context;
+    for (dock_node_t* base : g.dock_nodes) {
+      node_t* node = (node_t*)base;
+      window_t* host = node->host_window;
+      if (node->last_frame_active != g.frame_count || !node->is_visible || host == NULL || !node->is_leaf_node() ||
+          node->back_frame == g.frame_count) {
+        continue;
+      }
+      const fan::rect_t rect(node->pos + fan::vec2(0.0f, get_frame_height()), node->pos + node->size);
+      host->draw_list->channels_set_current(channel_back);
+      host->draw_list->add_rect_filled(rect.min, rect.max, node->back_color ? node->back_color : get_color_u32(col_window_bg),
+        host->WindowRounding, round_as_in(rect, host->rect()));
+    }
+  }
+
+  //------------------------------------------------------- windows
+
+  static void store_tab_colors(window_t* window) {
+    for (int i = 0; i < 8; i++) { window->dock_tab_colors[i] = gui_context->style.Colors[tab_colors[i]].get_gui_color(); }
+  }
+
+  bool dock_wants_own_tab_bar(window_t* window) {
+    return window->window_class.docking_always_tab_bar &&
+           !(window->flags & (window_flags_child_window | window_flags_no_title_bar | window_flags_no_docking));
+  }
+
+  void dock_set_window(window_t* window, id_t id, cond_t cond) {
+    // once, unless the settings file knows the window. pos_conds says so at its first begin
+    int* left = first_conds.get_int_ref(window->id, window->pos_conds);
+    if (cond == cond_appearing ? !window->appearing : cond != 0 && cond != cond_always && !(*left & cond)) { return; }
+    *left &= ~(cond_once | cond_first_use_ever);
+    if (window->dock_id == id) { return; }
+    if (node_t* node = find(id)) {
+      if (node->is_split_node()) {
+        node_t* root = node->top();
+        id = root->central_node ? root->central_node->id : root->last_focused_id;
+        if (window->dock_id == id) { return; }
+      }
+    }
+    if (window->dock_node) { remove_window((node_t*)window->dock_node, window, 0); }
+    window->dock_id = id;
+  }
+
+  static node_t* bind_window(window_t* window) {
+    node_t* node = find(window->dock_id);
+    if (node && node->is_split_node()) {
+      undock_window(window);
+      return NULL;
+    }
+    if (node == NULL) {
+      node = add_node(window->dock_id);
+      node->place_by = place_t::window;
+      node->last_frame_alive = gui_context->frame_count;
     }
     // hidden until now: find the place it is going to have
-    if (!node->IsVisible)
-    {
-        Node* top = node;
-        while (!top->IsVisible && top->ParentNode)
-            top = top->Parent();
-        ClearCentral(top->Top());
-        MarkCentral(top->Top());
-        SetPosSize(top, top->Pos, top->Size, node);
+    if (!node->is_visible) {
+      node_t* top = node;
+      while (!top->is_visible && top->parent_node) { top = top->parent(); }
+      clear_central(top->top());
+      mark_central(top->top());
+      set_pos_size(top, top->pos, top->size, node);
     }
     // the others move aside in the next frame
-    const bool was_visible = node->IsVisible;
-    AddWindow(node, window, true);
-    node->IsVisible = was_visible;
+    const bool was_visible = node->is_visible;
+    add_window(node, window, true);
+    node->is_visible = was_visible;
     return node;
-}
+  }
 
-void ImGui::DockBeginWindow(ImGuiWindow* window, bool* p_open)
-{
-    ImGuiContext& g = *GImGui;
-    window->DockIsActive = window->DockNodeIsVisible = window->DockTabIsVisible = false;
-    if (DockWantsOwnTabBar(window))
-    {
-        if (window->DockId == 0)
-            window->DockId = FreeNodeID();
+  void dock_begin_window(window_t* window, bool* p_open) {
+    context_t& g = *gui_context;
+    window->dock_is_active = window->dock_node_is_visible = window->dock_tab_is_visible = false;
+    if (dock_wants_own_tab_bar(window)) {
+      if (window->dock_id == 0) { window->dock_id = free_node_id(); }
     }
-    else
-    {
-        if (window->DockId == 0 && window->DockNode == NULL)
-            return;
-        // the program puts it somewhere itself
-        const ImGuiCond cond = g.NextWindowData.PosCond ? g.NextWindowData.PosCond : ImGuiCond_Always;
-        if ((window->Flags & ImGuiWindowFlags_NoDocking) || (g.NextWindowData.HasPos && (window->PosConds & cond)))
-        {
-            UndockWindow(window);
-            return;
-        }
-    }
-    Node* node = (Node*)window->DockNode;
-    if (node == NULL)
-        node = BindWindow(window);
-    if (node == NULL)
+    else {
+      if (window->dock_id == 0 && window->dock_node == NULL) { return; }
+      // the program puts it somewhere itself
+      const cond_t cond = g.next_window_data.pos_cond ? g.next_window_data.pos_cond : cond_always;
+      if ((window->flags & window_flags_no_docking) || (g.next_window_data.has_pos && (window->pos_conds & cond))) {
+        undock_window(window);
         return;
+      }
+    }
+    node_t* node = (node_t*)window->dock_node;
+    if (node == NULL) { node = bind_window(window); }
+    if (node == NULL) { return; }
 
     // its dock space is not drawn any more. Only later in this frame: wait
-    if (node->LastFrameAlive < g.FrameCount)
-    {
-        if (node->Top()->LastFrameAlive < g.FrameCount)
-            UndockWindow(window);
-        else
-            window->DockIsActive = true;
-        return;
+    if (node->last_frame_alive < g.frame_count) {
+      if (node->top()->last_frame_alive < g.frame_count) { undock_window(window); }
+      else { window->dock_is_active = true; }
+      return;
     }
-    StoreTabColors(window);
-    if (node->HostWindow == NULL)
-    {
-        if (node->WaitsForSize)
-            window->DockIsActive = true;
-        if (node->Windows.Size > 1 && window->Appearing)
-            HideForHost(window);
-        return;
+    store_tab_colors(window);
+    if (node->host_window == NULL) {
+      if (node->waits_for_size) { window->dock_is_active = true; }
+      if (node->windows.size > 1 && window->appearing) { hide_for_host(window); }
+      return;
     }
-    node->WaitsForSize = false;
-    const bool keep_only = (node->MergedFlags & ImGuiDockNodeFlags_KeepAliveOnly) != 0;
+    node->waits_for_size = false;
+    const bool keep_only = (node->merged_flags & dock_node_flags_keep_alive_only) != 0;
     // the window comes before its dock space
-    if (!keep_only && node->HostWindow->LastFrameActive != g.FrameCount)
-    {
-        UndockWindow(window);
-        return;
+    if (!keep_only && node->host_window->last_frame_active != g.frame_count) {
+      undock_window(window);
+      return;
     }
 
-    SetNextWindowPos(node->Pos);
-    SetNextWindowSize(node->Size);
-    window->DockIsActive = window->DockNodeIsVisible = true;
-    if (keep_only)
-        return;
-    window->DockTabIsVisible = node->VisibleWindow == window;
-    window->Flags |= ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_NoResize;
-    window->ChildFlags |= ImGuiChildFlags_AlwaysUseWindowPadding;
-    if (node->IsHiddenTabBar() || node->IsNoTabBar())
-        window->Flags |= ImGuiWindowFlags_NoTitleBar;
-    else
-        window->Flags &= ~ImGuiWindowFlags_NoTitleBar;
-    if (node->TabBar && window->WasActive)
-    {
-        ImGuiTabItem* tab = TabBarFindTabByID(node->TabBar, window->TabId);
-        window->DockOrder = tab ? (short)node->TabBar->Tabs.index_from_ptr(tab) : (short)-1;
+    set_next_window_pos(node->pos);
+    set_next_window_size(node->size);
+    window->dock_is_active = window->dock_node_is_visible = true;
+    if (keep_only) { return; }
+    window->dock_tab_is_visible = node->visible_window == window;
+    window->flags |= window_flags_child_window | window_flags_no_resize;
+    window->child_flags |= child_flags_always_use_window_padding;
+    if (node->is_hidden_tab_bar() || node->is_no_tab_bar()) { window->flags |= window_flags_no_title_bar; }
+    else { window->flags &= ~window_flags_no_title_bar; }
+    if (node->tab_bar && window->was_active) {
+      tab_item_t* tab = tab_bar_find_tab_by_id(node->tab_bar, window->tab_id);
+      window->dock_order = tab ? (short)node->tab_bar->tabs.index_from_ptr(tab) : (short)-1;
     }
-    if (p_open && (node->WantCloseAll || node->WantCloseTabId == window->TabId))
-        *p_open = false;
-    window->ChildId = node->HostWindow->GetID(window->Name);
-    if (window->DockTabIsVisible)
-    {
-        // Begin draws it now
-        node->BackFrame = g.FrameCount;
-        if (!(window->Flags & ImGuiWindowFlags_NoBackground))
-            node->BackColor = GetWindowBgColor(window);
+    if (p_open && (node->want_close_all || node->want_close_tab_id == window->tab_id)) { *p_open = false; }
+    window->child_id = node->host_window->get_id(window->name);
+    if (window->dock_tab_is_visible) {
+      // begin draws it now
+      node->back_frame = g.frame_count;
+      if (!(window->flags & window_flags_no_background)) { node->back_color = get_window_bg_color(window); }
     }
-}
+  }
 
-//------------------------------------------------------- dragging one onto another
+  //------------------------------------------------------- dragging one onto another
 
-struct Preview
-{
-    Node*    Target = NULL;
-    ImVec2   Pos, Size;                                    // where it would be
-    bool     Close = false, Menu = false, Allowed = false, Center = false, Sides = false, Exact = false;
-    ImGuiDir Dir = ImGuiDir_None;                          // exact: the mouse is on a box
-    float    Ratio = 0.0f;
-    ImRect   Boxes[5] = { InsideOut(), InsideOut(), InsideOut(), InsideOut(), InsideOut() };   // by direction + 1
-    static ImRect InsideOut() { return ImRect(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX); }
-};
+  struct preview_t {
+    node_t* target = NULL;
+    fan::vec2 pos{}, size{}; // where it would be
+    bool close = false, menu = false, allowed = false, center = false, sides = false, exact = false;
+    dir_t dir = dir_none; // exact: the mouse is on a box
+    float ratio = 0.0f;
+    fan::rect_t boxes[5] = {inside_out(), inside_out(), inside_out(), inside_out(), inside_out()}; // by direction + 1
+    static fan::rect_t inside_out() { return fan::rect_t(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX); }
+  };
 
-void ImGui::DockDragWindow(ImGuiWindow* window)
-{
-    ImGuiContext& g = *GImGui;
-    if (g.IO.ConfigDockingWithShift != g.IO.KeyShift)
-    {
-        if (g.IO.ConfigDockingWithShift && g.MouseStationaryTimer >= 1.0f && g.ActiveId != 0)
-            SetTooltip("%s", "Hold SHIFT to enable Docking window.");
-        return;
+  void dock_drag_window(window_t* window) {
+    context_t& g = *gui_context;
+    if (g.io.ConfigDockingWithShift != g.io.KeyShift) {
+      if (g.io.ConfigDockingWithShift && g.mouse_stationary_timer >= 1.0f && g.active_id != 0) {
+        set_tooltip("%s", "Hold SHIFT to enable Docking window.");
+      }
+      return;
     }
-    g.LastItemData.ID = window->MoveId;
-    window = window->RootWindowDockTree;
+    g.last_item_data.id = window->move_id;
+    window = window->root_window_dock_tree;
     // by its title. Moved by its middle it does not dock
-    const bool by_title = g.IO.ConfigDockingWithShift || ImRect(0, 0, window->SizeFull.x, GetFrameHeight()).Contains(g.ActiveIdClickOffset);
-    if (by_title && BeginDragDropSource(ImGuiDragDropFlags_SourceNoPreviewTooltip | ImGuiDragDropFlags_SourceNoHoldToOpenOthers | ImGuiDragDropFlags_PayloadAutoExpire))
-    {
-        SetDragDropPayload(PayloadWindow, &window, sizeof(window));
-        EndDragDropSource();
-        StoreTabColors(window);
+    const bool by_title = g.io.ConfigDockingWithShift ||
+                          fan::rect_t(0, 0, window->size_full.x, get_frame_height()).contains(g.active_id_click_offset);
+    if (by_title && begin_drag_drop_source(drag_drop_flags_source_no_preview_tooltip |
+                                           drag_drop_flags_source_no_hold_to_open_others | drag_drop_flags_payload_auto_expire)) {
+      set_drag_drop_payload(payload_window, &window, sizeof(window));
+      end_drag_drop_source();
+      store_tab_colors(window);
     }
-}
+  }
 
-static bool DropAllowedOne(ImGuiWindow* payload, ImGuiWindow* host)
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiDockNode* node = host->DockNodeAsHost;
+  static bool drop_allowed_one(window_t* payload, window_t* host) {
+    context_t& g = *gui_context;
+    dock_node_t* node = host->dock_node_as_host;
     // it was drawn before the dock space, it could not stay in it
-    if (node && node->IsDockSpace() && payload->LastFrameActive == g.FrameCount)
-        return false;
-    const ImGuiWindowClass& a = node ? node->WindowClass : host->WindowClass;
-    const ImGuiWindowClass& b = payload->WindowClass;
-    if (a.ClassId != b.ClassId && !(a.ClassId != 0 && a.DockingAllowUnclassed && b.ClassId == 0) && !(b.ClassId != 0 && b.DockingAllowUnclassed && a.ClassId == 0))
-        return false;
+    if (node && node->is_dock_space() && payload->last_frame_active == g.frame_count) { return false; }
+    const window_class_t& a = node ? node->window_class : host->window_class;
+    const window_class_t& b = payload->window_class;
+    if (a.class_id != b.class_id && !(a.class_id != 0 && a.docking_allow_unclassed && b.class_id == 0) &&
+        !(b.class_id != 0 && b.docking_allow_unclassed && a.class_id == 0)) {
+      return false;
+    }
     // not out of an open popup
-    for (const ImGuiPopupData& popup : g.OpenPopupStack)
-        if (popup.Window && ImGui::IsWindowWithinBeginStackOf(payload, popup.Window))
-            return false;
+    for (const popup_data_t& popup : g.open_popup_stack) {
+      if (popup.window && is_window_within_begin_stack_of(payload, popup.window)) { return false; }
+    }
     return true;
-}
+  }
 
-static bool DropAllowed(ImGuiWindow* host, ImGuiWindow* payload)
-{
-    ImGuiDockNode* node = payload->DockNodeAsHost;
-    if (node == NULL)
-        return DropAllowedOne(payload, host);
-    if (node->IsSplitNode())
-        return true;
-    for (ImGuiWindow* window : node->Windows)
-        if (DropAllowedOne(window, host))
-            return true;
+  static bool drop_allowed(window_t* host, window_t* payload) {
+    dock_node_t* node = payload->dock_node_as_host;
+    if (node == NULL) { return drop_allowed_one(payload, host); }
+    if (node->is_split_node()) { return true; }
+    for (window_t* window : node->windows) {
+      if (drop_allowed_one(window, host)) { return true; }
+    }
     return false;
-}
+  }
 
-// a box to drop on, and whether the mouse is on it
-static bool DropBox(const ImRect& parent, ImGuiDir dir, bool outer, const ImVec2& mouse, ImRect* box)
-{
-    ImGuiContext& g = *GImGui;
-    const float base = ImMin(g.FontSize * 1.5f, ImMax(g.FontSize * 0.5f, ImMin(parent.GetWidth(), parent.GetHeight()) / 8.0f));
-    const float w = ImTrunc(outer ? base * 1.50f : base), h = ImTrunc(outer ? base * 0.80f : base * 0.90f);
-    const ImVec2 off = outer ? ImTrunc(parent.GetSize() * 0.5f - ImVec2(h, h)) : ImTrunc(ImVec2(w * 2.40f, w * 2.40f));
-    const ImVec2 c = ImTrunc(parent.GetCenter());
-    ImVec2 at = c, half(w, w);
-    if (dir == ImGuiDir_Up || dir == ImGuiDir_Down)
-        at.y += dir == ImGuiDir_Up ? -off.y : off.y, half = ImVec2(w, h);
-    else if (dir == ImGuiDir_Left || dir == ImGuiDir_Right)
-        at.x += dir == ImGuiDir_Left ? -off.x : off.x, half = ImVec2(h, w);
-    *box = ImRect(at - half, at + half);
-    if (outer)
-        return box->Contains(mouse);
+  // a box to drop on, and whether the mouse is on it
+  static bool drop_box(const fan::rect_t& parent, dir_t dir, bool outer, const fan::vec2& mouse, fan::rect_t* box) {
+    context_t& g = *gui_context;
+    const float base =
+      min_of(g.font_size * 1.5f, max_of(g.font_size * 0.5f, min_of(parent.get_width(), parent.get_height()) / 8.0f));
+    const float w = trunc(outer ? base * 1.50f : base), h = trunc(outer ? base * 0.80f : base * 0.90f);
+    const fan::vec2 off = outer ? trunc(parent.get_size() * 0.5f - fan::vec2(h, h)) : trunc(fan::vec2(w * 2.40f, w * 2.40f));
+    const fan::vec2 c = trunc(parent.get_center());
+    fan::vec2 at = c, half(w, w);
+    if (dir == dir_up || dir == dir_down) { at.y += dir == dir_up ? -off.y : off.y, half = fan::vec2(w, h); }
+    else if (dir == dir_left || dir == dir_right) { at.x += dir == dir_left ? -off.x : off.x, half = fan::vec2(h, w); }
+    *box = fan::rect_t(at - half, at + half);
+    if (outer) { return box->contains(mouse); }
 
     // around the centre the nearest one, there are no gaps between them
-    const ImVec2 d = mouse - c;
-    const float far2 = ImLengthSqr(d), near_ = w * 1.4f, wide = w * (1.4f + 1.2f);
-    if (far2 < near_ * near_)
-        return dir == ImGuiDir_None;
-    if (far2 < wide * wide)
-        return dir == (ImFabs(d.x) > ImFabs(d.y) ? (d.x > 0.0f ? ImGuiDir_Right : ImGuiDir_Left) : (d.y > 0.0f ? ImGuiDir_Down : ImGuiDir_Up));
-    ImRect hit = *box;
-    hit.Expand(ImTrunc(w * 0.30f));
-    return hit.Contains(mouse);
-}
+    const fan::vec2 d = mouse - c;
+    const float far2 = d.length_squared(), near_ = w * 1.4f, wide = w * (1.4f + 1.2f);
+    if (far2 < near_ * near_) { return dir == dir_none; }
+    if (far2 < wide * wide) {
+      return dir == (std::fabs(d.x) > std::fabs(d.y) ? (d.x > 0.0f ? dir_right : dir_left) : (d.y > 0.0f ? dir_down : dir_up));
+    }
+    fan::rect_t hit = *box;
+    hit.expand(trunc(w * 0.30f));
+    return hit.contains(mouse);
+  }
 
-static Preview SetupPreview(ImGuiWindow* host, Node* node, ImGuiWindow* payload, bool on_bar, bool outer)
-{
-    ImGuiContext& g = *GImGui;
-    Preview p;
-    Node* from = (Node*)payload->DockNodeAsHost;
-    Node* rect_of = node && !node->IsVisible ? node->Top() : node;
-    const ImGuiDockNodeFlags src = from ? from->MergedFlags : payload->WindowClass.DockNodeFlagsOverrideSet;
-    const ImGuiDockNodeFlags dst = node ? node->MergedFlags : host->WindowClass.DockNodeFlagsOverrideSet;
-    const bool empty = node && node->IsEmpty(), central = node && node->IsCentralNode();
-    p.Center = !outer && !(dst & ImGuiDockNodeFlags_NoDockingOverMe) && !((dst & ImGuiDockNodeFlags_NoDockingOverCentralNode) && central)
-        && !(!empty && from && from->IsSplitNode() && from->OnlyWithWindows == NULL)
-        && !((src & ImGuiDockNodeFlags_NoDockingOverOther) && !empty) && !((src & ImGuiDockNodeFlags_NoDockingOverEmpty) && empty);
-    p.Sides = !(dst & ImGuiDockNodeFlags_NoDockingSplit) && (outer || !(central && node->ParentNode == NULL)) && !(src & ImGuiDockNodeFlags_NoDockingSplitOther);
-    p.Close = (node ? node->HasCloseButton : host->HasCloseButton) || payload->HasCloseButton;
-    p.Menu = node || !(host->Flags & ImGuiWindowFlags_NoCollapse);
-    p.Pos = rect_of ? rect_of->Pos : host->Pos;
-    p.Size = rect_of ? rect_of->Size : host->Size;
-    p.Target = node;
-    if (!host->Collapsed)
-        for (int dir = ImGuiDir_None; dir < ImGuiDir_COUNT; dir++)
-            if ((dir == ImGuiDir_None ? p.Center : p.Sides) && DropBox(ImRect(p.Pos, p.Pos + p.Size), (ImGuiDir)dir, outer, g.IO.MousePos, &p.Boxes[dir + 1]))
-            {
-                p.Dir = (ImGuiDir)dir;
-                p.Exact = true;
-            }
-    p.Allowed = (p.Dir != ImGuiDir_None || p.Center) && (on_bar || p.Exact || g.IO.ConfigDockingWithShift);
+  static preview_t setup_preview(window_t* host, node_t* node, window_t* payload, bool on_bar, bool outer) {
+    context_t& g = *gui_context;
+    preview_t p;
+    node_t* from = (node_t*)payload->dock_node_as_host;
+    node_t* rect_of = node && !node->is_visible ? node->top() : node;
+    const dock_node_flags_t src = from ? from->merged_flags : payload->window_class.dock_node_flags_override_set;
+    const dock_node_flags_t dst = node ? node->merged_flags : host->window_class.dock_node_flags_override_set;
+    const bool empty = node && node->is_empty(), central = node && node->is_central_node();
+    p.center = !outer && !(dst & dock_no_docking_over_me) && !((dst & dock_node_flags_no_docking_over_cenrtal_node) && central) &&
+               !(!empty && from && from->is_split_node() && from->only_with_windows == NULL) &&
+               !((src & dock_no_docking_over_other) && !empty) && !((src & dock_no_docking_over_empty) && empty);
+    p.sides = !(dst & dock_node_flags_no_docking_split) && (outer || !(central && node->parent_node == NULL)) &&
+              !(src & dock_no_docking_split_other);
+    p.close = (node ? node->has_close_button : host->has_close_button) || payload->has_close_button;
+    p.menu = node || !(host->flags & window_flags_no_collapse);
+    p.pos = rect_of ? rect_of->pos : host->pos;
+    p.size = rect_of ? rect_of->size : host->size;
+    p.target = node;
+    if (!host->collapsed) {
+      for (int dir = dir_none; dir < dir_count; dir++) {
+        if ((dir == dir_none ? p.center : p.sides) &&
+            drop_box(fan::rect_t(p.pos, p.pos + p.size), (dir_t)dir, outer, g.io.MousePos, &p.boxes[dir + 1])) {
+          p.dir = (dir_t)dir;
+          p.exact = true;
+        }
+      }
+    }
+    p.allowed = (p.dir != dir_none || p.center) && (on_bar || p.exact || g.io.ConfigDockingWithShift);
 
-    if (p.Dir != ImGuiDir_None)
-    {
-        // the size it has, or half
-        const int a = p.Dir == ImGuiDir_Left || p.Dir == ImGuiDir_Right ? 0 : 1;
-        const bool after = p.Dir == ImGuiDir_Right || p.Dir == ImGuiDir_Down;
-        const float whole = p.Size[a], gap = g.Style.ItemInnerSpacing.x, room = whole - gap, want = payload->Size[a];
-        const float size = want > 0.0f && want <= room * 0.5f ? want : IM_TRUNC(room * 0.5f);
-        const float ratio = ImSaturate(size / whole);
-        if (after)
-            p.Pos[a] += IM_TRUNC(room - size) + gap;
-        p.Size[a] = size;
-        p.Ratio = after ? 1.0f - ratio : ratio;
+    if (p.dir != dir_none) {
+      // the size it has, or half
+      const int a = p.dir == dir_left || p.dir == dir_right ? 0 : 1;
+      const bool after = p.dir == dir_right || p.dir == dir_down;
+      const float whole = p.size[a], gap = g.style.ItemInnerSpacing.x, room = whole - gap, want = payload->size[a];
+      const float size = want > 0.0f && want <= room * 0.5f ? want : trunc_(room * 0.5f);
+      const float ratio = saturate(size / whole);
+      if (after) { p.pos[a] += trunc_(room - size) + gap; }
+      p.size[a] = size;
+      p.ratio = after ? 1.0f - ratio : ratio;
     }
     return p;
-}
+  }
 
-static ImVec2 TabSize(ImGuiWindow* window) { return ImGui::TabItemCalcSize(window->Name, window->HasCloseButton || (window->Flags & ImGuiWindowFlags_UnsavedDocument)); }
+  static fan::vec2 tab_size(window_t* window) {
+    return tab_item_calc_size(window->name, window->has_close_button || (window->flags & window_flags_unsaved_document));
+  }
 
-static void DrawPreview(ImGuiWindow* host, Node* node, ImGuiWindow* payload, const Preview& p)
-{
-    ImGuiContext& g = *GImGui;
-    ImDrawList* list = ImGui::GetForegroundDrawList();
-    ImGuiDockNode* from = payload->DockNodeAsHost;
-    const float gap = g.Style.ItemInnerSpacing.x;
-    const bool with_tabs = from == NULL || from->Windows.Size > 0;
-    if (p.Allowed)
-    {
-        ImRect r(p.Pos, p.Pos + p.Size);
-        if (p.Dir == ImGuiDir_None && with_tabs)
-            r.Min.y += ImGui::GetFrameHeight();
-        list->AddRectFilled(r.Min, r.Max, ImGui::GetColorU32(ImGuiCol_DockingPreview, 0.40f), host->WindowRounding, RoundAsIn(r, host->Rect()));
+  static void draw_preview(window_t* host, node_t* node, window_t* payload, const preview_t& p) {
+    context_t& g = *gui_context;
+    draw_list_t* list = get_foreground_draw_list();
+    dock_node_t* from = payload->dock_node_as_host;
+    const float gap = g.style.ItemInnerSpacing.x;
+    const bool with_tabs = from == NULL || from->windows.size > 0;
+    if (p.allowed) {
+      fan::rect_t r(p.pos, p.pos + p.size);
+      if (p.dir == dir_none && with_tabs) { r.min.y += get_frame_height(); }
+      list->add_rect_filled(
+        r.min, r.max, get_color_u32(col_docking_preview, 0.40f), host->WindowRounding, round_as_in(r, host->rect()));
     }
 
     // the tabs it would add
-    if (p.Allowed && with_tabs && p.Dir == ImGuiDir_None && p.Center)
-    {
-        ImRect title, bar;
-        ImVec2 unused;
-        BarLayout(p.Pos, p.Size.x, p.Close, p.Menu, &title, &bar, &unused, &unused);
-        ImVec2 pos = bar.Min;
-        if (node && node->TabBar)
-            pos.x += gap + (node->HasBar() ? node->TabBar->WidthAllTabs : TabSize(node->Windows[0]).x);
-        else if (!(host->Flags & ImGuiWindowFlags_DockNodeHost))
-            pos.x += gap + TabSize(host).x;
-        ImGuiTabBar* tabs = from ? from->TabBar : NULL;
-        for (int i = 0; i < (tabs ? tabs->Tabs.Size : 1); i++)
-        {
-            ImGuiWindow* window = tabs ? tabs->Tabs[i].Window : payload;
-            if (window == NULL || !DropAllowedOne(window, host))
-                continue;
-            const ImVec2 size = TabSize(window);
-            const ImRect bb(pos, pos + size);
-            pos.x += size.x + gap;
-            const ImGuiTabItemFlags flags = (window->Flags & ImGuiWindowFlags_UnsavedDocument) ? ImGuiTabItemFlags_UnsavedDocument : 0;
-            const bool clip = !bar.Contains(bb);
-            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetColorU32(window->DockTabColors[0]));
-            if (clip)
-                list->PushClipRect(bar.Min, bar.Max);
-            ImGui::TabItemBackground(list, bb, flags, ImGui::GetColorU32(window->DockTabColors[3]));
-            ImGui::TabItemLabel(list, bb, flags, g.Style.FramePadding, window->Name, 0, 0, false, NULL, NULL);
-            if (clip)
-                list->PopClipRect();
-            ImGui::PopStyleColor();
-        }
+    if (p.allowed && with_tabs && p.dir == dir_none && p.center) {
+      const fan::rect_t bar = bar_places(p.pos, p.size.x, p.close, p.menu).tabs;
+      fan::vec2 pos = bar.min;
+      if (node && node->tab_bar) {
+        pos.x += gap + (node->has_bar() ? node->tab_bar->width_all_tabs : tab_size(node->windows[0]).x);
+      }
+      else if (!(host->flags & window_flags_dock_node_host)) { pos.x += gap + tab_size(host).x; }
+      tab_bar_t* tabs = from ? from->tab_bar : NULL;
+      for (int i = 0; i < (tabs ? tabs->tabs.size : 1); i++) {
+        window_t* window = tabs ? tabs->tabs[i].window : payload;
+        if (window == NULL || !drop_allowed_one(window, host)) { continue; }
+        const fan::vec2 size = tab_size(window);
+        const fan::rect_t bb(pos, pos + size);
+        pos.x += size.x + gap;
+        const tab_item_flags_t flags = (window->flags & window_flags_unsaved_document) ? tab_item_flags_unsaved_document : 0;
+        const bool clip = !bar.contains(bb);
+        push_style_color(col_text, get_color_u32(window->dock_tab_colors[0]));
+        if (clip) { list->push_clip_rect(bar.min, bar.max); }
+        tab_item_background(list, bb, flags, get_color_u32(window->dock_tab_colors[3]));
+        tab_item_label(list, bb, flags, g.style.FramePadding, window->name, 0, 0, false, NULL, NULL);
+        if (clip) { list->pop_clip_rect(); }
+        pop_style_color();
+      }
     }
 
-    const float rounding = ImMax(3.0f, g.Style.FrameRounding);
-    const ImU32 lines = ImGui::GetColorU32(ImGuiCol_NavWindowingHighlight, 0.60f);
-    for (int dir = ImGuiDir_None; dir < ImGuiDir_COUNT; dir++)
-    {
-        const ImRect& box = p.Boxes[dir + 1];
-        if (!box.IsInverted())
-        {
-            ImRect in = box;
-            in.Expand(-2.0f);
-            const ImVec2 c = ImFloor(in.GetCenter());
-            list->AddRectFilled(box.Min, box.Max, ImGui::GetColorU32(ImGuiCol_DockingPreview, p.Exact && p.Dir == dir ? 1.00f : 0.70f), rounding);
-            list->AddRect(in.Min, in.Max, lines, rounding);
-            if (dir == ImGuiDir_Left || dir == ImGuiDir_Right)
-                list->AddLine(ImVec2(c.x, in.Min.y), ImVec2(c.x, in.Max.y), lines);
-            if (dir == ImGuiDir_Up || dir == ImGuiDir_Down)
-                list->AddLine(ImVec2(in.Min.x, c.y), ImVec2(in.Max.x, c.y), lines);
-        }
-        if (node && (node->MergedFlags & ImGuiDockNodeFlags_NoDockingSplit))
-            return;
+    const float rounding = max_of(3.0f, g.style.FrameRounding);
+    const std::uint32_t lines = get_color_u32(col_nav_windowing_highlight, 0.60f);
+    for (int dir = dir_none; dir < dir_count; dir++) {
+      const fan::rect_t& box = p.boxes[dir + 1];
+      if (!box.is_inverted()) {
+        fan::rect_t in = box;
+        in.expand(-2.0f);
+        const fan::vec2 c = floor(in.get_center());
+        list->add_rect_filled(
+          box.min, box.max, get_color_u32(col_docking_preview, p.exact && p.dir == dir ? 1.00f : 0.70f), rounding);
+        list->add_rect(in.min, in.max, lines, rounding);
+        if (dir == dir_left || dir == dir_right) { list->add_line(fan::vec2(c.x, in.min.y), fan::vec2(c.x, in.max.y), lines); }
+        if (dir == dir_up || dir == dir_down) { list->add_line(fan::vec2(in.min.x, c.y), fan::vec2(in.max.x, c.y), lines); }
+      }
+      if (node && (node->merged_flags & dock_node_flags_no_docking_split)) { return; }
     }
-}
+  }
 
-void ImGui::DockDropTarget(ImGuiWindow* window)
-{
-    ImGuiContext& g = *GImGui;
-    if (!g.DragDropActive || !BeginDragDropTargetCustom(window->Rect(), window->ID))
-        return;
-    const ImGuiPayload& drag = g.DragDropPayload;
-    ImGuiWindow* payload = drag.IsDataType(PayloadWindow) ? *(ImGuiWindow**)drag.Data : NULL;
-    if (payload && DropAllowed(window, payload) && AcceptDragDropPayload(PayloadWindow, ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect))
-    {
-        Node* node = (Node*)window->DockNode;
-        const bool host = window->DockNodeAsHost != NULL;
-        if (host)
-        {
-            // an empty dock space, or between its nodes
-            node = VisibleAt((Node*)window->DockNodeAsHost, g.IO.MousePos);
-            if (node && node->IsDockSpace() && node->IsRootNode())
-                node = node->CentralNode && node->IsLeafNode() ? (Node*)node->CentralNode : FirstLeaf(node);
+  void dock_drop_target(window_t* window) {
+    context_t& g = *gui_context;
+    if (!g.drag_drop_active || !begin_drag_drop_target_custom(window->rect(), window->id)) { return; }
+    const payload_t& drag = g.drag_drop_payload;
+    window_t* payload = drag.is_data_type(payload_window) ? *(window_t**)drag.data : NULL;
+    if (payload && drop_allowed(window, payload) &&
+        accept_drag_drop_payload(
+          payload_window, drag_drop_flags_accept_before_delivery | drag_drop_flags_accept_no_draw_default_rect)) {
+      node_t* node = (node_t*)window->dock_node;
+      const bool host = window->dock_node_as_host != NULL;
+      if (host) {
+        // an empty dock space, or between its nodes
+        node = visible_at((node_t*)window->dock_node_as_host, g.io.MousePos);
+        if (node && node->is_dock_space() && node->is_root_node()) {
+          node = node->central_node && node->is_leaf_node() ? (node_t*)node->central_node : first_leaf(node);
         }
-        const ImRect bar = node && node->HasBar() ? node->TabBar->BarRect : ImRect(window->Pos, window->Pos + ImVec2(window->Size.x, GetFrameHeight()));
-        const bool on_bar = g.IO.ConfigDockingWithShift || IsMouseHoveringRect(bar.Min, bar.Max);
-        if ((drag.IsPreview() || drag.IsDelivery()) && (node || !host))
-        {
-            // beside this node, or beside all of them at the edges
-            Preview inner, outer;
-            if (node && (node->ParentNode || node->IsCentralNode() || !node->IsLeafNode()))
-                outer = SetupPreview(window, node->Top(), payload, on_bar, true);
-            if (node == NULL || node->IsLeafNode())
-                inner = SetupPreview(window, node, payload, on_bar, false);
-            if (outer.Exact)
-                inner.Allowed = false;
-            DrawPreview(window, node, payload, inner);
-            DrawPreview(window, node, payload, outer);
-            const Preview& p = outer.Exact ? outer : inner;
-            if (p.Allowed && drag.IsDelivery())
-            {
-                Request r;
-                r.Dock = true;
-                r.Target = window;
-                r.TargetNode = p.Target;
-                r.Payload = payload;
-                r.Split = p.Dir;
-                r.Ratio = p.Ratio;
-                Requests.push_back(r);
-            }
+      }
+      const fan::rect_t bar = node && node->has_bar()
+                                ? node->tab_bar->bar_rect
+                                : fan::rect_t(window->pos, window->pos + fan::vec2(window->size.x, get_frame_height()));
+      const bool on_bar = g.io.ConfigDockingWithShift || is_mouse_hovering_rect(bar.min, bar.max);
+      if ((drag.is_preview() || drag.is_delivery()) && (node || !host)) {
+        // beside this node, or beside all of them at the edges
+        preview_t inner, outer;
+        if (node && (node->parent_node || node->is_central_node() || !node->is_leaf_node())) {
+          outer = setup_preview(window, node->top(), payload, on_bar, true);
         }
+        if (node == NULL || node->is_leaf_node()) { inner = setup_preview(window, node, payload, on_bar, false); }
+        if (outer.exact) { inner.allowed = false; }
+        draw_preview(window, node, payload, inner);
+        draw_preview(window, node, payload, outer);
+        const preview_t& p = outer.exact ? outer : inner;
+        if (p.allowed && drag.is_delivery()) {
+          requests.push_back(
+            {.dock = true, .target = window, .payload = payload, .target_node = p.target, .split = p.dir, .ratio = p.ratio});
+        }
+      }
     }
-    EndDragDropTarget();
-}
+    end_drag_drop_target();
+  }
 
-//------------------------------------------------------- dock space
+  //------------------------------------------------------- dock space
 
-static void DockSpace(ImGuiID id, ImGuiDockNodeFlags flags, const ImGuiWindowClass* window_class)
-{
-    ImGuiContext& g = *GImGui;
-    ImGuiWindow* window = ImGui::GetCurrentWindow();
-    if (window->SkipItems)
-        flags |= ImGuiDockNodeFlags_KeepAliveOnly;
-    const bool keep_only = (flags & ImGuiDockNodeFlags_KeepAliveOnly) != 0;
-    Node* node = Find(id);
-    if (node == NULL)
-    {
-        node = AddNode(id);
-        node->SetLocal(ImGuiDockNodeFlags_CentralNode);
+  static void add_dock_space(id_t id, dock_node_flags_t flags, const window_class_t* window_class) {
+    context_t& g = *gui_context;
+    window_t* window = get_current_window();
+    if (window->skip_items) { flags |= dock_node_flags_keep_alive_only; }
+    const bool keep_only = (flags & dock_node_flags_keep_alive_only) != 0;
+    node_t* node = find(id);
+    if (node == NULL) {
+      node = add_node(id);
+      node->set_local(dock_central_node);
     }
-    node->SharedFlags = flags;
-    node->WindowClass = window_class ? *window_class : ImGuiWindowClass();
-    const bool again = node->LastFrameActive == g.FrameCount;
-    node->SetLocal(node->LocalFlags | ImGuiDockNodeFlags_DockSpace);
-    if (keep_only)
-        node->LastFrameAlive = g.FrameCount;
-    if (keep_only || again)
-        return;
+    node->shared_flags = flags;
+    node->window_class = window_class ? *window_class : window_class_t();
+    const bool again = node->last_frame_active == g.frame_count;
+    node->set_local(node->local_flags | dock_space);
+    if (keep_only) { node->last_frame_alive = g.frame_count; }
+    if (keep_only || again) { return; }
 
-    const ImVec2 room = ImGui::GetContentRegionAvail(), size(ImMax(room.x, 4.0f), ImMax(room.y, 4.0f));
-    node->Pos = window->DC.CursorPos;
-    node->Size = node->SizeRef = size;
-    ImGui::SetNextWindowPos(node->Pos);
-    ImGui::SetNextWindowSize(node->Size);
+    const fan::vec2 room = get_content_region_avail(), size(max_of(room.x, 4.0f), max_of(room.y, 4.0f));
+    node->pos = window->dc.cursor_pos;
+    node->size = node->size_ref = size;
+    set_next_window_pos(node->pos);
+    set_next_window_size(node->size);
     char name[256];
-    ImFormatString(name, sizeof(name), "%s/DockSpace_%08X", window->Name, id);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
-    ImGui::Begin(name, NULL, ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_DockNodeHost | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse
-        | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
-    ImGui::PopStyleVar();
-    ImGuiWindow* host = g.CurrentWindow;
-    DrawnBy(node, host);
-    host->ChildId = window->GetID(name);
-    if (node->IsLeafNode() && !node->IsCentralNode())
-        node->SetLocal(node->LocalFlags | ImGuiDockNodeFlags_CentralNode);
-    UpdateNode(node);
-    ImGui::End();
-    ImGui::ItemSize(size);
-    ImGui::ItemAdd(ImRect(node->Pos, node->Pos + size), id, NULL, ImGuiItemFlags_NoNav);
-    if ((g.LastItemData.StatusFlags & ImGuiItemStatusFlags_HoveredRect) && g.HoveredWindow && ImGui::IsWindowChildOf(g.HoveredWindow, host, false, true))
-        g.LastItemData.StatusFlags |= ImGuiItemStatusFlags_HoveredWindow;
-}
+    format_string(name, sizeof(name), "%s/DockSpace_%08X", window->name, id);
+    push_style_var(style_var_child_border_size, 0.0f);
+    begin(name, NULL,
+      window_flags_child_window | window_flags_dock_node_host | window_flags_no_saved_settings | window_flags_no_resize |
+        window_flags_no_collapse | window_flags_no_title_bar | window_flags_no_scrollbar | window_flags_no_scroll_with_mouse |
+        window_flags_no_background);
+    pop_style_var();
+    window_t* host = g.current_window;
+    drawn_by(node, host);
+    host->child_id = window->get_id(name);
+    if (node->is_leaf_node() && !node->is_central_node()) { node->set_local(node->local_flags | dock_central_node); }
+    update_node(node);
+    end();
+    item_size(size);
+    item_add(fan::rect_t(node->pos, node->pos + size), id, NULL, item_flags_no_nav);
+    if ((g.last_item_data.status_flags & item_status_flags_hovered_rect) && g.hovered_window &&
+        is_window_child_of(g.hovered_window, host, false, true)) {
+      g.last_item_data.status_flags |= item_status_flags_hovered_window;
+    }
+  }
 
-ImGuiID ImGui::DockSpaceOverViewport(ImGuiID id, const ImGuiViewport* viewport, ImGuiDockNodeFlags flags, const ImGuiWindowClass* window_class)
-{
-    if (viewport == NULL)
-        viewport = GetMainViewport();
-    SetNextWindowPos(viewport->WorkPos);
-    SetNextWindowSize(viewport->WorkSize);
-    ImGuiWindowFlags window_flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus;
-    if (flags & ImGuiDockNodeFlags_PassthruCentralNode)
-        window_flags |= ImGuiWindowFlags_NoBackground;
-    if (flags & ImGuiDockNodeFlags_KeepAliveOnly)
-        window_flags |= ImGuiWindowFlags_NoMouseInputs;
+  id_t dock_space_over_viewport(
+    id_t id, const viewport_t* viewport, dock_node_flags_t flags, const window_class_t* window_class) {
+    if (viewport == NULL) { viewport = get_main_viewport(); }
+    set_next_window_pos(viewport->work_pos);
+    set_next_window_size(viewport->work_size);
+    window_flags_t window_flags = window_flags_no_title_bar | window_flags_no_collapse | window_flags_no_resize |
+                                  window_flags_no_move | window_flags_no_docking | window_flags_no_bring_to_front_on_focus |
+                                  window_flags_no_nav_focus;
+    if (flags & dock_node_flags_passthru_central_node) { window_flags |= window_flags_no_background; }
+    if (flags & dock_node_flags_keep_alive_only) { window_flags |= window_flags_no_mouse_inputs; }
     char name[32];
-    ImFormatString(name, sizeof(name), "WindowOverViewport_%08X", viewport->ID);
-    PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-    PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-    PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    Begin(name, NULL, window_flags);
-    PopStyleVar(3);
-    if (id == 0)
-        id = GetID("DockSpace");
-    if (DockingOn())
-        DockSpace(id, flags, window_class);
-    End();
+    format_string(name, sizeof(name), "WindowOverViewport_%08X", viewport->id);
+    push_style_var(style_var_window_rounding, 0.0f);
+    push_style_var(style_var_window_border_size, 0.0f);
+    push_style_var(style_var_window_padding, fan::vec2(0.0f, 0.0f));
+    begin(name, NULL, window_flags);
+    pop_style_var(3);
+    if (id == 0) { id = get_id("DockSpace"); }
+    if (docking_on()) { add_dock_space(id, flags, window_class); }
+    end();
     return id;
-}
+  }
 
-//------------------------------------------------------- the settings file
+  //------------------------------------------------------- the settings file
 
-// all nodes go, windows with them
-static void ClearNodes(bool forget)
-{
-    ImGuiContext& g = *GImGui;
-    Requests.resize(0);
-    Holes.resize(0);
-    for (ImGuiWindow* window : g.Windows)
-    {
-        window->DockNodeAsHost = NULL;
-        if (window->DockNode)
-        {
-            window->DockNode = NULL;
-            window->DockIsActive = window->DockNodeIsVisible = window->DockTabIsVisible = window->DockTabWantClose = false;
-            Orphan(window);
-        }
-        if (forget)
-            window->DockId = 0;
+  // all nodes go, windows with them
+  static void clear_nodes(bool forget) {
+    context_t& g = *gui_context;
+    requests.resize(0);
+    holes.resize(0);
+    for (window_t* window : g.windows) {
+      window->dock_node_as_host = NULL;
+      if (window->dock_node) {
+        window->dock_node = NULL;
+        window->dock_is_active = window->dock_node_is_visible = window->dock_tab_is_visible = window->dock_tab_want_close = false;
+        orphan(window);
+      }
+      if (forget) { window->dock_id = 0; }
     }
-    while (g.DockNodes.Size > 0)
-        DeleteNode((Node*)g.DockNodes.back());
-}
+    while (g.dock_nodes.size > 0) { delete_node((node_t*)g.dock_nodes.back()); }
+  }
 
-static void ClearSaved()
-{
-    Saved.resize(0);
-    ClearNodes(true);
-}
+  static void clear_saved() {
+    saved.resize(0);
+    clear_nodes(true);
+  }
 
-static void* OpenSaved(const char* name) { return strcmp(name, "Data") == 0 ? (void*)1 : NULL; }
+  static const struct {
+    const char* name;
+    dock_node_flags_t flag;
+  } flag_names[] = {{"NoResize", dock_node_flags_no_resize}, {"CentralNode", dock_central_node}, {"NoTabBar", dock_no_tab_bar},
+    {"HiddenTabBar", dock_hidden_tab_bar}, {"NoWindowMenuButton", dock_no_window_menu_button},
+    {"NoCloseButton", dock_no_close_button}};
 
-static void ReadLine(void*, const char* line)
-{
-    SavedNode n;
-    int used = 0, x = 0, y = 0;
+  static void* open_saved(const char* name) { return strcmp(name, "Data") == 0 ? (void*)1 : NULL; }
+
+  static void read_line(void*, const char* line) {
+    // all of the format or nothing, a space in it is any number of them
+    const auto read = [&](const char* format, auto*... to) {
+      int used = 0;
+      if (sscanf(line, format, to..., &used) != (int)sizeof...(to)) { return false; }
+      line += used;
+      return true;
+    };
+    saved_node_t n;
+    while (char_is_blank_a(*line)) { line++; }
+    if (strncmp(line, "DockNode", 8) == 0) { line += 8; }
+    else if (strncmp(line, "DockSpace", 9) == 0) { line += 9, n.flags |= dock_space; }
+    else { return; }
+    if (!read(" ID=0x%08X%n", &n.id)) { return; }
+    read(" Parent=0x%08X%n", &n.parent);
+    read(" Window=0x%08X%n", &n.window);
+    if (n.parent != 0) { read(" SizeRef=%i,%i%n", &n.size_ref[0], &n.size_ref[1]); }
+    else if (!read(" Pos=%i,%i%n", &n.pos[0], &n.pos[1]) || !read(" Size=%i,%i%n", &n.size[0], &n.size[1])) { return; }
     char c = 0;
-    const auto skip = [&] { while (ImCharIsBlankA(*line)) line++; };
-    skip();
-    if (strncmp(line, "DockNode", 8) == 0)
-        line += 8;
-    else if (strncmp(line, "DockSpace", 9) == 0)
-        line += 9, n.Flags |= ImGuiDockNodeFlags_DockSpace;
-    else
-        return;
-    skip();
-    if (sscanf(line, "ID=0x%08X%n", &n.ID, &used) != 1)
-        return;
-    line += used;
-    if (sscanf(line, " Parent=0x%08X%n", &n.Parent, &used) == 1) line += used;
-    if (sscanf(line, " Window=0x%08X%n", &n.Window, &used) == 1) line += used;
-    if (n.Parent == 0)
-    {
-        if (sscanf(line, " Pos=%i,%i%n", &n.Pos[0], &n.Pos[1], &used) != 2) return;
-        line += used;
-        if (sscanf(line, " Size=%i,%i%n", &n.Size[0], &n.Size[1], &used) != 2) return;
-        line += used;
+    if (read(" Split=%c%n", &c)) { n.axis = c == 'X' ? axis_x : c == 'Y' ? axis_y : axis_none; }
+    for (const auto& f : flag_names) {
+      char format[40];
+      int on = 0;
+      format_string(format, sizeof(format), " %s=%%d%%n", f.name);
+      if (read(format, &on) && on != 0) { n.flags |= f.flag; }
     }
-    else if (sscanf(line, " SizeRef=%i,%i%n", &x, &y, &used) == 2)
-        line += used, n.SizeRef[0] = x, n.SizeRef[1] = y;
-    if (sscanf(line, " Split=%c%n", &c, &used) == 1)
-        line += used, n.Axis = c == 'X' ? ImGuiAxis_X : c == 'Y' ? ImGuiAxis_Y : ImGuiAxis_None;
-    static const struct { const char* Format; ImGuiDockNodeFlags Flag; } flags[] = {
-        { " NoResize=%d%n", ImGuiDockNodeFlags_NoResize }, { " CentralNode=%d%n", ImGuiDockNodeFlags_CentralNode },
-        { " NoTabBar=%d%n", ImGuiDockNodeFlags_NoTabBar }, { " HiddenTabBar=%d%n", ImGuiDockNodeFlags_HiddenTabBar },
-        { " NoWindowMenuButton=%d%n", ImGuiDockNodeFlags_NoWindowMenuButton }, { " NoCloseButton=%d%n", ImGuiDockNodeFlags_NoCloseButton } };
-    for (const auto& f : flags)
-        if (sscanf(line, f.Format, &x, &used) == 1)
-        {
-            line += used;
-            if (x != 0)
-                n.Flags |= f.Flag;
-        }
-    sscanf(line, " Selected=0x%08X", &n.Selected);
-    Saved.push_back(n);
-}
+    read(" Selected=0x%08X%n", &n.selected);
+    saved.push_back(n);
+  }
 
-static SavedNode* FindSaved(ImGuiID id)
-{
-    for (SavedNode& n : Saved)
-        if (n.ID == id && id != 0)
-            return &n;
+  static saved_node_t* find_saved(id_t id) {
+    for (saved_node_t& n : saved) {
+      if (n.id == id && id != 0) { return &n; }
+    }
     return NULL;
-}
+  }
 
-// nodes nothing is in any more. Children come after their parents in the file
-static void DropUnused()
-{
-    struct Use { ImGuiID Root = 0; int Children = 0, Windows = 0, WindowsBelow = 0; };
-    ImVector<Use> uses;
-    uses.resize(Saved.Size, Use());
-    const auto use_of = [&](ImGuiID id) -> Use* { SavedNode* n = FindSaved(id); return n ? &uses[Saved.index_from_ptr(n)] : NULL; };
-    for (int i = 0; i < Saved.Size; i++)
-    {
-        Use* parent = use_of(Saved[i].Parent);
-        uses[i].Root = parent ? parent->Root : Saved[i].ID;
-        if (parent)
-            parent->Children++;
-        uses[i].Windows = ImGui::DockCountSaved(Saved[i].ID);
+  // nodes nothing is in any more. Children come after their parents in the file
+  static void drop_unused() {
+    struct use_t {
+      id_t root = 0;
+      int children = 0, windows = 0, windows_below = 0;
+    };
+    vector_t<use_t> uses;
+    uses.resize(saved.size, use_t());
+    const auto use_of = [&](id_t id) -> use_t* {
+      saved_node_t* n = find_saved(id);
+      return n ? &uses[saved.index_from_ptr(n)] : NULL;
+    };
+    for (int i = 0; i < saved.size; i++) {
+      use_t* parent = use_of(saved[i].parent);
+      uses[i].root = parent ? parent->root : saved[i].id;
+      if (parent) { parent->children++; }
+      uses[i].windows = dock_count_saved(saved[i].id);
     }
-    for (int i = 0; i < Saved.Size; i++)
-        if (Use* root = use_of(uses[i].Root))
-            root->WindowsBelow += uses[i].Windows;
-    ImVector<ImGuiID> gone;
-    for (int i = 0; i < Saved.Size; i++)
-    {
-        const Use& u = uses[i];
-        const Use* root = use_of(u.Root);
-        if (u.Windows > 1)
-            continue;
-        const bool alone = Saved[i].Parent == 0 && u.Children == 0;
-        if ((alone && (u.Windows == 0 || !(Saved[i].Flags & ImGuiDockNodeFlags_CentralNode))) || root == NULL || root->WindowsBelow == 0)
-            gone.push_back(Saved[i].ID);
+    for (int i = 0; i < saved.size; i++) {
+      if (use_t* root = use_of(uses[i].root)) { root->windows_below += uses[i].windows; }
     }
-    for (ImGuiID id : gone)
-    {
-        FindSaved(id)->ID = 0;
-        if (ImGui::DockRenameSaved)
-            ImGui::DockRenameSaved(id, 0);
+    vector_t<id_t> gone;
+    for (int i = 0; i < saved.size; i++) {
+      const use_t& u = uses[i];
+      const use_t* root = use_of(u.root);
+      if (u.windows > 1) { continue; }
+      const bool alone = saved[i].parent == 0 && u.children == 0;
+      if ((alone && (u.windows == 0 || !(saved[i].flags & dock_central_node))) || root == NULL || root->windows_below == 0) {
+        gone.push_back(saved[i].id);
+      }
     }
-}
+    for (id_t id : gone) {
+      find_saved(id)->id = 0;
+      dock_rename_saved(id, 0);
+    }
+  }
 
-static void ApplySaved()
-{
-    ImGuiContext& g = *GImGui;
-    if (g.Windows.Size == 0 && ImGui::DockCountSaved)
-        DropUnused();
-    for (const SavedNode& n : Saved)
-    {
-        Node* parent = Find(n.Parent);
-        if (n.ID == 0 || Find(n.ID) || (n.Parent != 0 && (parent == NULL || parent->ChildNodes[1])))
-            continue;
-        Node* node = AddNode(n.ID);
-        node->Pos = ImVec2((float)n.Pos[0], (float)n.Pos[1]);
-        node->Size = ImVec2((float)n.Size[0], (float)n.Size[1]);
-        node->SizeRef = ImVec2((float)n.SizeRef[0], (float)n.SizeRef[1]);
-        node->SelectedTabId = n.Selected;
-        node->SplitAxis = (ImGuiAxis)n.Axis;
-        node->SetLocal(n.Flags & ImGuiDockNodeFlags_SavedFlagsMask_);
-        if (parent)
-        {
-            node->ParentNode = parent;
-            parent->ChildNodes[parent->ChildNodes[0] ? 1 : 0] = node;
-        }
+  static void apply_saved() {
+    context_t& g = *gui_context;
+    if (g.windows.size == 0) { drop_unused(); }
+    for (const saved_node_t& n : saved) {
+      node_t* parent = find(n.parent);
+      if (n.id == 0 || find(n.id) || (n.parent != 0 && (parent == NULL || parent->child_nodes[1]))) { continue; }
+      node_t* node = add_node(n.id);
+      node->pos = fan::vec2((float)n.pos[0], (float)n.pos[1]);
+      node->size = fan::vec2((float)n.size[0], (float)n.size[1]);
+      node->size_ref = fan::vec2((float)n.size_ref[0], (float)n.size_ref[1]);
+      node->selected_tab_id = n.selected;
+      node->split_axis = (axis_t)n.axis;
+      node->set_local(n.flags & dock_saved_mask);
+      if (parent) {
+        node->parent_node = parent;
+        parent->child_nodes[parent->child_nodes[0] ? 1 : 0] = node;
+      }
     }
     // a broken file: one child alone is no split
-    for (int i = 0; i < g.DockNodes.Size; i++)
-        if (g.DockNodes[i]->ChildNodes[0] && g.DockNodes[i]->ChildNodes[1] == NULL)
-        {
-            MergeChildren((Node*)g.DockNodes[i], (Node*)g.DockNodes[i]->ChildNodes[0]);
-            i = -1;
-        }
+    for (int i = 0; i < g.dock_nodes.size; i++) {
+      if (g.dock_nodes[i]->child_nodes[0] && g.dock_nodes[i]->child_nodes[1] == NULL) {
+        merge_children((node_t*)g.dock_nodes[i], (node_t*)g.dock_nodes[i]->child_nodes[0]);
+        i = -1;
+      }
+    }
     // windows already open go in at once, else they would blink
-    for (ImGuiWindow* window : g.Windows)
-        if (window->DockId != 0 && window->DockNode == NULL && window->LastFrameActive >= g.FrameCount - 1)
-            if (Node* node = Find(window->DockId))
-                if (node->IsLeafNode())
-                    AddWindow(node, window, true);
-}
-
-static void SaveNode(Node* node, int depth)
-{
-    SavedNode n;
-    n.ID = node->ID;
-    n.Parent = node->ParentNode ? node->ParentNode->ID : 0;
-    n.Window = node->IsDockSpace() && node->HostWindow && node->HostWindow->ParentWindow ? node->HostWindow->ParentWindow->ID : 0;
-    n.Selected = node->SelectedTabId;
-    n.Axis = node->IsSplitNode() ? node->SplitAxis : ImGuiAxis_None;
-    n.Depth = depth;
-    n.Flags = node->LocalFlags & ImGuiDockNodeFlags_SavedFlagsMask_;
-    for (int a = 0; a < 2; a++)
-    {
-        n.Pos[a] = (int)node->Pos[a];
-        n.Size[a] = (int)node->Size[a];
-        n.SizeRef[a] = (int)node->SizeRef[a];
-    }
-    Saved.push_back(n);
-    for (int i = 0; i < 2; i++)
-        if (node->Child(i))
-            SaveNode(node->Child(i), depth + 1);
-}
-
-static void WriteSaved(ImVector<char>* out)
-{
-    if (!DockingOn())
-        return;
-    Saved.resize(0);
-    for (ImGuiDockNode* node : GImGui->DockNodes)
-        if (node->IsRootNode())
-            SaveNode((Node*)node, 0);
-    int deepest = 0;
-    for (const SavedNode& n : Saved)
-        deepest = ImMax(deepest, n.Depth);
-    using ImGui::AppendF;
-    AppendF(out, "[Docking][Data]\n");
-    for (const SavedNode& n : Saved)
-    {
-        AppendF(out, "%*s%s%*s", n.Depth * 2, "", (n.Flags & ImGuiDockNodeFlags_DockSpace) ? "DockSpace" : "DockNode ", (deepest - n.Depth) * 2, "");
-        AppendF(out, " ID=0x%08X", n.ID);
-        if (n.Parent)
-            AppendF(out, " Parent=0x%08X SizeRef=%d,%d", n.Parent, n.SizeRef[0], n.SizeRef[1]);
-        else
-        {
-            if (n.Window)
-                AppendF(out, " Window=0x%08X", n.Window);
-            AppendF(out, " Pos=%d,%d Size=%d,%d", n.Pos[0], n.Pos[1], n.Size[0], n.Size[1]);
+    for (window_t* window : g.windows) {
+      if (window->dock_id != 0 && window->dock_node == NULL && window->last_frame_active >= g.frame_count - 1) {
+        if (node_t* node = find(window->dock_id)) {
+          if (node->is_leaf_node()) { add_window(node, window, true); }
         }
-        if (n.Axis != ImGuiAxis_None)
-            AppendF(out, " Split=%c", n.Axis == ImGuiAxis_X ? 'X' : 'Y');
-        if (n.Flags & ImGuiDockNodeFlags_NoResize)           AppendF(out, " NoResize=1");
-        if (n.Flags & ImGuiDockNodeFlags_CentralNode)        AppendF(out, " CentralNode=1");
-        if (n.Flags & ImGuiDockNodeFlags_NoTabBar)           AppendF(out, " NoTabBar=1");
-        if (n.Flags & ImGuiDockNodeFlags_HiddenTabBar)       AppendF(out, " HiddenTabBar=1");
-        if (n.Flags & ImGuiDockNodeFlags_NoWindowMenuButton) AppendF(out, " NoWindowMenuButton=1");
-        if (n.Flags & ImGuiDockNodeFlags_NoCloseButton)      AppendF(out, " NoCloseButton=1");
-        if (n.Selected)
-            AppendF(out, " Selected=0x%08X", n.Selected);
-        AppendF(out, "\n");
+      }
     }
-    AppendF(out, "\n");
-}
+  }
 
-void ImGui::DockStartup()
-{
-    AddSettingsPart({ "Docking", ClearSaved, OpenSaved, ReadLine, WriteSaved, ApplySaved });
-}
+  static void save_node(node_t* node, int depth) {
+    saved_node_t n;
+    n.id = node->id;
+    n.parent = node->parent_node ? node->parent_node->id : 0;
+    n.window =
+      node->is_dock_space() && node->host_window && node->host_window->parent_window ? node->host_window->parent_window->id : 0;
+    n.selected = node->selected_tab_id;
+    n.axis = node->is_split_node() ? node->split_axis : axis_none;
+    n.depth = depth;
+    n.flags = node->local_flags & dock_saved_mask;
+    for (int a = 0; a < 2; a++) {
+      n.pos[a] = (int)node->pos[a];
+      n.size[a] = (int)node->size[a];
+      n.size_ref[a] = (int)node->size_ref[a];
+    }
+    saved.push_back(n);
+    for (int i = 0; i < 2; i++) {
+      if (node->child(i)) { save_node(node->child(i), depth + 1); }
+    }
+  }
 
-void ImGui::DockShutdown()
-{
-    ClearNodes(false);
-    Requests.clear();
-    Saved.clear();
-    Holes.clear();
-    FirstConds.Clear();
+  static void write_saved(vector_t<char>* out) {
+    if (!docking_on()) { return; }
+    saved.resize(0);
+    for (dock_node_t* node : gui_context->dock_nodes) {
+      if (node->is_root_node()) { save_node((node_t*)node, 0); }
+    }
+    int deepest = 0;
+    for (const saved_node_t& n : saved) { deepest = max_of(deepest, n.depth); }
+    append_f(out, "[Docking][Data]\n");
+    for (const saved_node_t& n : saved) {
+      append_f(out, "%*s%s%*s", n.depth * 2, "", (n.flags & dock_space) ? "DockSpace" : "DockNode ", (deepest - n.depth) * 2, "");
+      append_f(out, " ID=0x%08X", n.id);
+      if (n.parent) { append_f(out, " Parent=0x%08X SizeRef=%d,%d", n.parent, n.size_ref[0], n.size_ref[1]); }
+      else {
+        if (n.window) { append_f(out, " Window=0x%08X", n.window); }
+        append_f(out, " Pos=%d,%d Size=%d,%d", n.pos[0], n.pos[1], n.size[0], n.size[1]);
+      }
+      if (n.axis != axis_none) { append_f(out, " Split=%c", n.axis == axis_x ? 'X' : 'Y'); }
+      for (const auto& f : flag_names) {
+        if (n.flags & f.flag) { append_f(out, " %s=1", f.name); }
+      }
+      if (n.selected) { append_f(out, " Selected=0x%08X", n.selected); }
+      append_f(out, "\n");
+    }
+    append_f(out, "\n");
+  }
+
+  void dock_startup() { add_settings_part({"Docking", clear_saved, open_saved, read_line, write_saved, apply_saved}); }
+
+  void dock_shutdown() {
+    clear_nodes(false);
+    requests.clear();
+    saved.clear();
+    holes.clear();
+    first_conds.clear();
+  }
 }

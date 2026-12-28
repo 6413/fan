@@ -123,11 +123,9 @@ export namespace fan::graphics::gui {
     void mark_dirty();
     void update();
     void handle_text_size_keys(); // Ctrl + and Ctrl - make the text bigger and smaller, Ctrl 0 back to normal: every program, saved as Text size
-    void change_target_fps(int dir);
     void render_display_mode();
     void render_target_fps();
     void render_resolution_dropdown();
-    void render_separator_full_width(f32_t y_offset = 0.f);
     void render_interface_settings();
     // a font picked for one of the gui fonts, it loads on the next start
     void set_font_file(int type, const std::string& path);

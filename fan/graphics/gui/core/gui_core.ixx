@@ -19,2127 +19,2583 @@ module;
 #include <stdlib.h>
 #include <string.h>
 #ifndef GLFW_INCLUDE_NONE
-  #define GLFW_INCLUDE_NONE
+#define GLFW_INCLUDE_NONE
 #endif
 #include <GLFW/glfw3.h>
 #if defined(FAN_WASM)
-  #include <webgpu/webgpu.h>
+#include <webgpu/webgpu.h>
 #endif
 
 // printf's checks of the arguments
 #if defined(__clang__) || defined(__GNUC__)
-  #define IM_FMTARGS(f) __attribute__((format(printf, f, f + 1)))
-  #define IM_FMTLIST(f) __attribute__((format(printf, f, 0)))
+#define FAN_GUI_FMTARGS(f) __attribute__((format(printf, f, f + 1)))
+#define FAN_GUI_FMTLIST(f) __attribute__((format(printf, f, 0)))
 #else
-  #define IM_FMTARGS(f)
-  #define IM_FMTLIST(f)
+#define FAN_GUI_FMTARGS(f)
+#define FAN_GUI_FMTLIST(f)
 #endif
 
 export module fan.graphics.gui.core;
 
-export {
+import std;
+import fan.types;
+export import fan.types.vector;
+export import fan.types.color;
+import fan.types.compile_time_string;
 
-typedef unsigned int ImGuiID;
-typedef signed char ImS8;
-typedef unsigned char ImU8;
-typedef signed short ImS16;
-typedef unsigned short ImU16;
-typedef signed int ImS32;
-typedef unsigned int ImU32;
-typedef signed long long ImS64;
-typedef unsigned long long ImU64;
-typedef unsigned int ImWchar32;
-typedef unsigned short ImWchar16;
-typedef ImWchar32 ImWchar;
-typedef ImU64 ImTextureID;
-inline constexpr ImTextureID ImTextureID_Invalid = 0;
-inline constexpr ImWchar IM_UNICODE_CODEPOINT_INVALID = 0xFFFD, IM_UNICODE_CODEPOINT_MAX = 0x10FFFF;
+export namespace fan::graphics::gui::core {
 
-inline constexpr int IM_COL32_R_SHIFT = 0, IM_COL32_G_SHIFT = 8, IM_COL32_B_SHIFT = 16, IM_COL32_A_SHIFT = 24;
-inline constexpr ImU32 IM_COL32_A_MASK = 0xFF000000;
-constexpr ImU32 IM_COL32(int r, int g, int b, int a) { return ((ImU32)a << 24) | ((ImU32)b << 16) | ((ImU32)g << 8) | (ImU32)r; }
-inline constexpr ImU32 IM_COL32_WHITE = 0xFFFFFFFF, IM_COL32_BLACK = 0xFF000000, IM_COL32_BLACK_TRANS = 0;
-inline constexpr float IM_PI = 3.14159265358979323846f;
-template <typename T, int N> constexpr int IM_ARRAYSIZE(const T (&)[N]) { return N; }
+  typedef unsigned int id_t;
+  typedef unsigned int code32_t;
+  typedef code32_t code_t;
+  typedef std::uint64_t texture_id_t;
+  inline constexpr texture_id_t texture_id_invalid = 0;
+  inline constexpr code_t unicode_codepoint_invalid = 0xFFFD, unicode_codepoint_max = 0x10FFFF;
 
-//======================================================= names
-// The names of the options, keys and colours.
+  inline constexpr int col32_r_shift = 0, col32_g_shift = 8, col32_b_shift = 16, col32_a_shift = 24;
+  inline constexpr std::uint32_t col32_a_mask = 0xFF000000;
+  constexpr std::uint32_t col32(int r, int g, int b, int a) {
+    return ((std::uint32_t)a << 24) | ((std::uint32_t)b << 16) | ((std::uint32_t)g << 8) | (std::uint32_t)r;
+  }
+  inline constexpr std::uint32_t col32_white = 0xFFFFFFFF, col32_black = 0xFF000000, col32_black_trans = 0;
+  inline constexpr float pi = 3.14159265358979323846f;
+  template <typename T, int N>
+  constexpr int arraysize(const T (&)[N]) {
+    return N;
+  }
 
-typedef int ImGuiCol;
-typedef int ImGuiCond;
-typedef int ImGuiDataType;
-typedef int ImGuiMouseButton;
-typedef int ImGuiMouseCursor;
-typedef int ImGuiStyleVar;
-typedef int ImGuiTableBgTarget;
-typedef int ImGuiBackendFlags;
-typedef int ImGuiButtonFlags;
-typedef int ImGuiChildFlags;
-typedef int ImGuiColorEditFlags;
-typedef int ImGuiConfigFlags;
-typedef int ImGuiComboFlags;
-typedef int ImGuiDockNodeFlags;
-typedef int ImGuiDragDropFlags;
-typedef int ImGuiFocusedFlags;
-typedef int ImGuiHoveredFlags;
-typedef int ImGuiInputFlags;
-typedef int ImGuiInputTextFlags;
-typedef int ImGuiItemFlags;
-typedef int ImGuiKeyChord;
-typedef int ImGuiPopupFlags;
-typedef int ImGuiMultiSelectFlags;
-typedef int ImGuiSelectableFlags;
-typedef int ImGuiSliderFlags;
-typedef int ImGuiTabBarFlags;
-typedef int ImGuiTabItemFlags;
-typedef int ImGuiTableFlags;
-typedef int ImGuiTableColumnFlags;
-typedef int ImGuiTableRowFlags;
-typedef int ImGuiTreeNodeFlags;
-typedef int ImGuiViewportFlags;
-typedef int ImGuiWindowFlags;
-enum ImGuiDir : int;
-enum ImGuiKey : int;
-enum ImGuiMouseSource : int;
-typedef int ImGuiDataAuthority;
-typedef int ImGuiLayoutType;
-typedef int ImGuiActivateFlags;
-typedef int ImGuiDebugLogFlags;
-typedef int ImGuiFocusRequestFlags;
-typedef int ImGuiItemStatusFlags;
-typedef int ImGuiOldColumnFlags;
-typedef int ImGuiLogFlags;
-typedef int ImGuiNavRenderCursorFlags;
-typedef int ImGuiNavMoveFlags;
-typedef int ImGuiNextItemDataFlags;
-typedef int ImGuiNextWindowDataFlags;
-typedef int ImGuiScrollFlags;
-typedef int ImGuiSeparatorFlags;
-typedef int ImGuiTextFlags;
-typedef int ImGuiTooltipFlags;
-typedef int ImGuiTypingSelectFlags;
-typedef int ImGuiWindowRefreshFlags;
-enum ImGuiWindowFlags_ {
-    ImGuiWindowFlags_None = 0, ImGuiWindowFlags_NoTitleBar = 1 << 0, ImGuiWindowFlags_NoResize = 1 << 1,
-    ImGuiWindowFlags_NoMove = 1 << 2, ImGuiWindowFlags_NoScrollbar = 1 << 3,
-    ImGuiWindowFlags_NoScrollWithMouse = 1 << 4, ImGuiWindowFlags_NoCollapse = 1 << 5,
-    ImGuiWindowFlags_AlwaysAutoResize = 1 << 6, ImGuiWindowFlags_NoBackground = 1 << 7,
-    ImGuiWindowFlags_NoSavedSettings = 1 << 8, ImGuiWindowFlags_NoMouseInputs = 1 << 9,
-    ImGuiWindowFlags_MenuBar = 1 << 10, ImGuiWindowFlags_HorizontalScrollbar = 1 << 11,
-    ImGuiWindowFlags_NoFocusOnAppearing = 1 << 12, ImGuiWindowFlags_NoBringToFrontOnFocus = 1 << 13,
-    ImGuiWindowFlags_AlwaysVerticalScrollbar= 1 << 14, ImGuiWindowFlags_AlwaysHorizontalScrollbar=1<< 15,
-    ImGuiWindowFlags_NoNavInputs = 1 << 16, ImGuiWindowFlags_NoNavFocus = 1 << 17,
-    ImGuiWindowFlags_UnsavedDocument = 1 << 18, ImGuiWindowFlags_NoDocking = 1 << 19,
-    ImGuiWindowFlags_NoNav = ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoNavFocus,
-    ImGuiWindowFlags_NoDecoration = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse,
-    ImGuiWindowFlags_NoInputs = ImGuiWindowFlags_NoMouseInputs | ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoNavFocus,
-    ImGuiWindowFlags_ChildWindow = 1 << 24, ImGuiWindowFlags_Tooltip = 1 << 25, ImGuiWindowFlags_Popup = 1 << 26,
-    ImGuiWindowFlags_Modal = 1 << 27, ImGuiWindowFlags_ChildMenu = 1 << 28, ImGuiWindowFlags_DockNodeHost = 1 << 29,
-};
-enum ImGuiChildFlags_ {
-    ImGuiChildFlags_None = 0, ImGuiChildFlags_Borders = 1 << 0, ImGuiChildFlags_AlwaysUseWindowPadding = 1 << 1,
-    ImGuiChildFlags_ResizeX = 1 << 2, ImGuiChildFlags_ResizeY = 1 << 3, ImGuiChildFlags_AutoResizeX = 1 << 4,
-    ImGuiChildFlags_AutoResizeY = 1 << 5, ImGuiChildFlags_AlwaysAutoResize = 1 << 6,
-    ImGuiChildFlags_FrameStyle = 1 << 7, ImGuiChildFlags_NavFlattened = 1 << 8,
-};
-enum ImGuiItemFlags_ {
-    ImGuiItemFlags_None = 0, ImGuiItemFlags_NoTabStop = 1 << 0, ImGuiItemFlags_NoNav = 1 << 1,
-    ImGuiItemFlags_NoNavDefaultFocus = 1 << 2, ImGuiItemFlags_ButtonRepeat = 1 << 3,
-    ImGuiItemFlags_AutoClosePopups = 1 << 4, ImGuiItemFlags_AllowDuplicateId = 1 << 5,
-};
-enum ImGuiInputTextFlags_ {
-    ImGuiInputTextFlags_None = 0, ImGuiInputTextFlags_CharsDecimal = 1 << 0,
-    ImGuiInputTextFlags_CharsHexadecimal = 1 << 1, ImGuiInputTextFlags_CharsScientific = 1 << 2,
-    ImGuiInputTextFlags_CharsUppercase = 1 << 3, ImGuiInputTextFlags_CharsNoBlank = 1 << 4,
-    ImGuiInputTextFlags_AllowTabInput = 1 << 5, ImGuiInputTextFlags_EnterReturnsTrue = 1 << 6,
-    ImGuiInputTextFlags_EscapeClearsAll = 1 << 7, ImGuiInputTextFlags_CtrlEnterForNewLine = 1 << 8,
-    ImGuiInputTextFlags_ReadOnly = 1 << 9, ImGuiInputTextFlags_Password = 1 << 10,
-    ImGuiInputTextFlags_AlwaysOverwrite = 1 << 11, ImGuiInputTextFlags_AutoSelectAll = 1 << 12,
-    ImGuiInputTextFlags_ParseEmptyRefVal = 1 << 13, ImGuiInputTextFlags_DisplayEmptyRefVal = 1 << 14,
-    ImGuiInputTextFlags_NoHorizontalScroll = 1 << 15, ImGuiInputTextFlags_NoUndoRedo = 1 << 16,
-    ImGuiInputTextFlags_ElideLeft = 1 << 17, ImGuiInputTextFlags_CallbackCompletion = 1 << 18,
-    ImGuiInputTextFlags_CallbackHistory = 1 << 19, ImGuiInputTextFlags_CallbackAlways = 1 << 20,
-    ImGuiInputTextFlags_CallbackCharFilter = 1 << 21, ImGuiInputTextFlags_CallbackResize = 1 << 22,
-    ImGuiInputTextFlags_CallbackEdit = 1 << 23,
-};
-enum ImGuiTreeNodeFlags_ {
-    ImGuiTreeNodeFlags_None = 0, ImGuiTreeNodeFlags_Selected = 1 << 0, ImGuiTreeNodeFlags_Framed = 1 << 1,
-    ImGuiTreeNodeFlags_AllowOverlap = 1 << 2, ImGuiTreeNodeFlags_NoTreePushOnOpen = 1 << 3,
-    ImGuiTreeNodeFlags_NoAutoOpenOnLog = 1 << 4, ImGuiTreeNodeFlags_DefaultOpen = 1 << 5,
-    ImGuiTreeNodeFlags_OpenOnDoubleClick = 1 << 6, ImGuiTreeNodeFlags_OpenOnArrow = 1 << 7,
-    ImGuiTreeNodeFlags_Leaf = 1 << 8, ImGuiTreeNodeFlags_Bullet = 1 << 9, ImGuiTreeNodeFlags_FramePadding = 1 << 10,
-    ImGuiTreeNodeFlags_SpanAvailWidth = 1 << 11, ImGuiTreeNodeFlags_SpanFullWidth = 1 << 12,
-    ImGuiTreeNodeFlags_SpanLabelWidth = 1 << 13, ImGuiTreeNodeFlags_SpanAllColumns = 1 << 14,
-    ImGuiTreeNodeFlags_LabelSpanAllColumns = 1 << 15, ImGuiTreeNodeFlags_NavLeftJumpsBackHere = 1 << 17,
-    ImGuiTreeNodeFlags_CollapsingHeader = ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_NoAutoOpenOnLog,
-};
-enum ImGuiPopupFlags_ {
-    ImGuiPopupFlags_None = 0, ImGuiPopupFlags_MouseButtonLeft = 0, ImGuiPopupFlags_MouseButtonRight = 1,
-    ImGuiPopupFlags_MouseButtonMiddle = 2, ImGuiPopupFlags_MouseButtonMask_ = 0x1F,
-    ImGuiPopupFlags_MouseButtonDefault_ = 1, ImGuiPopupFlags_NoReopen = 1 << 5,
-    ImGuiPopupFlags_NoOpenOverExistingPopup = 1 << 7, ImGuiPopupFlags_NoOpenOverItems = 1 << 8,
-    ImGuiPopupFlags_AnyPopupId = 1 << 10, ImGuiPopupFlags_AnyPopupLevel = 1 << 11,
-    ImGuiPopupFlags_AnyPopup = ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel,
-};
-enum ImGuiSelectableFlags_ {
-    ImGuiSelectableFlags_None = 0, ImGuiSelectableFlags_NoAutoClosePopups = 1 << 0,
-    ImGuiSelectableFlags_SpanAllColumns = 1 << 1, ImGuiSelectableFlags_AllowDoubleClick = 1 << 2,
-    ImGuiSelectableFlags_Disabled = 1 << 3, ImGuiSelectableFlags_AllowOverlap = 1 << 4,
-    ImGuiSelectableFlags_Highlight = 1 << 5,
-};
-enum ImGuiComboFlags_ {
-    ImGuiComboFlags_None = 0, ImGuiComboFlags_PopupAlignLeft = 1 << 0, ImGuiComboFlags_HeightSmall = 1 << 1,
-    ImGuiComboFlags_HeightRegular = 1 << 2, ImGuiComboFlags_HeightLarge = 1 << 3,
-    ImGuiComboFlags_HeightLargest = 1 << 4, ImGuiComboFlags_NoArrowButton = 1 << 5,
-    ImGuiComboFlags_NoPreview = 1 << 6, ImGuiComboFlags_WidthFitPreview = 1 << 7,
-    ImGuiComboFlags_HeightMask_ = ImGuiComboFlags_HeightSmall | ImGuiComboFlags_HeightRegular | ImGuiComboFlags_HeightLarge | ImGuiComboFlags_HeightLargest,
-};
-enum ImGuiTabBarFlags_ {
-    ImGuiTabBarFlags_None = 0, ImGuiTabBarFlags_Reorderable = 1 << 0, ImGuiTabBarFlags_AutoSelectNewTabs = 1 << 1,
-    ImGuiTabBarFlags_TabListPopupButton = 1 << 2, ImGuiTabBarFlags_NoCloseWithMiddleMouseButton = 1 << 3,
-    ImGuiTabBarFlags_NoTabListScrollingButtons = 1 << 4, ImGuiTabBarFlags_NoTooltip = 1 << 5,
-    ImGuiTabBarFlags_DrawSelectedOverline = 1 << 6, ImGuiTabBarFlags_FittingPolicyResizeDown = 1 << 7,
-    ImGuiTabBarFlags_FittingPolicyScroll = 1 << 8,
-    ImGuiTabBarFlags_FittingPolicyMask_ = ImGuiTabBarFlags_FittingPolicyResizeDown | ImGuiTabBarFlags_FittingPolicyScroll,
-    ImGuiTabBarFlags_FittingPolicyDefault_ = ImGuiTabBarFlags_FittingPolicyResizeDown,
-};
-enum ImGuiTabItemFlags_ {
-    ImGuiTabItemFlags_None = 0, ImGuiTabItemFlags_UnsavedDocument = 1 << 0, ImGuiTabItemFlags_SetSelected = 1 << 1,
-    ImGuiTabItemFlags_NoCloseWithMiddleMouseButton = 1 << 2, ImGuiTabItemFlags_NoPushId = 1 << 3,
-    ImGuiTabItemFlags_NoTooltip = 1 << 4, ImGuiTabItemFlags_NoReorder = 1 << 5, ImGuiTabItemFlags_Leading = 1 << 6,
-    ImGuiTabItemFlags_Trailing = 1 << 7, ImGuiTabItemFlags_NoAssumedClosure = 1 << 8,
-};
-enum ImGuiFocusedFlags_ {
-    ImGuiFocusedFlags_None = 0, ImGuiFocusedFlags_ChildWindows = 1 << 0, ImGuiFocusedFlags_RootWindow = 1 << 1,
-    ImGuiFocusedFlags_AnyWindow = 1 << 2, ImGuiFocusedFlags_NoPopupHierarchy = 1 << 3,
-    ImGuiFocusedFlags_DockHierarchy = 1 << 4,
-    ImGuiFocusedFlags_RootAndChildWindows = ImGuiFocusedFlags_RootWindow | ImGuiFocusedFlags_ChildWindows,
-};
-enum ImGuiHoveredFlags_ {
-    ImGuiHoveredFlags_None = 0, ImGuiHoveredFlags_ChildWindows = 1 << 0, ImGuiHoveredFlags_RootWindow = 1 << 1,
-    ImGuiHoveredFlags_AnyWindow = 1 << 2, ImGuiHoveredFlags_NoPopupHierarchy = 1 << 3,
-    ImGuiHoveredFlags_DockHierarchy = 1 << 4, ImGuiHoveredFlags_AllowWhenBlockedByPopup = 1 << 5,
-    ImGuiHoveredFlags_AllowWhenBlockedByActiveItem = 1 << 7, ImGuiHoveredFlags_AllowWhenOverlappedByItem = 1 << 8,
-    ImGuiHoveredFlags_AllowWhenOverlappedByWindow = 1 << 9, ImGuiHoveredFlags_AllowWhenDisabled = 1 << 10,
-    ImGuiHoveredFlags_NoNavOverride = 1 << 11,
-    ImGuiHoveredFlags_AllowWhenOverlapped = ImGuiHoveredFlags_AllowWhenOverlappedByItem | ImGuiHoveredFlags_AllowWhenOverlappedByWindow,
-    ImGuiHoveredFlags_RectOnly = ImGuiHoveredFlags_AllowWhenBlockedByPopup | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem | ImGuiHoveredFlags_AllowWhenOverlapped,
-    ImGuiHoveredFlags_RootAndChildWindows = ImGuiHoveredFlags_RootWindow | ImGuiHoveredFlags_ChildWindows,
-    ImGuiHoveredFlags_ForTooltip = 1 << 12, ImGuiHoveredFlags_Stationary = 1 << 13,
-    ImGuiHoveredFlags_DelayNone = 1 << 14, ImGuiHoveredFlags_DelayShort = 1 << 15,
-    ImGuiHoveredFlags_DelayNormal = 1 << 16, ImGuiHoveredFlags_NoSharedDelay = 1 << 17,
-};
-enum ImGuiDockNodeFlags_ {
-    ImGuiDockNodeFlags_None = 0, ImGuiDockNodeFlags_KeepAliveOnly = 1 << 0,
-    ImGuiDockNodeFlags_NoDockingOverCentralNode = 1 << 2, ImGuiDockNodeFlags_PassthruCentralNode = 1 << 3,
-    ImGuiDockNodeFlags_NoDockingSplit = 1 << 4, ImGuiDockNodeFlags_NoResize = 1 << 5,
-    ImGuiDockNodeFlags_AutoHideTabBar = 1 << 6, ImGuiDockNodeFlags_NoUndocking = 1 << 7,
-};
-enum ImGuiDragDropFlags_ {
-    ImGuiDragDropFlags_None = 0, ImGuiDragDropFlags_SourceNoPreviewTooltip = 1 << 0,
-    ImGuiDragDropFlags_SourceNoDisableHover = 1 << 1, ImGuiDragDropFlags_SourceNoHoldToOpenOthers = 1 << 2,
-    ImGuiDragDropFlags_SourceAllowNullID = 1 << 3, ImGuiDragDropFlags_SourceExtern = 1 << 4,
-    ImGuiDragDropFlags_PayloadAutoExpire = 1 << 5, ImGuiDragDropFlags_PayloadNoCrossContext = 1 << 6,
-    ImGuiDragDropFlags_PayloadNoCrossProcess = 1 << 7, ImGuiDragDropFlags_AcceptBeforeDelivery = 1 << 10,
-    ImGuiDragDropFlags_AcceptNoDrawDefaultRect = 1 << 11, ImGuiDragDropFlags_AcceptNoPreviewTooltip = 1 << 12,
-    ImGuiDragDropFlags_AcceptPeekOnly = ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect,
-};
-enum ImGuiDataType_ {
-    ImGuiDataType_S8, ImGuiDataType_U8, ImGuiDataType_S16, ImGuiDataType_U16, ImGuiDataType_S32, ImGuiDataType_U32,
-    ImGuiDataType_S64, ImGuiDataType_U64, ImGuiDataType_Float, ImGuiDataType_Double, ImGuiDataType_Bool,
-    ImGuiDataType_String, ImGuiDataType_COUNT
-};
-enum ImGuiDir : int {
-    ImGuiDir_None = -1, ImGuiDir_Left = 0, ImGuiDir_Right = 1, ImGuiDir_Up = 2, ImGuiDir_Down = 3, ImGuiDir_COUNT
-};
-enum ImGuiSortDirection : ImU8 {
-    ImGuiSortDirection_None = 0, ImGuiSortDirection_Ascending = 1, ImGuiSortDirection_Descending = 2
-};
-enum ImGuiKey : int {
-    ImGuiKey_None = 0, ImGuiKey_NamedKey_BEGIN = 512, ImGuiKey_Tab = 512, ImGuiKey_LeftArrow, ImGuiKey_RightArrow,
-    ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_PageUp, ImGuiKey_PageDown, ImGuiKey_Home, ImGuiKey_End,
-    ImGuiKey_Insert, ImGuiKey_Delete, ImGuiKey_Backspace, ImGuiKey_Space, ImGuiKey_Enter, ImGuiKey_Escape,
-    ImGuiKey_LeftCtrl, ImGuiKey_LeftShift, ImGuiKey_LeftAlt, ImGuiKey_LeftSuper,
-    ImGuiKey_RightCtrl, ImGuiKey_RightShift, ImGuiKey_RightAlt, ImGuiKey_RightSuper, ImGuiKey_Menu,
-    ImGuiKey_0, ImGuiKey_1, ImGuiKey_2, ImGuiKey_3, ImGuiKey_4, ImGuiKey_5, ImGuiKey_6, ImGuiKey_7, ImGuiKey_8, ImGuiKey_9,
-    ImGuiKey_A, ImGuiKey_B, ImGuiKey_C, ImGuiKey_D, ImGuiKey_E, ImGuiKey_F, ImGuiKey_G, ImGuiKey_H, ImGuiKey_I, ImGuiKey_J,
-    ImGuiKey_K, ImGuiKey_L, ImGuiKey_M, ImGuiKey_N, ImGuiKey_O, ImGuiKey_P, ImGuiKey_Q, ImGuiKey_R, ImGuiKey_S, ImGuiKey_T,
-    ImGuiKey_U, ImGuiKey_V, ImGuiKey_W, ImGuiKey_X, ImGuiKey_Y, ImGuiKey_Z,
-    ImGuiKey_F1, ImGuiKey_F2, ImGuiKey_F3, ImGuiKey_F4, ImGuiKey_F5, ImGuiKey_F6,
-    ImGuiKey_F7, ImGuiKey_F8, ImGuiKey_F9, ImGuiKey_F10, ImGuiKey_F11, ImGuiKey_F12,
-    ImGuiKey_F13, ImGuiKey_F14, ImGuiKey_F15, ImGuiKey_F16, ImGuiKey_F17, ImGuiKey_F18,
-    ImGuiKey_F19, ImGuiKey_F20, ImGuiKey_F21, ImGuiKey_F22, ImGuiKey_F23, ImGuiKey_F24, ImGuiKey_Apostrophe,
-    ImGuiKey_Comma, ImGuiKey_Minus, ImGuiKey_Period, ImGuiKey_Slash, ImGuiKey_Semicolon, ImGuiKey_Equal,
-    ImGuiKey_LeftBracket, ImGuiKey_Backslash, ImGuiKey_RightBracket, ImGuiKey_GraveAccent, ImGuiKey_CapsLock,
-    ImGuiKey_ScrollLock, ImGuiKey_NumLock, ImGuiKey_PrintScreen, ImGuiKey_Pause,
-    ImGuiKey_Keypad0, ImGuiKey_Keypad1, ImGuiKey_Keypad2, ImGuiKey_Keypad3, ImGuiKey_Keypad4,
-    ImGuiKey_Keypad5, ImGuiKey_Keypad6, ImGuiKey_Keypad7, ImGuiKey_Keypad8, ImGuiKey_Keypad9, ImGuiKey_KeypadDecimal,
-    ImGuiKey_KeypadDivide, ImGuiKey_KeypadMultiply, ImGuiKey_KeypadSubtract, ImGuiKey_KeypadAdd,
-    ImGuiKey_KeypadEnter, ImGuiKey_KeypadEqual, ImGuiKey_AppBack, ImGuiKey_AppForward, ImGuiKey_GamepadStart,
-    ImGuiKey_GamepadBack, ImGuiKey_GamepadFaceLeft, ImGuiKey_GamepadFaceRight, ImGuiKey_GamepadFaceUp,
-    ImGuiKey_GamepadFaceDown, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadDpadUp,
-    ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadL1, ImGuiKey_GamepadR1, ImGuiKey_GamepadL2, ImGuiKey_GamepadR2,
-    ImGuiKey_GamepadL3, ImGuiKey_GamepadR3, ImGuiKey_GamepadLStickLeft, ImGuiKey_GamepadLStickRight,
-    ImGuiKey_GamepadLStickUp, ImGuiKey_GamepadLStickDown, ImGuiKey_GamepadRStickLeft, ImGuiKey_GamepadRStickRight,
-    ImGuiKey_GamepadRStickUp, ImGuiKey_GamepadRStickDown,
-    ImGuiKey_MouseLeft, ImGuiKey_MouseRight, ImGuiKey_MouseMiddle, ImGuiKey_MouseX1, ImGuiKey_MouseX2, ImGuiKey_MouseWheelX, ImGuiKey_MouseWheelY,
-    ImGuiKey_ReservedForModCtrl, ImGuiKey_ReservedForModShift, ImGuiKey_ReservedForModAlt, ImGuiKey_ReservedForModSuper,
-    ImGuiKey_NamedKey_END, ImGuiMod_None = 0, ImGuiMod_Ctrl = 1 << 12, ImGuiMod_Shift = 1 << 13,
-    ImGuiMod_Alt = 1 << 14, ImGuiMod_Super = 1 << 15, ImGuiMod_Mask_ = 0xF000,
-    ImGuiKey_NamedKey_COUNT = ImGuiKey_NamedKey_END - ImGuiKey_NamedKey_BEGIN,
-};
-enum ImGuiInputFlags_ {
-    ImGuiInputFlags_None = 0, ImGuiInputFlags_Repeat = 1 << 0, ImGuiInputFlags_RouteActive = 1 << 10,
-    ImGuiInputFlags_RouteFocused = 1 << 11, ImGuiInputFlags_RouteGlobal = 1 << 12,
-    ImGuiInputFlags_RouteAlways = 1 << 13, ImGuiInputFlags_RouteOverFocused = 1 << 14,
-    ImGuiInputFlags_RouteOverActive = 1 << 15, ImGuiInputFlags_RouteUnlessBgFocused = 1 << 16,
-    ImGuiInputFlags_RouteFromRootWindow = 1 << 17, ImGuiInputFlags_Tooltip = 1 << 18,
-};
-enum ImGuiConfigFlags_ {
-    ImGuiConfigFlags_None = 0, ImGuiConfigFlags_NavEnableKeyboard = 1 << 0,
-    ImGuiConfigFlags_NavEnableGamepad = 1 << 1, ImGuiConfigFlags_NoMouse = 1 << 4,
-    ImGuiConfigFlags_NoMouseCursorChange = 1 << 5, ImGuiConfigFlags_NoKeyboard = 1 << 6,
-    ImGuiConfigFlags_DockingEnable = 1 << 7, ImGuiConfigFlags_ViewportsEnable = 1 << 10,
-    ImGuiConfigFlags_DpiEnableScaleViewports= 1 << 14, ImGuiConfigFlags_DpiEnableScaleFonts = 1 << 15,
-    ImGuiConfigFlags_IsSRGB = 1 << 20, ImGuiConfigFlags_IsTouchScreen = 1 << 21,
-};
-enum ImGuiBackendFlags_ {
-    ImGuiBackendFlags_None = 0, ImGuiBackendFlags_HasGamepad = 1 << 0, ImGuiBackendFlags_HasMouseCursors = 1 << 1,
-    ImGuiBackendFlags_HasSetMousePos = 1 << 2, ImGuiBackendFlags_RendererHasVtxOffset = 1 << 3,
-    ImGuiBackendFlags_PlatformHasViewports = 1 << 10, ImGuiBackendFlags_HasMouseHoveredViewport=1 << 11,
-    ImGuiBackendFlags_RendererHasViewports = 1 << 12,
-};
-enum ImGuiCol_ {
-    ImGuiCol_Text, ImGuiCol_TextDisabled, ImGuiCol_WindowBg, ImGuiCol_ChildBg, ImGuiCol_PopupBg, ImGuiCol_Border,
-    ImGuiCol_BorderShadow, ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive, ImGuiCol_TitleBg,
-    ImGuiCol_TitleBgActive, ImGuiCol_TitleBgCollapsed, ImGuiCol_MenuBarBg, ImGuiCol_ScrollbarBg,
-    ImGuiCol_ScrollbarGrab, ImGuiCol_ScrollbarGrabHovered, ImGuiCol_ScrollbarGrabActive, ImGuiCol_CheckMark,
-    ImGuiCol_SliderGrab, ImGuiCol_SliderGrabActive, ImGuiCol_Button, ImGuiCol_ButtonHovered, ImGuiCol_ButtonActive,
-    ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive, ImGuiCol_Separator, ImGuiCol_SeparatorHovered,
-    ImGuiCol_SeparatorActive, ImGuiCol_ResizeGrip, ImGuiCol_ResizeGripHovered, ImGuiCol_ResizeGripActive,
-    ImGuiCol_TabHovered, ImGuiCol_Tab, ImGuiCol_TabSelected, ImGuiCol_TabSelectedOverline, ImGuiCol_TabDimmed,
-    ImGuiCol_TabDimmedSelected, ImGuiCol_TabDimmedSelectedOverline, ImGuiCol_DockingPreview, ImGuiCol_DockingEmptyBg,
-    ImGuiCol_PlotLines, ImGuiCol_PlotLinesHovered, ImGuiCol_PlotHistogram, ImGuiCol_PlotHistogramHovered,
-    ImGuiCol_TableHeaderBg, ImGuiCol_TableBorderStrong, ImGuiCol_TableBorderLight, ImGuiCol_TableRowBg,
-    ImGuiCol_TableRowBgAlt, ImGuiCol_TextLink, ImGuiCol_TextSelectedBg, ImGuiCol_DragDropTarget, ImGuiCol_NavCursor,
-    ImGuiCol_NavWindowingHighlight, ImGuiCol_NavWindowingDimBg, ImGuiCol_ModalWindowDimBg, ImGuiCol_COUNT,
-};
-enum ImGuiStyleVar_ {
-    ImGuiStyleVar_Alpha, ImGuiStyleVar_DisabledAlpha, ImGuiStyleVar_WindowPadding, ImGuiStyleVar_WindowRounding,
-    ImGuiStyleVar_WindowBorderSize, ImGuiStyleVar_WindowMinSize, ImGuiStyleVar_WindowTitleAlign,
-    ImGuiStyleVar_ChildRounding, ImGuiStyleVar_ChildBorderSize, ImGuiStyleVar_PopupRounding,
-    ImGuiStyleVar_PopupBorderSize, ImGuiStyleVar_FramePadding, ImGuiStyleVar_FrameRounding,
-    ImGuiStyleVar_FrameBorderSize, ImGuiStyleVar_ItemSpacing, ImGuiStyleVar_ItemInnerSpacing,
-    ImGuiStyleVar_IndentSpacing, ImGuiStyleVar_CellPadding, ImGuiStyleVar_ScrollbarSize,
-    ImGuiStyleVar_ScrollbarRounding, ImGuiStyleVar_GrabMinSize, ImGuiStyleVar_GrabRounding,
-    ImGuiStyleVar_TabRounding, ImGuiStyleVar_TabBorderSize, ImGuiStyleVar_TabBarBorderSize,
-    ImGuiStyleVar_TabBarOverlineSize, ImGuiStyleVar_TableAngledHeadersAngle,
-    ImGuiStyleVar_TableAngledHeadersTextAlign, ImGuiStyleVar_ButtonTextAlign, ImGuiStyleVar_SelectableTextAlign,
-    ImGuiStyleVar_SeparatorTextBorderSize, ImGuiStyleVar_SeparatorTextAlign, ImGuiStyleVar_SeparatorTextPadding,
-    ImGuiStyleVar_DockingSeparatorSize, ImGuiStyleVar_COUNT
-};
-enum ImGuiButtonFlags_ {
-    ImGuiButtonFlags_None = 0, ImGuiButtonFlags_MouseButtonLeft = 1 << 0, ImGuiButtonFlags_MouseButtonRight = 1 << 1,
-    ImGuiButtonFlags_MouseButtonMiddle = 1 << 2,
-    ImGuiButtonFlags_MouseButtonMask_ = ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle,
-    ImGuiButtonFlags_EnableNav = 1 << 3,
-};
-enum ImGuiColorEditFlags_ {
-    ImGuiColorEditFlags_None = 0, ImGuiColorEditFlags_NoAlpha = 1 << 1, ImGuiColorEditFlags_NoPicker = 1 << 2,
-    ImGuiColorEditFlags_NoOptions = 1 << 3, ImGuiColorEditFlags_NoSmallPreview = 1 << 4,
-    ImGuiColorEditFlags_NoInputs = 1 << 5, ImGuiColorEditFlags_NoTooltip = 1 << 6,
-    ImGuiColorEditFlags_NoLabel = 1 << 7, ImGuiColorEditFlags_NoSidePreview = 1 << 8,
-    ImGuiColorEditFlags_NoDragDrop = 1 << 9, ImGuiColorEditFlags_NoBorder = 1 << 10,
-    ImGuiColorEditFlags_AlphaBar = 1 << 16, ImGuiColorEditFlags_AlphaPreview = 1 << 17,
-    ImGuiColorEditFlags_AlphaPreviewHalf= 1 << 18, ImGuiColorEditFlags_HDR = 1 << 19,
-    ImGuiColorEditFlags_DisplayRGB = 1 << 20, ImGuiColorEditFlags_DisplayHSV = 1 << 21,
-    ImGuiColorEditFlags_DisplayHex = 1 << 22, ImGuiColorEditFlags_Uint8 = 1 << 23,
-    ImGuiColorEditFlags_Float = 1 << 24, ImGuiColorEditFlags_PickerHueBar = 1 << 25,
-    ImGuiColorEditFlags_PickerHueWheel = 1 << 26, ImGuiColorEditFlags_InputRGB = 1 << 27,
-    ImGuiColorEditFlags_InputHSV = 1 << 28,
-    ImGuiColorEditFlags_DefaultOptions_ = ImGuiColorEditFlags_Uint8 | ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_InputRGB | ImGuiColorEditFlags_PickerHueBar,
-    ImGuiColorEditFlags_DisplayMask_ = ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_DisplayHSV | ImGuiColorEditFlags_DisplayHex,
-    ImGuiColorEditFlags_DataTypeMask_ = ImGuiColorEditFlags_Uint8 | ImGuiColorEditFlags_Float,
-    ImGuiColorEditFlags_PickerMask_ = ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_PickerHueBar,
-    ImGuiColorEditFlags_InputMask_ = ImGuiColorEditFlags_InputRGB | ImGuiColorEditFlags_InputHSV,
-};
-enum ImGuiSliderFlags_ {
-    ImGuiSliderFlags_None = 0, ImGuiSliderFlags_Logarithmic = 1 << 5, ImGuiSliderFlags_NoRoundToFormat = 1 << 6,
-    ImGuiSliderFlags_NoInput = 1 << 7, ImGuiSliderFlags_WrapAround = 1 << 8, ImGuiSliderFlags_ClampOnInput = 1 << 9,
-    ImGuiSliderFlags_ClampZeroRange = 1 << 10, ImGuiSliderFlags_NoSpeedTweaks = 1 << 11,
-    ImGuiSliderFlags_AlwaysClamp = ImGuiSliderFlags_ClampOnInput | ImGuiSliderFlags_ClampZeroRange,
-    ImGuiSliderFlags_InvalidMask_ = 0x7000000F,
-};
-enum ImGuiMouseButton_ {
-    ImGuiMouseButton_Left = 0, ImGuiMouseButton_Right = 1, ImGuiMouseButton_Middle = 2, ImGuiMouseButton_COUNT = 5
-};
-enum ImGuiMouseCursor_ {
-    ImGuiMouseCursor_None = -1, ImGuiMouseCursor_Arrow = 0, ImGuiMouseCursor_TextInput, ImGuiMouseCursor_ResizeAll,
-    ImGuiMouseCursor_ResizeNS, ImGuiMouseCursor_ResizeEW, ImGuiMouseCursor_ResizeNESW, ImGuiMouseCursor_ResizeNWSE,
-    ImGuiMouseCursor_Hand, ImGuiMouseCursor_NotAllowed, ImGuiMouseCursor_COUNT
-};
-enum ImGuiMouseSource : int {
-    ImGuiMouseSource_Mouse = 0, ImGuiMouseSource_TouchScreen, ImGuiMouseSource_Pen, ImGuiMouseSource_COUNT
-};
-enum ImGuiCond_ {
-    ImGuiCond_None = 0, ImGuiCond_Always = 1 << 0, ImGuiCond_Once = 1 << 1, ImGuiCond_FirstUseEver = 1 << 2,
-    ImGuiCond_Appearing = 1 << 3,
-};
-enum ImGuiTableFlags_ {
-    ImGuiTableFlags_None = 0, ImGuiTableFlags_Resizable = 1 << 0, ImGuiTableFlags_Reorderable = 1 << 1,
-    ImGuiTableFlags_Hideable = 1 << 2, ImGuiTableFlags_Sortable = 1 << 3, ImGuiTableFlags_NoSavedSettings = 1 << 4,
-    ImGuiTableFlags_ContextMenuInBody = 1 << 5, ImGuiTableFlags_RowBg = 1 << 6,
-    ImGuiTableFlags_BordersInnerH = 1 << 7, ImGuiTableFlags_BordersOuterH = 1 << 8,
-    ImGuiTableFlags_BordersInnerV = 1 << 9, ImGuiTableFlags_BordersOuterV = 1 << 10,
-    ImGuiTableFlags_BordersH = ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH,
-    ImGuiTableFlags_BordersV = ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_BordersOuterV,
-    ImGuiTableFlags_BordersInner = ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_BordersInnerH,
-    ImGuiTableFlags_BordersOuter = ImGuiTableFlags_BordersOuterV | ImGuiTableFlags_BordersOuterH,
-    ImGuiTableFlags_Borders = ImGuiTableFlags_BordersInner | ImGuiTableFlags_BordersOuter,
-    ImGuiTableFlags_NoBordersInBody = 1 << 11, ImGuiTableFlags_NoBordersInBodyUntilResize = 1 << 12,
-    ImGuiTableFlags_SizingFixedFit = 1 << 13, ImGuiTableFlags_SizingFixedSame = 2 << 13,
-    ImGuiTableFlags_SizingStretchProp = 3 << 13, ImGuiTableFlags_SizingStretchSame = 4 << 13,
-    ImGuiTableFlags_NoHostExtendX = 1 << 16, ImGuiTableFlags_NoHostExtendY = 1 << 17,
-    ImGuiTableFlags_NoKeepColumnsVisible = 1 << 18, ImGuiTableFlags_PreciseWidths = 1 << 19,
-    ImGuiTableFlags_NoClip = 1 << 20, ImGuiTableFlags_PadOuterX = 1 << 21, ImGuiTableFlags_NoPadOuterX = 1 << 22,
-    ImGuiTableFlags_NoPadInnerX = 1 << 23, ImGuiTableFlags_ScrollX = 1 << 24, ImGuiTableFlags_ScrollY = 1 << 25,
-    ImGuiTableFlags_SortMulti = 1 << 26, ImGuiTableFlags_SortTristate = 1 << 27,
-    ImGuiTableFlags_HighlightHoveredColumn = 1 << 28,
-    ImGuiTableFlags_SizingMask_ = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_SizingFixedSame | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_SizingStretchSame,
-};
-enum ImGuiTableColumnFlags_ {
-    ImGuiTableColumnFlags_None = 0, ImGuiTableColumnFlags_Disabled = 1 << 0,
-    ImGuiTableColumnFlags_DefaultHide = 1 << 1, ImGuiTableColumnFlags_DefaultSort = 1 << 2,
-    ImGuiTableColumnFlags_WidthStretch = 1 << 3, ImGuiTableColumnFlags_WidthFixed = 1 << 4,
-    ImGuiTableColumnFlags_NoResize = 1 << 5, ImGuiTableColumnFlags_NoReorder = 1 << 6,
-    ImGuiTableColumnFlags_NoHide = 1 << 7, ImGuiTableColumnFlags_NoClip = 1 << 8,
-    ImGuiTableColumnFlags_NoSort = 1 << 9, ImGuiTableColumnFlags_NoSortAscending = 1 << 10,
-    ImGuiTableColumnFlags_NoSortDescending = 1 << 11, ImGuiTableColumnFlags_NoHeaderLabel = 1 << 12,
-    ImGuiTableColumnFlags_NoHeaderWidth = 1 << 13, ImGuiTableColumnFlags_PreferSortAscending = 1 << 14,
-    ImGuiTableColumnFlags_PreferSortDescending = 1 << 15, ImGuiTableColumnFlags_IndentEnable = 1 << 16,
-    ImGuiTableColumnFlags_IndentDisable = 1 << 17, ImGuiTableColumnFlags_AngledHeader = 1 << 18,
-    ImGuiTableColumnFlags_IsEnabled = 1 << 24, ImGuiTableColumnFlags_IsVisible = 1 << 25,
-    ImGuiTableColumnFlags_IsSorted = 1 << 26, ImGuiTableColumnFlags_IsHovered = 1 << 27,
-    ImGuiTableColumnFlags_WidthMask_ = ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_WidthFixed,
-    ImGuiTableColumnFlags_IndentMask_ = ImGuiTableColumnFlags_IndentEnable | ImGuiTableColumnFlags_IndentDisable,
-    ImGuiTableColumnFlags_StatusMask_ = ImGuiTableColumnFlags_IsEnabled | ImGuiTableColumnFlags_IsVisible | ImGuiTableColumnFlags_IsSorted | ImGuiTableColumnFlags_IsHovered,
-    ImGuiTableColumnFlags_NoDirectResize_ = 1 << 30,
-};
-enum ImGuiTableRowFlags_ {
-    ImGuiTableRowFlags_None = 0, ImGuiTableRowFlags_Headers = 1 << 0,
-};
-enum ImGuiTableBgTarget_ {
-    ImGuiTableBgTarget_None = 0, ImGuiTableBgTarget_RowBg0 = 1, ImGuiTableBgTarget_RowBg1 = 2,
-    ImGuiTableBgTarget_CellBg = 3,
-};
-enum ImGuiMultiSelectFlags_ {
-    ImGuiMultiSelectFlags_None = 0, ImGuiMultiSelectFlags_SingleSelect = 1 << 0,
-    ImGuiMultiSelectFlags_NoSelectAll = 1 << 1, ImGuiMultiSelectFlags_NoRangeSelect = 1 << 2,
-    ImGuiMultiSelectFlags_NoAutoSelect = 1 << 3, ImGuiMultiSelectFlags_NoAutoClear = 1 << 4,
-    ImGuiMultiSelectFlags_NoAutoClearOnReselect = 1 << 5, ImGuiMultiSelectFlags_BoxSelect1d = 1 << 6,
-    ImGuiMultiSelectFlags_BoxSelect2d = 1 << 7, ImGuiMultiSelectFlags_BoxSelectNoScroll = 1 << 8,
-    ImGuiMultiSelectFlags_ClearOnEscape = 1 << 9, ImGuiMultiSelectFlags_ClearOnClickVoid = 1 << 10,
-    ImGuiMultiSelectFlags_ScopeWindow = 1 << 11, ImGuiMultiSelectFlags_ScopeRect = 1 << 12,
-    ImGuiMultiSelectFlags_SelectOnClick = 1 << 13, ImGuiMultiSelectFlags_SelectOnClickRelease = 1 << 14,
-    ImGuiMultiSelectFlags_NavWrapX = 1 << 16,
-};
-enum ImGuiSelectionRequestType {
-    ImGuiSelectionRequestType_None = 0, ImGuiSelectionRequestType_SetAll, ImGuiSelectionRequestType_SetRange,
-};
-enum ImGuiViewportFlags_ {
-    ImGuiViewportFlags_None = 0, ImGuiViewportFlags_IsPlatformWindow = 1 << 0,
-    ImGuiViewportFlags_IsPlatformMonitor = 1 << 1, ImGuiViewportFlags_OwnedByApp = 1 << 2,
-    ImGuiViewportFlags_NoDecoration = 1 << 3, ImGuiViewportFlags_NoTaskBarIcon = 1 << 4,
-    ImGuiViewportFlags_NoFocusOnAppearing = 1 << 5, ImGuiViewportFlags_NoFocusOnClick = 1 << 6,
-    ImGuiViewportFlags_NoInputs = 1 << 7, ImGuiViewportFlags_NoRendererClear = 1 << 8,
-    ImGuiViewportFlags_NoAutoMerge = 1 << 9, ImGuiViewportFlags_TopMost = 1 << 10,
-    ImGuiViewportFlags_CanHostOtherWindows = 1 << 11, ImGuiViewportFlags_IsMinimized = 1 << 12,
-    ImGuiViewportFlags_IsFocused = 1 << 13,
-};
-enum ImGuiItemFlagsPrivate_ {
-    ImGuiItemFlags_Disabled = 1 << 10, ImGuiItemFlags_ReadOnly = 1 << 11, ImGuiItemFlags_MixedValue = 1 << 12,
-    ImGuiItemFlags_NoWindowHoverableCheck = 1 << 13, ImGuiItemFlags_AllowOverlap = 1 << 14,
-    ImGuiItemFlags_NoNavDisableMouseHover = 1 << 15, ImGuiItemFlags_NoMarkEdited = 1 << 16,
-    ImGuiItemFlags_Inputable = 1 << 20, ImGuiItemFlags_HasSelectionUserData = 1 << 21,
-    ImGuiItemFlags_IsMultiSelect = 1 << 22, ImGuiItemFlags_Default_ = ImGuiItemFlags_AutoClosePopups,
-};
-enum ImGuiItemStatusFlags_ {
-    ImGuiItemStatusFlags_None = 0, ImGuiItemStatusFlags_HoveredRect = 1 << 0,
-    ImGuiItemStatusFlags_HasDisplayRect = 1 << 1, ImGuiItemStatusFlags_Edited = 1 << 2,
-    ImGuiItemStatusFlags_ToggledSelection = 1 << 3, ImGuiItemStatusFlags_ToggledOpen = 1 << 4,
-    ImGuiItemStatusFlags_HasDeactivated = 1 << 5, ImGuiItemStatusFlags_Deactivated = 1 << 6,
-    ImGuiItemStatusFlags_HoveredWindow = 1 << 7, ImGuiItemStatusFlags_Visible = 1 << 8,
-    ImGuiItemStatusFlags_HasClipRect = 1 << 9, ImGuiItemStatusFlags_HasShortcut = 1 << 10,
-    ImGuiItemStatusFlags_Openable = 1 << 20, ImGuiItemStatusFlags_Opened = 1 << 21,
-    ImGuiItemStatusFlags_Checkable = 1 << 22, ImGuiItemStatusFlags_Checked = 1 << 23,
-    ImGuiItemStatusFlags_Inputable = 1 << 24,
-};
-enum ImGuiHoveredFlagsPrivate_ {
-   
-    ImGuiHoveredFlags_DelayMask_ = ImGuiHoveredFlags_DelayNone | ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_NoSharedDelay,
-    ImGuiHoveredFlags_AllowedMaskForIsWindowHovered = ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_RootWindow | ImGuiHoveredFlags_AnyWindow | ImGuiHoveredFlags_NoPopupHierarchy | ImGuiHoveredFlags_DockHierarchy | ImGuiHoveredFlags_AllowWhenBlockedByPopup | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem | ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_Stationary,
-    ImGuiHoveredFlags_AllowedMaskForIsItemHovered = ImGuiHoveredFlags_AllowWhenBlockedByPopup | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem | ImGuiHoveredFlags_AllowWhenOverlapped | ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_NoNavOverride | ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_Stationary | ImGuiHoveredFlags_DelayMask_,
-};
-enum ImGuiInputTextFlagsPrivate_ {
-    ImGuiInputTextFlags_Multiline = 1 << 26, ImGuiInputTextFlags_MergedItem = 1 << 27,
-    ImGuiInputTextFlags_LocalizeDecimalPoint= 1 << 28,
-};
-enum ImGuiButtonFlagsPrivate_ {
-    ImGuiButtonFlags_PressedOnClick = 1 << 4, ImGuiButtonFlags_PressedOnClickRelease = 1 << 5,
-    ImGuiButtonFlags_PressedOnClickReleaseAnywhere = 1 << 6, ImGuiButtonFlags_PressedOnRelease = 1 << 7,
-    ImGuiButtonFlags_PressedOnDoubleClick = 1 << 8, ImGuiButtonFlags_PressedOnDragDropHold = 1 << 9,
-    ImGuiButtonFlags_FlattenChildren = 1 << 11, ImGuiButtonFlags_AllowOverlap = 1 << 12,
-    ImGuiButtonFlags_AlignTextBaseLine = 1 << 15, ImGuiButtonFlags_NoKeyModsAllowed = 1 << 16,
-    ImGuiButtonFlags_NoHoldingActiveId = 1 << 17, ImGuiButtonFlags_NoNavFocus = 1 << 18,
-    ImGuiButtonFlags_NoHoveredOnFocus = 1 << 19, ImGuiButtonFlags_NoSetKeyOwner = 1 << 20,
-    ImGuiButtonFlags_NoTestKeyOwner = 1 << 21,
-    ImGuiButtonFlags_PressedOnMask_ = ImGuiButtonFlags_PressedOnClick | ImGuiButtonFlags_PressedOnClickRelease | ImGuiButtonFlags_PressedOnClickReleaseAnywhere | ImGuiButtonFlags_PressedOnRelease | ImGuiButtonFlags_PressedOnDoubleClick | ImGuiButtonFlags_PressedOnDragDropHold,
-    ImGuiButtonFlags_PressedOnDefault_ = ImGuiButtonFlags_PressedOnClickRelease,
-};
-enum ImGuiComboFlagsPrivate_ {
-    ImGuiComboFlags_CustomPreview = 1 << 20,
-};
-enum ImGuiSliderFlagsPrivate_ {
-    ImGuiSliderFlags_Vertical = 1 << 20, ImGuiSliderFlags_ReadOnly = 1 << 21,
-};
-enum ImGuiSelectableFlagsPrivate_ {
-    ImGuiSelectableFlags_NoHoldingActiveID = 1 << 20, ImGuiSelectableFlags_SelectOnNav = 1 << 21,
-    ImGuiSelectableFlags_SelectOnClick = 1 << 22, ImGuiSelectableFlags_SelectOnRelease = 1 << 23,
-    ImGuiSelectableFlags_SpanAvailWidth = 1 << 24, ImGuiSelectableFlags_SetNavIdOnHover = 1 << 25,
-    ImGuiSelectableFlags_NoPadWithHalfSpacing = 1 << 26, ImGuiSelectableFlags_NoSetKeyOwner = 1 << 27,
-};
-enum ImGuiTreeNodeFlagsPrivate_ {
-    ImGuiTreeNodeFlags_ClipLabelForTrailingButton = 1 << 28, ImGuiTreeNodeFlags_UpsideDownArrow = 1 << 29,
-    ImGuiTreeNodeFlags_OpenOnMask_ = ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_OpenOnArrow,
-};
-enum ImGuiSeparatorFlags_ {
-    ImGuiSeparatorFlags_None = 0, ImGuiSeparatorFlags_Horizontal = 1 << 0, ImGuiSeparatorFlags_Vertical = 1 << 1,
-    ImGuiSeparatorFlags_SpanAllColumns = 1 << 2,
-};
-enum ImGuiFocusRequestFlags_ {
-    ImGuiFocusRequestFlags_None = 0, ImGuiFocusRequestFlags_RestoreFocusedChild = 1 << 0,
-    ImGuiFocusRequestFlags_UnlessBelowModal = 1 << 1,
-};
-enum ImGuiAxis {
-    ImGuiAxis_None = -1, ImGuiAxis_X = 0, ImGuiAxis_Y = 1
-};
-enum ImGuiPopupPositionPolicy {
-    ImGuiPopupPositionPolicy_Default, ImGuiPopupPositionPolicy_ComboBox, ImGuiPopupPositionPolicy_Tooltip,
-};
-enum ImGuiInputSource {
-    ImGuiInputSource_None = 0, ImGuiInputSource_Mouse, ImGuiInputSource_Keyboard, ImGuiInputSource_Gamepad,
-    ImGuiInputSource_COUNT
-};
-enum ImGuiInputFlagsPrivate_ {
-    ImGuiInputFlags_RepeatRateDefault = 1 << 1, ImGuiInputFlags_RepeatRateNavMove = 1 << 2,
-    ImGuiInputFlags_RepeatRateNavTweak = 1 << 3, ImGuiInputFlags_RepeatUntilRelease = 1 << 4,
-    ImGuiInputFlags_RepeatUntilKeyModsChange = 1 << 5, ImGuiInputFlags_RepeatUntilKeyModsChangeFromNone = 1 << 6,
-    ImGuiInputFlags_RepeatUntilOtherKeyPress = 1 << 7, ImGuiInputFlags_LockThisFrame = 1 << 20,
-    ImGuiInputFlags_LockUntilRelease = 1 << 21, ImGuiInputFlags_CondHovered = 1 << 22,
-    ImGuiInputFlags_CondActive = 1 << 23,
-    ImGuiInputFlags_CondDefault_ = ImGuiInputFlags_CondHovered | ImGuiInputFlags_CondActive,
-    ImGuiInputFlags_RepeatRateMask_ = ImGuiInputFlags_RepeatRateDefault | ImGuiInputFlags_RepeatRateNavMove | ImGuiInputFlags_RepeatRateNavTweak,
-    ImGuiInputFlags_RepeatUntilMask_ = ImGuiInputFlags_RepeatUntilRelease | ImGuiInputFlags_RepeatUntilKeyModsChange | ImGuiInputFlags_RepeatUntilKeyModsChangeFromNone | ImGuiInputFlags_RepeatUntilOtherKeyPress,
-    ImGuiInputFlags_RepeatMask_ = ImGuiInputFlags_Repeat | ImGuiInputFlags_RepeatRateMask_ | ImGuiInputFlags_RepeatUntilMask_,
-    ImGuiInputFlags_CondMask_ = ImGuiInputFlags_CondHovered | ImGuiInputFlags_CondActive,
-    ImGuiInputFlags_RouteTypeMask_ = ImGuiInputFlags_RouteActive | ImGuiInputFlags_RouteFocused | ImGuiInputFlags_RouteGlobal | ImGuiInputFlags_RouteAlways,
-    ImGuiInputFlags_RouteOptionsMask_ = ImGuiInputFlags_RouteOverFocused | ImGuiInputFlags_RouteOverActive | ImGuiInputFlags_RouteUnlessBgFocused | ImGuiInputFlags_RouteFromRootWindow,
-    ImGuiInputFlags_SupportedByIsKeyPressed = ImGuiInputFlags_RepeatMask_,
-    ImGuiInputFlags_SupportedByIsMouseClicked = ImGuiInputFlags_Repeat,
-    ImGuiInputFlags_SupportedByShortcut = ImGuiInputFlags_RepeatMask_ | ImGuiInputFlags_RouteTypeMask_ | ImGuiInputFlags_RouteOptionsMask_,
-    ImGuiInputFlags_SupportedBySetNextItemShortcut = ImGuiInputFlags_RepeatMask_ | ImGuiInputFlags_RouteTypeMask_ | ImGuiInputFlags_RouteOptionsMask_ | ImGuiInputFlags_Tooltip,
-    ImGuiInputFlags_SupportedBySetKeyOwner = ImGuiInputFlags_LockThisFrame | ImGuiInputFlags_LockUntilRelease,
-    ImGuiInputFlags_SupportedBySetItemKeyOwner = ImGuiInputFlags_SupportedBySetKeyOwner | ImGuiInputFlags_CondMask_,
-};
-enum ImGuiScrollFlags_ {
-    ImGuiScrollFlags_None = 0, ImGuiScrollFlags_KeepVisibleEdgeX = 1 << 0,
-    ImGuiScrollFlags_KeepVisibleEdgeY = 1 << 1, ImGuiScrollFlags_KeepVisibleCenterX = 1 << 2,
-    ImGuiScrollFlags_KeepVisibleCenterY = 1 << 3, ImGuiScrollFlags_AlwaysCenterX = 1 << 4,
-    ImGuiScrollFlags_AlwaysCenterY = 1 << 5, ImGuiScrollFlags_NoScrollParent = 1 << 6,
-    ImGuiScrollFlags_MaskX_ = ImGuiScrollFlags_KeepVisibleEdgeX | ImGuiScrollFlags_KeepVisibleCenterX | ImGuiScrollFlags_AlwaysCenterX,
-    ImGuiScrollFlags_MaskY_ = ImGuiScrollFlags_KeepVisibleEdgeY | ImGuiScrollFlags_KeepVisibleCenterY | ImGuiScrollFlags_AlwaysCenterY,
-};
-enum ImGuiNavRenderCursorFlags_ {
-    ImGuiNavRenderCursorFlags_None = 0, ImGuiNavRenderCursorFlags_Compact = 1 << 1,
-    ImGuiNavRenderCursorFlags_AlwaysDraw = 1 << 2, ImGuiNavRenderCursorFlags_NoRounding = 1 << 3,
-};
-enum ImGuiDockNodeFlagsPrivate_ {
-    ImGuiDockNodeFlags_DockSpace = 1 << 10, ImGuiDockNodeFlags_CentralNode = 1 << 11,
-    ImGuiDockNodeFlags_NoTabBar = 1 << 12, ImGuiDockNodeFlags_HiddenTabBar = 1 << 13,
-    ImGuiDockNodeFlags_NoWindowMenuButton = 1 << 14, ImGuiDockNodeFlags_NoCloseButton = 1 << 15,
-    ImGuiDockNodeFlags_NoResizeX = 1 << 16, ImGuiDockNodeFlags_NoResizeY = 1 << 17,
-    ImGuiDockNodeFlags_DockedWindowsInFocusRoute= 1 << 18, ImGuiDockNodeFlags_NoDockingSplitOther = 1 << 19,
-    ImGuiDockNodeFlags_NoDockingOverMe = 1 << 20, ImGuiDockNodeFlags_NoDockingOverOther = 1 << 21,
-    ImGuiDockNodeFlags_NoDockingOverEmpty = 1 << 22,
-    ImGuiDockNodeFlags_NoDocking = ImGuiDockNodeFlags_NoDockingOverMe | ImGuiDockNodeFlags_NoDockingOverOther | ImGuiDockNodeFlags_NoDockingOverEmpty | ImGuiDockNodeFlags_NoDockingSplit | ImGuiDockNodeFlags_NoDockingSplitOther,
-    ImGuiDockNodeFlags_SharedFlagsInheritMask_ = ~0,
-    ImGuiDockNodeFlags_NoResizeFlagsMask_ = (int)ImGuiDockNodeFlags_NoResize | ImGuiDockNodeFlags_NoResizeX | ImGuiDockNodeFlags_NoResizeY,
-    ImGuiDockNodeFlags_LocalFlagsTransferMask_ = (int)ImGuiDockNodeFlags_NoDockingSplit | ImGuiDockNodeFlags_NoResizeFlagsMask_ | (int)ImGuiDockNodeFlags_AutoHideTabBar | ImGuiDockNodeFlags_CentralNode | ImGuiDockNodeFlags_NoTabBar | ImGuiDockNodeFlags_HiddenTabBar | ImGuiDockNodeFlags_NoWindowMenuButton | ImGuiDockNodeFlags_NoCloseButton,
-    ImGuiDockNodeFlags_SavedFlagsMask_ = ImGuiDockNodeFlags_NoResizeFlagsMask_ | ImGuiDockNodeFlags_DockSpace | ImGuiDockNodeFlags_CentralNode | ImGuiDockNodeFlags_NoTabBar | ImGuiDockNodeFlags_HiddenTabBar | ImGuiDockNodeFlags_NoWindowMenuButton | ImGuiDockNodeFlags_NoCloseButton,
-};
-enum ImGuiTabBarFlagsPrivate_ {
-    ImGuiTabBarFlags_DockNode = 1 << 20, ImGuiTabBarFlags_IsFocused = 1 << 21,
-    ImGuiTabBarFlags_SaveSettings = 1 << 22,
-};
-enum ImGuiTabItemFlagsPrivate_ {
-    ImGuiTabItemFlags_SectionMask_ = ImGuiTabItemFlags_Leading | ImGuiTabItemFlags_Trailing,
-    ImGuiTabItemFlags_NoCloseButton = 1 << 20, ImGuiTabItemFlags_Button = 1 << 21,
-    ImGuiTabItemFlags_Unsorted = 1 << 22,
-};
+  //======================================================= names
+  // The names of the options, keys and colours.
 
-struct ImGuiContext;
-struct ImGuiWindow;
-struct ImGuiTable;
-struct ImGuiTabBar;
-struct ImGuiDockNode;
-struct ImGuiInputTextState;
-struct ImGuiInputTextCallbackData;
-struct ImGuiViewport;
-struct ImFont;
-struct ImFontAtlas;
-struct ImDrawList;
-struct ImDrawData;
-struct ImDrawListSharedData;
-typedef int ImDrawFlags;
-typedef int ImDrawListFlags;
-struct ImDrawCmd;
-typedef int (*ImGuiInputTextCallback)(ImGuiInputTextCallbackData* data);
-typedef void* (*ImGuiMemAllocFunc)(size_t size, void* user_data);
-typedef void (*ImGuiMemFreeFunc)(void* memory, void* user_data);
+  typedef int col_t;
+  typedef int cond_t;
+  typedef int data_type_t;
+  typedef int mouse_button_t;
+  typedef int mouse_cursor_t;
+  typedef int style_var_t;
+  typedef int backend_flags_t;
+  typedef int button_flags_t;
+  typedef int child_flags_t;
+  typedef int color_edit_flags_t;
+  typedef int config_flags_t;
+  typedef int combo_flags_t;
+  typedef int dock_node_flags_t;
+  typedef int drag_drop_flags_t;
+  typedef int focused_flags_t;
+  typedef int hovered_flags_t;
+  typedef int input_flags_t;
+  typedef int input_text_flags_t;
+  typedef int item_flags_t;
+  typedef int key_chord_t;
+  typedef int popup_flags_t;
+  typedef int selectable_flags_t;
+  typedef int slider_flags_t;
+  typedef int tab_bar_flags_t;
+  typedef int tab_item_flags_t;
+  typedef int table_flags_t;
+  typedef int table_column_flags_t;
+  typedef int table_row_flags_t;
+  typedef int tree_node_flags_t;
+  typedef int viewport_flags_t;
+  typedef int window_flags_t;
+  enum dir_t : int;
+  enum key_t : int;
+  enum mouse_source_t : int;
+  typedef int focus_request_flags_t;
+  typedef int item_status_flags_t;
+  typedef int nav_render_cursor_flags_t;
+  typedef int separator_flags_t;
+  enum window_flags_e : std::uint64_t {
+    window_flags_none = 0,
+    window_flags_no_title_bar = 1 << 0,
+    window_flags_no_resize = 1 << 1,
+    window_flags_no_move = 1 << 2,
+    window_flags_no_scrollbar = 1 << 3,
+    window_flags_no_scroll_with_mouse = 1 << 4,
+    window_flags_no_collapse = 1 << 5,
+    window_flags_always_auto_resize = 1 << 6,
+    window_flags_no_background = 1 << 7,
+    window_flags_no_saved_settings = 1 << 8,
+    window_flags_no_mouse_inputs = 1 << 9,
+    window_flags_menu_bar = 1 << 10,
+    window_flags_horizontal_scrollbar = 1 << 11,
+    window_flags_no_focus_on_appearing = 1 << 12,
+    window_flags_no_bring_to_front_on_focus = 1 << 13,
+    window_flags_always_vertical_scrollbar = 1 << 14,
+    window_flags_always_horizontal_scrollbar = 1 << 15,
+    window_flags_no_nav_inputs = 1 << 16,
+    window_flags_no_nav_focus = 1 << 17,
+    window_flags_unsaved_document = 1 << 18,
+    window_flags_no_docking = 1 << 19,
+    window_flags_no_nav = window_flags_no_nav_inputs | window_flags_no_nav_focus,
+    window_flags_no_decoration =
+      window_flags_no_title_bar | window_flags_no_resize | window_flags_no_scrollbar | window_flags_no_collapse,
+    window_flags_no_inputs = window_flags_no_mouse_inputs | window_flags_no_nav_inputs | window_flags_no_nav_focus,
+    window_flags_child_window = 1 << 24,
+    window_flags_tooltip = 1 << 25,
+    window_flags_popup = 1 << 26,
+    window_flags_modal = 1 << 27,
+    window_flags_child_menu = 1 << 28,
+    window_flags_dock_node_host = 1 << 29,
+    // fan's own, see gui::begin and color_edit4
+    window_flags_override_input = 1ULL << 31,
+    window_flags_topmost = 1ULL << 32,
+  };
+  enum child_flags_e {
+    child_flags_none = 0,
+    child_flags_borders = 1 << 0,
+    child_flags_always_use_window_padding = 1 << 1,
+    child_flags_resize_x = 1 << 2,
+    child_flags_resize_y = 1 << 3,
+    child_flags_auto_resize_x = 1 << 4,
+    child_flags_auto_resize_y = 1 << 5,
+    child_flags_always_auto_resize = 1 << 6,
+    child_flags_frame_style = 1 << 7,
+  };
+  enum item_flags_e {
+    item_flags_none = 0,
+    item_flags_no_tab_stop = 1 << 0,
+    item_flags_no_nav = 1 << 1,
+    item_flags_no_nav_default_focus = 1 << 2,
+    item_flags_button_repeat = 1 << 3,
+    item_flags_auto_close_popups = 1 << 4,
+    item_flags_allow_duplicate_id = 1 << 5,
+  };
+  enum input_text_flags_e {
+    input_text_flags_none = 0,
+    input_text_flags_chars_decimal = 1 << 0,
+    input_text_flags_chars_hexadecimal = 1 << 1,
+    input_text_flags_chars_scientific = 1 << 2,
+    input_text_flags_chars_uppercase = 1 << 3,
+    input_text_flags_chars_no_blank = 1 << 4,
+    input_text_flags_allow_tab_input = 1 << 5,
+    input_text_flags_enter_returns_true = 1 << 6,
+    input_text_flags_escape_clears_all = 1 << 7,
+    input_text_flags_ctrl_enter_for_new_line = 1 << 8,
+    input_text_flags_read_only = 1 << 9,
+    input_text_flags_password = 1 << 10,
+    input_text_flags_always_overwrite = 1 << 11,
+    input_text_flags_auto_select_all = 1 << 12,
+    input_text_flags_parse_empty_ref_val = 1 << 13,
+    input_text_flags_display_empty_ref_val = 1 << 14,
+    input_text_flags_no_horizontal_scroll = 1 << 15,
+    input_text_flags_no_undo_redo = 1 << 16,
+    input_text_flags_elide_left = 1 << 17,
+    input_text_flags_callback_completion = 1 << 18,
+    input_text_flags_callback_history = 1 << 19,
+    input_text_flags_callback_always = 1 << 20,
+    input_text_flags_callback_char_filter = 1 << 21,
+    input_text_flags_callback_resize = 1 << 22,
+    input_text_flags_callback_edit = 1 << 23,
+  };
+  enum tree_node_flags_e {
+    tree_node_flags_none = 0,
+    tree_node_flags_selected = 1 << 0,
+    tree_node_flags_framed = 1 << 1,
+    tree_node_flags_allow_overlap = 1 << 2,
+    tree_node_flags_no_tree_push_on_open = 1 << 3,
+    tree_node_flags_no_auto_open_on_log = 1 << 4,
+    tree_node_flags_default_open = 1 << 5,
+    tree_node_flags_open_on_double_click = 1 << 6,
+    tree_node_flags_open_on_arrow = 1 << 7,
+    tree_node_flags_leaf = 1 << 8,
+    tree_node_flags_bullet = 1 << 9,
+    tree_node_flags_frame_padding = 1 << 10,
+    tree_node_flags_span_avail_width = 1 << 11,
+    tree_node_flags_span_full_width = 1 << 12,
+    tree_node_flags_span_label_width = 1 << 13,
+    tree_node_flags_span_all_columns = 1 << 14,
+    tree_node_flags_label_span_all_columns = 1 << 15,
+    tree_node_flags_collapsing_header =
+      tree_node_flags_framed | tree_node_flags_no_tree_push_on_open | tree_node_flags_no_auto_open_on_log,
+  };
+  enum popup_flags_e {
+    popup_flags_none = 0,
+    popup_flags_mouse_button_right = 1,
+    popup_flags_no_reopen = 1 << 5,
+    popup_flags_no_open_over_existing_popup = 1 << 7,
+    popup_flags_any_popup_id = 1 << 10,
+    popup_flags_any_popup_level = 1 << 11,
+  };
+  enum selectable_flags_e {
+    selectable_flags_none = 0,
+    selectable_flags_no_auto_close_popups = 1 << 0,
+    selectable_flags_span_all_columns = 1 << 1,
+    selectable_flags_allow_double_click = 1 << 2,
+    selectable_flags_disabled = 1 << 3,
+    selectable_flags_allow_overlap = 1 << 4,
+    selectable_flags_highlight = 1 << 5,
+  };
+  enum combo_flags_e {
+    combo_flags_none = 0,
+    combo_flags_popup_align_left = 1 << 0,
+    combo_flags_height_small = 1 << 1,
+    combo_flags_height_regular = 1 << 2,
+    combo_flags_height_large = 1 << 3,
+    combo_flags_height_largest = 1 << 4,
+    combo_flags_no_arrow_button = 1 << 5,
+    combo_flags_no_preview = 1 << 6,
+    combo_flags_width_fit_preview = 1 << 7,
+    combo_flags_height_mask =
+      combo_flags_height_small | combo_flags_height_regular | combo_flags_height_large | combo_flags_height_largest,
+  };
+  enum tab_bar_flags_e {
+    tab_bar_flags_none = 0,
+    tab_bar_flags_reorderable = 1 << 0,
+    tab_bar_flags_auto_select_new_tabs = 1 << 1,
+    tab_bar_flags_tab_list_popup_button = 1 << 2,
+    tab_bar_flags_no_close_with_middle_mouse_button = 1 << 3,
+    tab_bar_flags_no_tab_list_scrolling_buttons = 1 << 4,
+    tab_bar_flags_no_tooltip = 1 << 5,
+    tab_bar_flags_draw_selected_overline = 1 << 6,
+    tab_bar_flags_fitting_policy_resize_down = 1 << 7,
+    tab_bar_flags_fitting_policy_scroll = 1 << 8,
+    tab_bar_flags_fitting_policy_mask = tab_bar_flags_fitting_policy_resize_down | tab_bar_flags_fitting_policy_scroll,
+    tab_bar_flags_fitting_policy_default_e = tab_bar_flags_fitting_policy_resize_down,
+  };
+  enum tab_item_flags_e {
+    tab_item_flags_none = 0,
+    tab_item_flags_unsaved_document = 1 << 0,
+    tab_item_flags_set_selected = 1 << 1,
+    tab_item_flags_no_close_with_middle_button = 1 << 2,
+    tab_item_flags_no_push_id = 1 << 3,
+    tab_item_flags_no_tooltip = 1 << 4,
+    tab_item_flags_no_reorder = 1 << 5,
+    tab_item_flags_leading = 1 << 6,
+    tab_item_flags_trailing = 1 << 7,
+    tab_item_flags_no_assumed_closure = 1 << 8,
+  };
+  enum focused_flags_e {
+    focused_flags_none = 0,
+    focused_flags_child_windows = 1 << 0,
+    focused_flags_root_window = 1 << 1,
+    focused_flags_any_window = 1 << 2,
+    focused_flags_no_popup_hierarchy = 1 << 3,
+    focused_flags_dock_hierarchy = 1 << 4,
+    focused_flags_root_and_child_windows = focused_flags_root_window | focused_flags_child_windows,
+  };
+  enum hovered_flags_e {
+    hovered_flags_none = 0,
+    hovered_flags_child_windows = 1 << 0,
+    hovered_flags_root_window = 1 << 1,
+    hovered_flags_any_window = 1 << 2,
+    hovered_flags_no_popup_hierarchy = 1 << 3,
+    hovered_flags_dock_hierarchy = 1 << 4,
+    hovered_flags_allow_when_blocked_by_popup = 1 << 5,
+    hovered_flags_allow_when_blocked_by_active_item = 1 << 7,
+    hovered_flags_allow_when_overlapped_by_item = 1 << 8,
+    hovered_flags_allow_when_overlapped_by_window = 1 << 9,
+    hovered_flags_allow_when_disabled = 1 << 10,
+    hovered_flags_no_nav_override = 1 << 11,
+    hovered_flags_allow_when_overlapped =
+      hovered_flags_allow_when_overlapped_by_item | hovered_flags_allow_when_overlapped_by_window,
+    hovered_flags_rect_only = hovered_flags_allow_when_blocked_by_popup | hovered_flags_allow_when_blocked_by_active_item |
+                              hovered_flags_allow_when_overlapped,
+    hovered_flags_for_tooltip = 1 << 12,
+    hovered_flags_stationary = 1 << 13,
+    hovered_flags_delay_none = 1 << 14,
+    hovered_flags_delay_short = 1 << 15,
+    hovered_flags_delay_normal = 1 << 16,
+    hovered_flags_no_shared_delay = 1 << 17,
+  };
+  enum dock_node_flags_e {
+    dock_node_flags_none = 0,
+    dock_node_flags_keep_alive_only = 1 << 0,
+    dock_node_flags_no_docking_over_cenrtal_node = 1 << 2,
+    dock_node_flags_passthru_central_node = 1 << 3,
+    dock_node_flags_no_docking_split = 1 << 4,
+    dock_node_flags_no_resize = 1 << 5,
+    dock_node_flags_auto_hide_tab_bar = 1 << 6,
+    dock_node_flags_no_undocking = 1 << 7,
+  };
+  enum drag_drop_flags_e {
+    drag_drop_flags_none = 0,
+    drag_drop_flags_source_no_preview_tooltip = 1 << 0,
+    drag_drop_flags_source_no_disable_hover = 1 << 1,
+    drag_drop_flags_source_no_hold_to_open_others = 1 << 2,
+    drag_drop_flags_source_allow_null_id = 1 << 3,
+    drag_drop_flags_source_extern = 1 << 4,
+    drag_drop_flags_payload_auto_expire = 1 << 5,
+    drag_drop_flags_accept_before_delivery = 1 << 10,
+    drag_drop_flags_accept_no_draw_default_rect = 1 << 11,
+    drag_drop_flags_accept_no_preview_tooltip = 1 << 12,
+  };
+  enum data_type_e {
+    data_type_s8,
+    data_type_u8,
+    data_type_s16,
+    data_type_u16,
+    data_type_s32,
+    data_type_u32,
+    data_type_s64,
+    data_type_u64,
+    data_type_float,
+    data_type_double,
+    data_type_bool,
+    data_type_string,
+    data_type_count
+  };
+  enum dir_t : int { dir_none = -1, dir_left = 0, dir_right = 1, dir_up = 2, dir_down = 3, dir_count };
+  enum sort_direction_t : std::uint8_t { sort_direction_none = 0, sort_direction_ascending = 1, sort_direction_descending = 2 };
+  enum key_t : int {
+    key_none = 0,
+    key_named_key_begin = 512,
+    key_tab = 512,
+    key_left_arrow,
+    key_right_arrow,
+    key_up_arrow,
+    key_down_arrow,
+    key_page_up,
+    key_page_down,
+    key_home,
+    key_end,
+    key_insert,
+    key_delete,
+    key_backspace,
+    key_space,
+    key_enter,
+    key_escape,
+    key_left_ctrl,
+    key_left_shift,
+    key_left_alt,
+    key_left_super,
+    key_right_ctrl,
+    key_right_shift,
+    key_right_alt,
+    key_right_super,
+    key_menu,
+    key_0,
+    key_1,
+    key_2,
+    key_3,
+    key_4,
+    key_5,
+    key_6,
+    key_7,
+    key_8,
+    key_9,
+    key_a,
+    key_b,
+    key_c,
+    key_d,
+    key_e,
+    key_f,
+    key_g,
+    key_h,
+    key_i,
+    key_j,
+    key_k,
+    key_l,
+    key_m,
+    key_n,
+    key_o,
+    key_p,
+    key_q,
+    key_r,
+    key_s,
+    key_t_letter,
+    key_u,
+    key_v,
+    key_w,
+    key_x,
+    key_y,
+    key_z,
+    key_f1,
+    key_f2,
+    key_f3,
+    key_f4,
+    key_f5,
+    key_f6,
+    key_f7,
+    key_f8,
+    key_f9,
+    key_f10,
+    key_f11,
+    key_f12,
+    key_f13,
+    key_f14,
+    key_f15,
+    key_f16,
+    key_f17,
+    key_f18,
+    key_f19,
+    key_f20,
+    key_f21,
+    key_f22,
+    key_f23,
+    key_f24,
+    key_apostrophe,
+    key_comma,
+    key_minus,
+    key_period,
+    key_slash,
+    key_semicolon,
+    key_equal,
+    key_left_bracket,
+    key_backslash,
+    key_right_bracket,
+    key_grave_accent,
+    key_caps_lock,
+    key_scroll_lock,
+    key_num_lock,
+    key_print_screen,
+    key_pause,
+    key_keypad0,
+    key_keypad1,
+    key_keypad2,
+    key_keypad3,
+    key_keypad4,
+    key_keypad5,
+    key_keypad6,
+    key_keypad7,
+    key_keypad8,
+    key_keypad9,
+    key_keypad_decimal,
+    key_keypad_divide,
+    key_keypad_multiply,
+    key_keypad_subtract,
+    key_keypad_add,
+    key_keypad_enter,
+    key_keypad_equal,
+    key_app_back,
+    key_app_forward,
+    key_gamepad_start,
+    key_gamepad_back,
+    key_gamepad_face_left,
+    key_gamepad_face_right,
+    key_gamepad_face_up,
+    key_gamepad_face_down,
+    key_gamepad_dpad_left,
+    key_gamepad_dpad_right,
+    key_gamepad_dpad_up,
+    key_gamepad_dpad_down,
+    key_gamepad_l1,
+    key_gamepad_r1,
+    key_gamepad_l2,
+    key_gamepad_r2,
+    key_gamepad_l3,
+    key_gamepad_r3,
+    key_gamepad_l_stick_left,
+    key_gamepad_l_stick_right,
+    key_gamepad_l_stick_up,
+    key_gamepad_l_stick_down,
+    key_gamepad_r_stick_left,
+    key_gamepad_r_stick_right,
+    key_gamepad_r_stick_up,
+    key_gamepad_r_stick_down,
+    key_mouse_left,
+    key_mouse_right,
+    key_mouse_middle,
+    key_mouse_x1,
+    key_mouse_x2,
+    key_mouse_wheel_x,
+    key_mouse_wheel_y,
+    key_reserved_for_mod_ctrl,
+    key_reserved_for_mod_shift,
+    key_reserved_for_mod_alt,
+    key_reserved_for_mod_super,
+    key_named_key_end,
+    mod_none = 0,
+    mod_ctrl = 1 << 12,
+    mod_shift = 1 << 13,
+    mod_alt = 1 << 14,
+    mod_super = 1 << 15,
+    mod_mask = 0xF000,
+    key_named_key_count = key_named_key_end - key_named_key_begin,
+  };
+  enum input_flags_e {
+    input_flags_none = 0,
+    input_flags_repeat = 1 << 0,
+    input_flags_route_active = 1 << 10,
+    input_flags_route_focused = 1 << 11,
+    input_flags_route_global = 1 << 12,
+    input_flags_route_always = 1 << 13,
+    input_flags_route_over_focused = 1 << 14,
+    input_flags_route_over_active = 1 << 15,
+    input_flags_route_unless_bg_focused = 1 << 16,
+    input_flags_route_from_root_window = 1 << 17,
+    input_flags_tooltip = 1 << 18,
+  };
+  enum config_flags_e {
+    config_flags_none = 0,
+    config_flags_nav_enable_keyboard = 1 << 0,
+    config_flags_nav_enable_gamepad = 1 << 1,
+    config_flags_no_mouse = 1 << 4,
+    config_flags_no_mouse_cursor_change = 1 << 5,
+    config_flags_no_keyboard = 1 << 6,
+    config_flags_docking_enable = 1 << 7,
+    config_flags_viewports_enable = 1 << 10,
+  };
+  enum backend_flags_e {
+    backend_flags_none = 0,
+    backend_flags_has_mouse_cursors = 1 << 1,
+    backend_flags_has_set_mouse_pos = 1 << 2,
+    backend_flags_renderer_has_vtx_offset = 1 << 3,
+  };
+  enum col_e {
+    col_text,
+    col_text_disabled,
+    col_window_bg,
+    col_child_bg,
+    col_popup_bg,
+    col_border,
+    col_border_shadow,
+    col_frame_bg,
+    col_frame_bg_hovered,
+    col_frame_bg_active,
+    col_title_bg,
+    col_title_bg_active,
+    col_title_bg_collapsed,
+    col_menu_bar_bg,
+    col_scrollbar_bg,
+    col_scrollbar_grab,
+    col_scrollbar_grab_hovered,
+    col_scrollbar_grab_active,
+    col_check_mark,
+    col_slider_grab,
+    col_slider_grab_active,
+    col_button,
+    col_button_hovered,
+    col_button_active,
+    col_header,
+    col_header_hovered,
+    col_header_active,
+    col_separator,
+    col_separator_hovered,
+    col_separator_active,
+    col_resize_grip,
+    col_resize_grip_hovered,
+    col_resize_grip_active,
+    col_tab_hovered,
+    col_tab,
+    col_tab_selected,
+    col_tab_selected_overline,
+    col_tab_dimmed,
+    col_tab_dimmed_selected,
+    col_tab_dimmed_selected_overline,
+    col_docking_preview,
+    col_docking_empty_bg,
+    col_plot_lines,
+    col_plot_lines_hovered,
+    col_plot_histogram,
+    col_plot_histogram_hovered,
+    col_table_header_bg,
+    col_table_border_strong,
+    col_table_border_light,
+    col_table_row_bg,
+    col_table_row_bg_alt,
+    col_text_link,
+    col_text_selected_bg,
+    col_drag_drop_target,
+    col_nav_cursor,
+    col_nav_windowing_highlight,
+    col_nav_windowing_dim_bg,
+    col_modal_window_dim_bg,
+    col_count,
+  };
+  enum style_var_e {
+    style_var_alpha,
+    style_var_disabled_alpha,
+    style_var_window_padding,
+    style_var_window_rounding,
+    style_var_window_border_size,
+    style_var_window_min_size,
+    style_var_window_title_align,
+    style_var_child_rounding,
+    style_var_child_border_size,
+    style_var_popup_rounding,
+    style_var_popup_border_size,
+    style_var_frame_padding,
+    style_var_frame_rounding,
+    style_var_frame_border_size,
+    style_var_item_spacing,
+    style_var_item_inner_spacing,
+    style_var_indent_spacing,
+    style_var_cell_padding,
+    style_var_scrollbar_size,
+    style_var_scrollbar_rounding,
+    style_var_grab_min_size,
+    style_var_grab_rounding,
+    style_var_tab_rounding,
+    style_var_tab_border_size,
+    style_var_tab_bar_border_size,
+    style_var_tab_bar_overline_size,
+    style_var_table_angled_headers_angle,
+    style_var_table_angled_headers_text_align,
+    style_var_button_text_align,
+    style_var_selectable_text_align,
+    style_var_separator_text_border_size,
+    style_var_separator_text_align,
+    style_var_separator_text_padding,
+    style_var_docking_separator_size,
+    style_var_count
+  };
+  enum button_flags_e {
+    button_flags_none = 0,
+    button_flags_mouse_button_left = 1 << 0,
+    button_flags_mouse_button_right = 1 << 1,
+    button_flags_mouse_button_middle = 1 << 2,
+    button_flags_mouse_button_mask =
+      button_flags_mouse_button_left | button_flags_mouse_button_right | button_flags_mouse_button_middle,
+    button_flags_enable_nav = 1 << 3,
+  };
+  enum color_edit_flags_e : std::uint64_t {
+    color_edit_flags_none = 0,
+    color_edit_flags_no_alpha = 1 << 1,
+    color_edit_flags_no_picker = 1 << 2,
+    color_edit_flags_no_options = 1 << 3,
+    color_edit_flags_no_small_preview = 1 << 4,
+    color_edit_flags_no_inputs = 1 << 5,
+    color_edit_flags_no_tooltip = 1 << 6,
+    color_edit_flags_no_label = 1 << 7,
+    color_edit_flags_no_side_preview = 1 << 8,
+    color_edit_flags_no_drag_drop = 1 << 9,
+    color_edit_flags_no_border = 1 << 10,
+    color_edit_flags_alpha_bar = 1 << 16,
+    color_edit_flags_alpha_preview = 1 << 17,
+    color_edit_flags_alpha_preview_half = 1 << 18,
+    color_edit_flags_hdr = 1 << 19,
+    color_edit_flags_display_rgb = 1 << 20,
+    color_edit_flags_display_hsv = 1 << 21,
+    color_edit_flags_display_hex = 1 << 22,
+    color_edit_flags_uint8 = 1 << 23,
+    color_edit_flags_float = 1 << 24,
+    color_edit_flags_picker_hue_bar = 1 << 25,
+    color_edit_flags_picker_hue_wheel = 1 << 26,
+    color_edit_flags_input_rgb = 1 << 27,
+    color_edit_flags_input_hsv = 1 << 28,
+    color_edit_flags_default_options =
+      color_edit_flags_uint8 | color_edit_flags_display_rgb | color_edit_flags_input_rgb | color_edit_flags_picker_hue_bar,
+    color_edit_flags_display_mask = color_edit_flags_display_rgb | color_edit_flags_display_hsv | color_edit_flags_display_hex,
+    color_edit_flags_data_type_mask = color_edit_flags_uint8 | color_edit_flags_float,
+    color_edit_flags_picker_mask = color_edit_flags_picker_hue_wheel | color_edit_flags_picker_hue_bar,
+    color_edit_flags_input_mask = color_edit_flags_input_rgb | color_edit_flags_input_hsv,
+    // fan's own, see gui::begin and color_edit4
+    color_edit_flags_init_once = 1ULL << 32,
+  };
+  enum slider_flags_e {
+    slider_flags_none = 0,
+    slider_flags_logarithmic = 1 << 5,
+    slider_flags_no_round_to_format = 1 << 6,
+    slider_flags_no_input = 1 << 7,
+    slider_flags_wrap_around = 1 << 8,
+    slider_flags_clamp_on_input = 1 << 9,
+    slider_flags_clamp_zero_range = 1 << 10,
+    slider_flags_no_speed_tweaks = 1 << 11,
+    slider_flags_always_clamp = slider_flags_clamp_on_input | slider_flags_clamp_zero_range,
+  };
+  enum mouse_button_e { mouse_button_left = 0, mouse_button_right = 1, mouse_button_middle = 2, mouse_button_count = 5 };
+  enum mouse_cursor_e {
+    mouse_cursor_none = -1,
+    mouse_cursor_arrow = 0,
+    mouse_cursor_text_input,
+    mouse_cursor_resize_all,
+    mouse_cursor_resize_ns,
+    mouse_cursor_resize_ew,
+    mouse_cursor_resize_nesw,
+    mouse_cursor_resize_nwse,
+    mouse_cursor_hand,
+    mouse_cursor_not_allowed,
+    mouse_cursor_count
+  };
+  enum mouse_source_t : int { mouse_source_mouse = 0, mouse_source_touch_screen, mouse_source_pen, mouse_source_count };
+  enum cond_e {
+    cond_none = 0,
+    cond_always = 1 << 0,
+    cond_once = 1 << 1,
+    cond_first_use_ever = 1 << 2,
+    cond_appearing = 1 << 3,
+  };
+  enum table_flags_e {
+    table_flags_none = 0,
+    table_flags_resizable = 1 << 0,
+    table_flags_reorderable = 1 << 1,
+    table_flags_hideable = 1 << 2,
+    table_flags_sortable = 1 << 3,
+    table_flags_no_saved_settings = 1 << 4,
+    table_flags_context_menu_in_body = 1 << 5,
+    table_flags_row_bg = 1 << 6,
+    table_flags_borders_inner_h = 1 << 7,
+    table_flags_borders_outer_h = 1 << 8,
+    table_flags_borders_inner_v = 1 << 9,
+    table_flags_borders_outer_v = 1 << 10,
+    table_flags_borders_v = table_flags_borders_inner_v | table_flags_borders_outer_v,
+    table_flags_borders_inner = table_flags_borders_inner_v | table_flags_borders_inner_h,
+    table_flags_borders_outer = table_flags_borders_outer_v | table_flags_borders_outer_h,
+    table_flags_borders = table_flags_borders_inner | table_flags_borders_outer,
+    table_flags_no_borders_in_body = 1 << 11,
+    table_flags_no_borders_in_body_until_resize = 1 << 12,
+    table_flags_sizing_fixed_fit = 1 << 13,
+    table_flags_sizing_fixed_same = 2 << 13,
+    table_flags_sizing_stretch_prop = 3 << 13,
+    table_flags_sizing_stretch_same = 4 << 13,
+    table_flags_no_host_extend_x = 1 << 16,
+    table_flags_no_host_extend_y = 1 << 17,
+    table_flags_no_keep_columns_visible = 1 << 18,
+    table_flags_precise_widths = 1 << 19,
+    table_flags_no_clip = 1 << 20,
+    table_flags_pad_outer_x = 1 << 21,
+    table_flags_no_pad_outer_x = 1 << 22,
+    table_flags_no_pad_inner_x = 1 << 23,
+    table_flags_scroll_x = 1 << 24,
+    table_flags_scroll_y = 1 << 25,
+    table_flags_sort_multi = 1 << 26,
+    table_flags_sort_tristate = 1 << 27,
+    table_flags_highlight_hovered_column = 1 << 28,
+    table_flags_sizing_mask = table_flags_sizing_fixed_fit | table_flags_sizing_fixed_same | table_flags_sizing_stretch_prop |
+                              table_flags_sizing_stretch_same,
+  };
+  enum table_column_flags_e {
+    table_column_flags_none = 0,
+    table_column_flags_disabled = 1 << 0,
+    table_column_flags_default_hide = 1 << 1,
+    table_column_flags_default_sort = 1 << 2,
+    table_column_flags_width_stretch = 1 << 3,
+    table_column_flags_width_fixed = 1 << 4,
+    table_column_flags_no_resize = 1 << 5,
+    table_column_flags_no_reorder = 1 << 6,
+    table_column_flags_no_hide = 1 << 7,
+    table_column_flags_no_clip = 1 << 8,
+    table_column_flags_no_sort = 1 << 9,
+    table_column_flags_no_sort_ascending = 1 << 10,
+    table_column_flags_no_sort_descending = 1 << 11,
+    table_column_flags_no_header_label = 1 << 12,
+    table_column_flags_no_header_width = 1 << 13,
+    table_column_flags_prefer_sort_ascending = 1 << 14,
+    table_column_flags_prefer_sort_descending = 1 << 15,
+    table_column_flags_indent_enable = 1 << 16,
+    table_column_flags_indent_disable = 1 << 17,
+    table_column_flags_angled_header = 1 << 18,
+    table_column_flags_width_mask = table_column_flags_width_stretch | table_column_flags_width_fixed,
+    table_column_flags_indent_mask = table_column_flags_indent_enable | table_column_flags_indent_disable,
+    table_column_flags_no_direct_resize_e = 1 << 30,
+  };
+  enum table_row_flags_e {
+    table_row_flags_none = 0,
+    table_row_flags_headers = 1 << 0,
+  };
+  enum viewport_flags_e {
+    viewport_flags_none = 0,
+    viewport_flags_is_platform_window = 1 << 0,
+  };
+  enum item_flags_private_e {
+    item_flags_disabled = 1 << 10,
+    item_flags_read_only = 1 << 11,
+    item_flags_no_window_hoverable_check = 1 << 13,
+    item_flags_allow_overlap = 1 << 14,
+    item_flags_no_nav_disable_mouse_hover = 1 << 15,
+    item_flags_no_mark_edited = 1 << 16,
+    item_flags_inputable = 1 << 20,
+    item_flags_default_e = item_flags_auto_close_popups,
+  };
+  enum item_status_flags_e {
+    item_status_flags_none = 0,
+    item_status_flags_hovered_rect = 1 << 0,
+    item_status_flags_has_display_rect = 1 << 1,
+    item_status_flags_edited = 1 << 2,
+    item_status_flags_toggled_selection = 1 << 3,
+    item_status_flags_toggled_open = 1 << 4,
+    item_status_flags_has_deactivated = 1 << 5,
+    item_status_flags_deactivated = 1 << 6,
+    item_status_flags_hovered_window = 1 << 7,
+    item_status_flags_visible = 1 << 8,
+  };
+  enum hovered_flags_private_e {
 
-//------------------------------------------------------- numbers
+    hovered_flags_delay_mask =
+      hovered_flags_delay_none | hovered_flags_delay_short | hovered_flags_delay_normal | hovered_flags_no_shared_delay,
+    hovered_flags_allowed_mask_for_is_window_hovered =
+      hovered_flags_child_windows | hovered_flags_root_window | hovered_flags_any_window | hovered_flags_no_popup_hierarchy |
+      hovered_flags_dock_hierarchy | hovered_flags_allow_when_blocked_by_popup | hovered_flags_allow_when_blocked_by_active_item |
+      hovered_flags_for_tooltip | hovered_flags_stationary,
+    hovered_flags_allowed_mask_for_is_item_hovered =
+      hovered_flags_allow_when_blocked_by_popup | hovered_flags_allow_when_blocked_by_active_item |
+      hovered_flags_allow_when_overlapped | hovered_flags_allow_when_disabled | hovered_flags_no_nav_override |
+      hovered_flags_for_tooltip | hovered_flags_stationary | hovered_flags_delay_mask,
+  };
+  enum input_text_flags_private_e {
+    input_text_flags_multiline = 1 << 26,
+    input_text_flags_merged_item = 1 << 27,
+    input_text_flags_localize_decimal_point = 1 << 28,
+  };
+  enum button_flags_private_e {
+    button_flags_pressed_on_click = 1 << 4,
+    button_flags_pressed_on_click_release = 1 << 5,
+    button_flags_pressed_on_click_release_anywhere = 1 << 6,
+    button_flags_pressed_on_release = 1 << 7,
+    button_flags_pressed_on_double_click = 1 << 8,
+    button_flags_pressed_on_drag_drop_hold = 1 << 9,
+    button_flags_flatten_children = 1 << 11,
+    button_flags_allow_overlap = 1 << 12,
+    button_flags_align_text_base_line = 1 << 15,
+    button_flags_no_key_mods_allowed = 1 << 16,
+    button_flags_no_holding_active_id = 1 << 17,
+    button_flags_no_nav_focus = 1 << 18,
+    button_flags_no_hovered_on_focus = 1 << 19,
+    button_flags_no_set_key_owner = 1 << 20,
+    button_flags_no_test_key_owner = 1 << 21,
+    button_flags_pressed_on_mask = button_flags_pressed_on_click | button_flags_pressed_on_click_release |
+                                   button_flags_pressed_on_click_release_anywhere | button_flags_pressed_on_release |
+                                   button_flags_pressed_on_double_click | button_flags_pressed_on_drag_drop_hold,
+    button_flags_pressed_on_default_e = button_flags_pressed_on_click_release,
+  };
+  enum combo_flags_private_e {
+    combo_flags_custom_preview = 1 << 20,
+  };
+  enum slider_flags_private_e {
+    slider_flags_vertical = 1 << 20,
+    slider_flags_read_only = 1 << 21,
+  };
+  enum selectable_flags_private_e {
+    selectable_flags_no_holding_active_id = 1 << 20,
+    selectable_flags_select_on_nav = 1 << 21,
+    selectable_flags_select_on_click = 1 << 22,
+    selectable_flags_select_on_release = 1 << 23,
+    selectable_flags_span_avail_width = 1 << 24,
+    selectable_flags_set_nav_id_on_hover = 1 << 25,
+    selectable_flags_no_pad_with_half_spacing = 1 << 26,
+    selectable_flags_no_set_key_owner = 1 << 27,
+  };
+  enum tree_node_flags_private_e {
+    tree_node_flags_clip_label_for_trailing_button = 1 << 28,
+    tree_node_flags_upside_down_arrow = 1 << 29,
+    tree_node_flags_open_on_mask = tree_node_flags_open_on_double_click | tree_node_flags_open_on_arrow,
+  };
+  enum separator_flags_e {
+    separator_flags_none = 0,
+    separator_flags_horizontal = 1 << 0,
+    separator_flags_vertical = 1 << 1,
+    separator_flags_span_all_columns = 1 << 2,
+  };
+  enum focus_request_flags_e {
+    focus_request_flags_none = 0,
+    focus_request_flags_restore_focused_child = 1 << 0,
+    focus_request_flags_unless_below_modal = 1 << 1,
+  };
+  enum axis_t { axis_none = -1, axis_x = 0, axis_y = 1 };
+  enum popup_position_policy_t {
+    popup_position_policy_default,
+    popup_position_policy_combo_box,
+    popup_position_policy_tooltip,
+  };
+  enum input_source_t {
+    input_source_none = 0,
+    input_source_mouse,
+    input_source_keyboard,
+    input_source_gamepad,
+    input_source_count
+  };
+  enum input_flags_private_e {
+    input_flags_repeat_rate_default = 1 << 1,
+    input_flags_repeat_rate_nav_move = 1 << 2,
+    input_flags_repeat_rate_nav_tweak = 1 << 3,
+    input_flags_repeat_until_release = 1 << 4,
+    input_flags_repeat_until_key_mods_change = 1 << 5,
+    input_flags_repeat_until_key_mods_change_from_none = 1 << 6,
+    input_flags_repeat_until_other_key_press = 1 << 7,
+    input_flags_repeat_rate_mask =
+      input_flags_repeat_rate_default | input_flags_repeat_rate_nav_move | input_flags_repeat_rate_nav_tweak,
+    input_flags_repeat_until_mask = input_flags_repeat_until_release | input_flags_repeat_until_key_mods_change |
+                                    input_flags_repeat_until_key_mods_change_from_none | input_flags_repeat_until_other_key_press,
+    input_flags_repeat_mask = input_flags_repeat | input_flags_repeat_rate_mask | input_flags_repeat_until_mask,
+    input_flags_route_type_mask =
+      input_flags_route_active | input_flags_route_focused | input_flags_route_global | input_flags_route_always,
+    input_flags_route_options_mask = input_flags_route_over_focused | input_flags_route_over_active |
+                                     input_flags_route_unless_bg_focused | input_flags_route_from_root_window,
+    input_flags_supported_by_shortcut = input_flags_repeat_mask | input_flags_route_type_mask | input_flags_route_options_mask,
+    input_flags_supported_by_set_next_item_shortcut =
+      input_flags_repeat_mask | input_flags_route_type_mask | input_flags_route_options_mask | input_flags_tooltip,
+  };
+  enum nav_render_cursor_flags_e {
+    nav_render_cursor_flags_none = 0,
+    nav_render_cursor_flags_compact = 1 << 1,
+    nav_render_cursor_flags_no_rounding = 1 << 3,
+  };
+  enum dock_node_flags_private_e {
+    dock_space = 1 << 10,
+    dock_central_node = 1 << 11,
+    dock_no_tab_bar = 1 << 12,
+    dock_hidden_tab_bar = 1 << 13,
+    dock_no_window_menu_button = 1 << 14,
+    dock_no_close_button = 1 << 15,
+    dock_no_resize_x = 1 << 16,
+    dock_no_resize_y = 1 << 17,
+    dock_no_docking_split_other = 1 << 19,
+    dock_no_docking_over_me = 1 << 20,
+    dock_no_docking_over_other = 1 << 21,
+    dock_no_docking_over_empty = 1 << 22,
+    dock_no_docking = dock_no_docking_over_me | dock_no_docking_over_other | dock_no_docking_over_empty |
+                      dock_node_flags_no_docking_split | dock_no_docking_split_other,
+    dock_inherit_mask = ~0,
+    dock_no_resize_mask = (int)dock_node_flags_no_resize | dock_no_resize_x | dock_no_resize_y,
+    dock_transfer_mask = (int)dock_node_flags_no_docking_split | dock_no_resize_mask | (int)dock_node_flags_auto_hide_tab_bar |
+                         dock_central_node | dock_no_tab_bar | dock_hidden_tab_bar | dock_no_window_menu_button |
+                         dock_no_close_button,
+    dock_saved_mask = dock_no_resize_mask | dock_space | dock_central_node | dock_no_tab_bar | dock_hidden_tab_bar |
+                      dock_no_window_menu_button | dock_no_close_button,
+  };
+  enum tab_bar_flags_private_e {
+    tab_bar_flags_dock_node = 1 << 20,
+    tab_bar_flags_is_focused = 1 << 21,
+    tab_bar_flags_save_settings = 1 << 22,
+  };
+  enum tab_item_flags_private_e {
+    tab_item_flags_section_mask = tab_item_flags_leading | tab_item_flags_trailing,
+    tab_item_flags_no_close_button = 1 << 20,
+    tab_item_flags_button = 1 << 21,
+    tab_item_flags_unsorted = 1 << 22,
+  };
 
-template <typename T> inline T ImMin(T a, T b) { return a < b ? a : b; }
-template <typename T> inline T ImMax(T a, T b) { return a >= b ? a : b; }
-template <typename T> inline T ImClamp(T v, T low, T high) { return v < low ? low : v > high ? high : v; }
-template <typename T> inline T ImLerp(T a, T b, float t) { return (T)(a + (b - a) * t); }
-template <typename T> inline void ImSwap(T& a, T& b) { T c = a; a = b; b = c; }
-inline float ImSaturate(float f) { return f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f; }
-inline float ImTrunc(float f) { return (float)(int)f; }
-inline float ImFloor(float f) { return (float)((f >= 0 || (float)(int)f == f) ? (int)f : (int)f - 1); }
-inline int   ImAbs(int x) { return x < 0 ? -x : x; }
-inline float ImAbs(float x) { return fabsf(x); }
-inline double ImAbs(double x) { return fabs(x); }
-inline float ImPow(float x, float y) { return powf(x, y); }
-inline double ImPow(double x, double y) { return pow(x, y); }
-inline float ImLog(float x) { return logf(x); }
-inline float ImFabs(float x) { return fabsf(x); }
-inline float ImSqrt(float x) { return sqrtf(x); }
-inline float ImFmod(float x, float y) { return fmodf(x, y); }
-inline float ImCos(float x) { return cosf(x); }
-inline float ImSin(float x) { return sinf(x); }
-inline float ImAcos(float x) { return acosf(x); }
-inline float ImAtan2(float y, float x) { return atan2f(y, x); }
-inline float ImCeil(float x) { return ceilf(x); }
-inline float ImRsqrt(float x) { return 1.0f / sqrtf(x); }
-constexpr float IM_TRUNC(float v) { return (float)(int)v; }
-constexpr float IM_ROUND(float v) { return (float)(int)(v + 0.5f); }
-inline int IM_F32_TO_INT8_SAT(float v) { return (int)(ImSaturate(v) * 255.0f + 0.5f); }
-inline bool ImIsPowerOfTwo(int v) { return v != 0 && (v & (v - 1)) == 0; }
+  struct context_t;
+  struct window_t;
+  struct table_t;
+  struct tab_bar_t;
+  struct dock_node_t;
+  struct input_text_state_t;
+  struct input_text_callback_data_t;
+  struct viewport_t;
+  struct font_t;
+  struct font_atlas_t;
+  struct draw_list_t;
+  struct draw_data_t;
+  struct draw_list_shared_data_t;
+  typedef int draw_flags_t;
+  typedef int draw_list_flags_t;
+  struct draw_cmd_t;
+  typedef int (*input_text_callback)(input_text_callback_data_t* data);
+  typedef void* (*mem_alloc_func)(size_t size, void* user_data);
+  typedef void (*mem_free_func)(void* memory, void* user_data);
 
-struct ImVec2
-{
-    float x, y;
-    constexpr ImVec2() : x(0.0f), y(0.0f) {}
-    constexpr ImVec2(float _x, float _y) : x(_x), y(_y) {}
-    float& operator[](size_t i) { return (&x)[i]; }
-    float  operator[](size_t i) const { return (&x)[i]; }
-};
-struct ImVec4
-{
-    float x, y, z, w;
-    constexpr ImVec4() : x(0.0f), y(0.0f), z(0.0f), w(0.0f) {}
-    constexpr ImVec4(float _x, float _y, float _z, float _w) : x(_x), y(_y), z(_z), w(_w) {}
-};
-inline ImVec2  operator*(const ImVec2& a, float b) { return ImVec2(a.x * b, a.y * b); }
-inline ImVec2  operator/(const ImVec2& a, float b) { return ImVec2(a.x / b, a.y / b); }
-inline ImVec2  operator+(const ImVec2& a, const ImVec2& b) { return ImVec2(a.x + b.x, a.y + b.y); }
-inline ImVec2  operator-(const ImVec2& a, const ImVec2& b) { return ImVec2(a.x - b.x, a.y - b.y); }
-inline ImVec2  operator*(const ImVec2& a, const ImVec2& b) { return ImVec2(a.x * b.x, a.y * b.y); }
-inline ImVec2  operator/(const ImVec2& a, const ImVec2& b) { return ImVec2(a.x / b.x, a.y / b.y); }
-inline ImVec2  operator-(const ImVec2& a) { return ImVec2(-a.x, -a.y); }
-inline ImVec2& operator*=(ImVec2& a, float b) { a.x *= b; a.y *= b; return a; }
-inline ImVec2& operator/=(ImVec2& a, float b) { a.x /= b; a.y /= b; return a; }
-inline ImVec2& operator+=(ImVec2& a, const ImVec2& b) { a.x += b.x; a.y += b.y; return a; }
-inline ImVec2& operator-=(ImVec2& a, const ImVec2& b) { a.x -= b.x; a.y -= b.y; return a; }
-inline ImVec2& operator*=(ImVec2& a, const ImVec2& b) { a.x *= b.x; a.y *= b.y; return a; }
-inline bool    operator==(const ImVec2& a, const ImVec2& b) { return a.x == b.x && a.y == b.y; }
-inline bool    operator!=(const ImVec2& a, const ImVec2& b) { return a.x != b.x || a.y != b.y; }
-inline ImVec4  operator+(const ImVec4& a, const ImVec4& b) { return ImVec4(a.x + b.x, a.y + b.y, a.z + b.z, a.w + b.w); }
-inline ImVec4  operator-(const ImVec4& a, const ImVec4& b) { return ImVec4(a.x - b.x, a.y - b.y, a.z - b.z, a.w - b.w); }
-inline ImVec4  operator*(const ImVec4& a, const ImVec4& b) { return ImVec4(a.x * b.x, a.y * b.y, a.z * b.z, a.w * b.w); }
-inline bool    operator==(const ImVec4& a, const ImVec4& b) { return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w; }
-inline ImVec2  ImMin(const ImVec2& a, const ImVec2& b) { return ImVec2(ImMin(a.x, b.x), ImMin(a.y, b.y)); }
-inline ImVec2  ImMax(const ImVec2& a, const ImVec2& b) { return ImVec2(ImMax(a.x, b.x), ImMax(a.y, b.y)); }
-inline ImVec2  ImClamp(const ImVec2& v, const ImVec2& low, const ImVec2& high) { return ImMin(ImMax(v, low), high); }
-inline ImVec2  ImTrunc(const ImVec2& v) { return ImVec2(ImTrunc(v.x), ImTrunc(v.y)); }
-inline ImVec2  ImFloor(const ImVec2& v) { return ImVec2(ImFloor(v.x), ImFloor(v.y)); }
-inline ImVec2  ImLerp(const ImVec2& a, const ImVec2& b, float t) { return a + (b - a) * t; }
-inline ImVec2  ImLerp(const ImVec2& a, const ImVec2& b, const ImVec2& t) { return a + (b - a) * t; }
-inline ImVec4  ImLerp(const ImVec4& a, const ImVec4& b, float t) { return ImVec4(ImLerp(a.x, b.x, t), ImLerp(a.y, b.y, t), ImLerp(a.z, b.z, t), ImLerp(a.w, b.w, t)); }
-inline float   ImLengthSqr(const ImVec2& a) { return a.x * a.x + a.y * a.y; }
-inline float   ImDot(const ImVec2& a, const ImVec2& b) { return a.x * b.x + a.y * b.y; }
+  //------------------------------------------------------- numbers
 
-struct ImRect
-{
-    ImVec2 Min, Max;
-    constexpr ImRect() {}
-    constexpr ImRect(const ImVec2& min, const ImVec2& max) : Min(min), Max(max) {}
-    constexpr ImRect(const ImVec4& v) : Min(v.x, v.y), Max(v.z, v.w) {}
-    constexpr ImRect(float x1, float y1, float x2, float y2) : Min(x1, y1), Max(x2, y2) {}
-    ImVec2 GetCenter() const { return ImVec2((Min.x + Max.x) * 0.5f, (Min.y + Max.y) * 0.5f); }
-    ImVec2 GetSize() const { return Max - Min; }
-    float  GetWidth() const { return Max.x - Min.x; }
-    float  GetHeight() const { return Max.y - Min.y; }
-    float  GetArea() const { return GetWidth() * GetHeight(); }
-    ImVec2 GetTL() const { return Min; }
-    ImVec2 GetTR() const { return ImVec2(Max.x, Min.y); }
-    ImVec2 GetBL() const { return ImVec2(Min.x, Max.y); }
-    ImVec2 GetBR() const { return Max; }
-    bool   Contains(const ImVec2& p) const { return p.x >= Min.x && p.y >= Min.y && p.x < Max.x && p.y < Max.y; }
-    bool   Contains(const ImRect& r) const { return r.Min.x >= Min.x && r.Min.y >= Min.y && r.Max.x <= Max.x && r.Max.y <= Max.y; }
-    bool   Overlaps(const ImRect& r) const { return r.Min.y < Max.y && r.Max.y > Min.y && r.Min.x < Max.x && r.Max.x > Min.x; }
-    void   Add(const ImVec2& p) { Min = ImMin(Min, p); Max = ImMax(Max, p); }
-    void   Add(const ImRect& r) { Min = ImMin(Min, r.Min); Max = ImMax(Max, r.Max); }
-    void   Expand(float a) { Expand(ImVec2(a, a)); }
-    void   Expand(const ImVec2& a) { Min -= a; Max += a; }
-    void   Translate(const ImVec2& d) { Min += d; Max += d; }
-    void   ClipWith(const ImRect& r) { Min = ImMax(Min, r.Min); Max = ImMin(Max, r.Max); }         // can turn inside out
-    void   ClipWithFull(const ImRect& r) { Min = ImClamp(Min, r.Min, r.Max); Max = ImClamp(Max, r.Min, r.Max); }
-    bool   IsInverted() const { return Min.x > Max.x || Min.y > Max.y; }
-    ImVec4 ToVec4() const { return ImVec4(Min.x, Min.y, Max.x, Max.y); }
-};
+  template <typename T>
+  inline T min_of(T a, T b) {
+    return a < b ? a : b;
+  }
+  template <typename T>
+  inline T max_of(T a, T b) {
+    return a >= b ? a : b;
+  }
+  template <typename T>
+  inline T clamp_of(T v, T low, T high) {
+    return v < low ? low : v > high ? high : v;
+  }
+  template <typename T>
+  inline T lerp_of(T a, T b, float t) {
+    return (T)(a + (b - a) * t);
+  }
+  inline float saturate(float f) { return f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f; }
+  inline float trunc(float f) { return (float)(int)f; }
+  inline float floor(float f) { return (float)((f >= 0 || (float)(int)f == f) ? (int)f : (int)f - 1); }
+  inline float ceil(float x) { return ceilf(x); }
+  inline float rsqrt(float x) { return 1.0f / sqrtf(x); }
+  constexpr float trunc_(float v) { return (float)(int)v; }
+  constexpr float round(float v) { return (float)(int)(v + 0.5f); }
+  inline int f32_to_int8_sat(float v) { return (int)(saturate(v) * 255.0f + 0.5f); }
 
-ImGuiID     ImHashData(const void* data, size_t size, ImGuiID seed = 0);
-ImGuiID     ImHashStr(const char* text, size_t size = 0, ImGuiID seed = 0);   // begins again at ###
-int         ImTextCharFromUtf8(unsigned int* out, const char* text, const char* end);
-const char* ImTextCharToUtf8(char out[5], unsigned int c);
-int         ImTextCountUtf8BytesFromChar(unsigned int c);
-const char* ImTextFindPreviousUtf8Codepoint(const char* begin, const char* at);
-int         ImFormatString(char* buf, size_t size, const char* fmt, ...) IM_FMTARGS(3);
-int         ImFormatStringV(char* buf, size_t size, const char* fmt, va_list args) IM_FMTLIST(3);
-void        ImStrncpy(char* to, const char* from, size_t size);
-inline bool ImCharIsBlankA(char c) { return c == ' ' || c == '\t'; }
-inline bool ImCharIsBlankW(unsigned int c) { return c == ' ' || c == '\t' || c == 0x3000; }
+  // of each side by itself. The templates above would compare whole vectors
+  inline fan::vec2 min_of(const fan::vec2& a, const fan::vec2& b) { return a.min(b); }
+  inline fan::vec2 max_of(const fan::vec2& a, const fan::vec2& b) { return a.max(b); }
+  inline fan::vec2 clamp_of(const fan::vec2& v, const fan::vec2& low, const fan::vec2& high) { return v.clamp(low, high); }
+  inline fan::vec2 lerp_of(const fan::vec2& a, const fan::vec2& b, const fan::vec2& t) { return a + (b - a) * t; }
+  inline fan::vec2 trunc(const fan::vec2& v) { return fan::vec2(trunc(v.x), trunc(v.y)); }
+  inline fan::vec2 floor(const fan::vec2& v) { return v.floor(); }
 
-//------------------------------------------------------- memory
+  // text that ends with a 0: a literal or any string
+  struct cstr_t {
+    constexpr cstr_t(const char* s) : p(s) {}
+    cstr_t(const std::string& s) : p(s.c_str()) {}
+    constexpr cstr_t(std::string_view s) : p(s.data() ? s.data() : "") {}
+    constexpr operator const char*() const { return p; }
 
-namespace ImGui
-{
-    void* MemAlloc(size_t size);
-    void  MemFree(void* p);
-}
-struct ImNewWrapper {};
-inline void* operator new(size_t, ImNewWrapper, void* p) { return p; }
-inline void  operator delete(void*, ImNewWrapper, void*) {}
-inline void* IM_ALLOC(size_t size) { return ImGui::MemAlloc(size); }
-inline void IM_FREE(void* p) { ImGui::MemFree(p); }
-template <typename T, typename... A> T* IM_NEW(A&&... a) { return new (ImNewWrapper(), ImGui::MemAlloc(sizeof(T))) T((A&&)a...); }
-template <typename T> void IM_DELETE(T* p) { if (p) { p->~T(); ImGui::MemFree(p); } }
+    const char* p;
+  };
 
-// a growing array that moves its elements as bytes
-template <typename T> struct ImVector
-{
-    int Size = 0, Capacity = 0;
-    T*  Data = NULL;
+  id_t hash_data(const void* data, size_t size, id_t seed = 0);
+  id_t hash_str(const char* text, size_t size = 0, id_t seed = 0); // begins again at ###
+  int text_char_from_utf8(unsigned int* out, const char* text, const char* end);
+  const char* text_char_to_utf8(char out[5], unsigned int c);
+  int text_count_utf8_bytes_from_char(unsigned int c);
+  const char* text_find_previous_utf8_codepoint(const char* begin, const char* at);
+  int format_string(char* buf, size_t size, const char* fmt, ...) FAN_GUI_FMTARGS(3);
+  int format_string_v(char* buf, size_t size, const char* fmt, va_list args) FAN_GUI_FMTLIST(3);
+  void copy_text(char* to, const char* from, size_t size);
+  inline bool char_is_blank_a(char c) { return c == ' ' || c == '\t'; }
+  inline bool char_is_blank_w(unsigned int c) { return c == ' ' || c == '\t' || c == 0x3000; }
+
+  //------------------------------------------------------- memory
+
+  void* mem_alloc(size_t size);
+  void mem_free(void* p);
+
+  inline void* allocate(size_t size) { return mem_alloc(size); }
+  inline void release(void* p) { mem_free(p); }
+  template <typename T, typename... A>
+  T* new_(A&&... a) {
+    return new (mem_alloc(sizeof(T))) T((A&&)a...);
+  }
+  template <typename T>
+  void delete_(T* p) {
+    if (p) {
+      p->~T();
+      mem_free(p);
+    }
+  }
+
+  // a growing array that moves its elements as bytes
+  template <typename T>
+  struct vector_t {
+    int size = 0, capacity = 0;
+    T* data = NULL;
     typedef T value_type;
     typedef T* iterator;
     typedef const T* const_iterator;
 
-    ImVector() {}
-    ImVector(const ImVector& other) { operator=(other); }
-    ImVector& operator=(const ImVector& other) { clear(); resize(other.Size); if (other.Data) memcpy((void*)Data, other.Data, (size_t)Size * sizeof(T)); return *this; }
-    ~ImVector() { if (Data) IM_FREE(Data); }
-    void     clear() { if (Data) { Size = Capacity = 0; IM_FREE(Data); Data = NULL; } }
-    void     clear_delete() { for (int i = 0; i < Size; i++) IM_DELETE(Data[i]); clear(); }
-    void     clear_destruct() { for (int i = 0; i < Size; i++) Data[i].~T(); clear(); }
-    bool     empty() const { return Size == 0; }
-    int      size() const { return Size; }
-    int      size_in_bytes() const { return Size * (int)sizeof(T); }
-    T&       operator[](int i) { return Data[i]; }
-    const T& operator[](int i) const { return Data[i]; }
-    T*       begin() { return Data; }
-    const T* begin() const { return Data; }
-    T*       end() { return Data + Size; }
-    const T* end() const { return Data + Size; }
-    T&       front() { return Data[0]; }
-    T&       back() { return Data[Size - 1]; }
-    const T& back() const { return Data[Size - 1]; }
-    void     swap(ImVector& o) { ImSwap(Size, o.Size); ImSwap(Capacity, o.Capacity); ImSwap(Data, o.Data); }
-    int      _grow_capacity(int n) const { const int c = Capacity ? Capacity + Capacity / 2 : 8; return c > n ? c : n; }
-    void     resize(int n) { if (n > Capacity) reserve(_grow_capacity(n)); Size = n; }
-    void     resize(int n, const T& v) { if (n > Capacity) reserve(_grow_capacity(n)); for (int i = Size; i < n; i++) memcpy((void*)&Data[i], &v, sizeof(v)); Size = n; }
-    void     shrink(int n) { Size = n; }
-    void     reserve(int n) { if (n <= Capacity) return; T* d = (T*)IM_ALLOC((size_t)n * sizeof(T)); if (Data) { memcpy((void*)d, Data, (size_t)Size * sizeof(T)); IM_FREE(Data); } Data = d; Capacity = n; }
-    void     push_back(const T& v) { if (Size == Capacity) { T c = v; reserve(_grow_capacity(Size + 1)); memcpy((void*)&Data[Size], &c, sizeof(c)); } else memcpy((void*)&Data[Size], &v, sizeof(v)); Size++; }
-    void     pop_back() { Size--; }
-    void     push_front(const T& v) { insert(Data, v); }
-    T*       erase(const T* it) { const ptrdiff_t at = it - Data; memmove((void*)(Data + at), Data + at + 1, ((size_t)Size - (size_t)at - 1) * sizeof(T)); Size--; return Data + at; }
-    T*       insert(const T* it, const T& v) { const ptrdiff_t at = it - Data; T c = v; if (Size == Capacity) reserve(_grow_capacity(Size + 1)); if (at < Size) memmove((void*)(Data + at + 1), Data + at, ((size_t)Size - (size_t)at) * sizeof(T)); memcpy((void*)&Data[at], &c, sizeof(c)); Size++; return Data + at; }
-    bool     contains(const T& v) const { return find_index(v) >= 0; }
-    int      find_index(const T& v) const { for (int i = 0; i < Size; i++) if (Data[i] == v) return i; return -1; }
-    bool     find_erase(const T& v) { const int i = find_index(v); if (i >= 0) erase(Data + i); return i >= 0; }
-    int      index_from_ptr(const T* it) const { return (int)(it - Data); }
-};
+    vector_t() {}
+    vector_t(const vector_t& other) { operator=(other); }
+    vector_t& operator=(const vector_t& other) {
+      clear();
+      resize(other.size);
+      if (other.data) { memcpy((void*)data, other.data, (size_t)size * sizeof(T)); }
+      return *this;
+    }
+    ~vector_t() {
+      if (data) { release(data); }
+    }
+    void clear() {
+      if (data) {
+        size = capacity = 0;
+        release(data);
+        data = NULL;
+      }
+    }
+    void clear_delete() {
+      for (int i = 0; i < size; i++) { delete_(data[i]); }
+      clear();
+    }
+    bool empty() const { return size == 0; }
+    int size_in_bytes() const { return size * (int)sizeof(T); }
+    T& operator[](int i) { return data[i]; }
+    const T& operator[](int i) const { return data[i]; }
+    T* begin() { return data; }
+    const T* begin() const { return data; }
+    T* end() { return data + size; }
+    const T* end() const { return data + size; }
+    T& front() { return data[0]; }
+    T& back() { return data[size - 1]; }
+    const T& back() const { return data[size - 1]; }
+    void swap(vector_t& o) {
+      std::swap(size, o.size);
+      std::swap(capacity, o.capacity);
+      std::swap(data, o.data);
+    }
+    int _grow_capacity(int n) const {
+      const int c = capacity ? capacity + capacity / 2 : 8;
+      return c > n ? c : n;
+    }
+    void resize(int n) {
+      if (n > capacity) { reserve(_grow_capacity(n)); }
+      size = n;
+    }
+    void resize(int n, const T& v) {
+      if (n > capacity) { reserve(_grow_capacity(n)); }
+      for (int i = size; i < n; i++) { memcpy((void*)&data[i], &v, sizeof(v)); }
+      size = n;
+    }
+    void shrink(int n) { size = n; }
+    void reserve(int n) {
+      if (n <= capacity) { return; }
+      T* d = (T*)allocate((size_t)n * sizeof(T));
+      if (data) {
+        memcpy((void*)d, data, (size_t)size * sizeof(T));
+        release(data);
+      }
+      data = d;
+      capacity = n;
+    }
+    void push_back(const T& v) {
+      if (size == capacity) {
+        T c = v;
+        reserve(_grow_capacity(size + 1));
+        memcpy((void*)&data[size], &c, sizeof(c));
+      }
+      else { memcpy((void*)&data[size], &v, sizeof(v)); }
+      size++;
+    }
+    void pop_back() { size--; }
+    void push_front(const T& v) { insert(data, v); }
+    T* erase(const T* it) {
+      const ptrdiff_t at = it - data;
+      memmove((void*)(data + at), data + at + 1, ((size_t)size - (size_t)at - 1) * sizeof(T));
+      size--;
+      return data + at;
+    }
+    T* insert(const T* it, const T& v) {
+      const ptrdiff_t at = it - data;
+      T c = v;
+      if (size == capacity) { reserve(_grow_capacity(size + 1)); }
+      if (at < size) { memmove((void*)(data + at + 1), data + at, ((size_t)size - (size_t)at) * sizeof(T)); }
+      memcpy((void*)&data[at], &c, sizeof(c));
+      size++;
+      return data + at;
+    }
+    bool contains(const T& v) const { return find_index(v) >= 0; }
+    int find_index(const T& v) const {
+      for (int i = 0; i < size; i++) {
+        if (data[i] == v) { return i; }
+      }
+      return -1;
+    }
+    bool find_erase(const T& v) {
+      const int i = find_index(v);
+      if (i >= 0) { erase(data + i); }
+      return i >= 0;
+    }
+    int index_from_ptr(const T* it) const { return (int)(it - data); }
+  };
 
-// small values kept per id
-struct ImGuiStorage
-{
-    struct Pair { ImGuiID Key; union { int I; float F; void* P; }; };
-    ImVector<Pair> Data;                         // sorted by key
+  // small values kept per id
+  struct storage_t {
+    struct pair_t {
+      id_t key;
+      union {
+        int I;
+        float F;
+        void* P;
+      };
+    };
+    vector_t<pair_t> data; // sorted by key
 
-    Pair*  Find(ImGuiID key) const;              // null when it was never set
-    Pair*  Make(ImGuiID key, bool* added);
-    void   Clear() { Data.clear(); }
-    int    GetInt(ImGuiID key, int v = 0) const { Pair* p = Find(key); return p ? p->I : v; }
-    bool   GetBool(ImGuiID key, bool v = false) const { return GetInt(key, v) != 0; }
-    float  GetFloat(ImGuiID key, float v = 0.0f) const { Pair* p = Find(key); return p ? p->F : v; }
-    void*  GetVoidPtr(ImGuiID key) const { Pair* p = Find(key); return p ? p->P : NULL; }
-    void   SetInt(ImGuiID key, int v) { bool added; Make(key, &added)->I = v; }
-    void   SetBool(ImGuiID key, bool v) { SetInt(key, v ? 1 : 0); }
-    void   SetFloat(ImGuiID key, float v) { bool added; Make(key, &added)->F = v; }
-    void   SetVoidPtr(ImGuiID key, void* v) { bool added; Make(key, &added)->P = v; }
-    int*   GetIntRef(ImGuiID key, int v = 0) { bool added; Pair* p = Make(key, &added); if (added) p->I = v; return &p->I; }
-    bool*  GetBoolRef(ImGuiID key, bool v = false) { return (bool*)GetIntRef(key, v ? 1 : 0); }
-    float* GetFloatRef(ImGuiID key, float v = 0.0f) { bool added; Pair* p = Make(key, &added); if (added) p->F = v; return &p->F; }
-    void** GetVoidPtrRef(ImGuiID key, void* v = NULL) { bool added; Pair* p = Make(key, &added); if (added) p->P = v; return &p->P; }
-};
+    pair_t* find(id_t key) const; // null when it was never set
+    pair_t* make(id_t key, bool* added);
+    void clear() { data.clear(); }
+    int get_int(id_t key, int v = 0) const {
+      pair_t* p = find(key);
+      return p ? p->I : v;
+    }
+    bool get_bool(id_t key, bool v = false) const { return get_int(key, v) != 0; }
+    float get_float(id_t key, float v = 0.0f) const {
+      pair_t* p = find(key);
+      return p ? p->F : v;
+    }
+    void* get_void_ptr(id_t key) const {
+      pair_t* p = find(key);
+      return p ? p->P : NULL;
+    }
+    void set_int(id_t key, int v) {
+      bool added;
+      make(key, &added)->I = v;
+    }
+    void set_bool(id_t key, bool v) { set_int(key, v ? 1 : 0); }
+    void set_float(id_t key, float v) {
+      bool added;
+      make(key, &added)->F = v;
+    }
+    void set_void_ptr(id_t key, void* v) {
+      bool added;
+      make(key, &added)->P = v;
+    }
+    int* get_int_ref(id_t key, int v = 0) {
+      bool added;
+      pair_t* p = make(key, &added);
+      if (added) { p->I = v; }
+      return &p->I;
+    }
+    float* get_float_ref(id_t key, float v = 0.0f) {
+      bool added;
+      pair_t* p = make(key, &added);
+      if (added) { p->F = v; }
+      return &p->F;
+    }
+    void** get_void_ptr_ref(id_t key, void* v = NULL) {
+      bool added;
+      pair_t* p = make(key, &added);
+      if (added) { p->P = v; }
+      return &p->P;
+    }
+  };
 
-//======================================================= draw list
-// What a gui window draws: a list of shapes, each one 64 bytes. The gpu makes four corners of every one and the shader
-// (gui.vert, gui.frag) works out round corners and soft edges, so a rounded box costs as much as a letter.
+  //======================================================= draw list
+  // What a gui window draws: a list of shapes, each one 64 bytes. The gpu makes four corners of every one and the shader
+  // (gui.vert, gui.frag) works out round corners and soft edges, so a rounded box costs as much as a letter.
 
-enum ImDrawShapeKind_
-{
-    ImDrawShape_Box        = 0,       // p[0] to p[1], hard edges
-    ImDrawShape_RoundBox   = 1,       // p[0] to p[1], p[2] = (radius, thickness; 0: filled). Bits 8-11: which corners are round
-    ImDrawShape_Line       = 2,       // p[0], p[1]: both sides of its start, p[2], p[3]: of its end. uv = (their distance from the middle, half the thickness). col to col2
-    ImDrawShape_Triangle   = 3,       // p[0..2], col, col2, col3. With a picture: p[3], uv.xy, uv.zw are where in it
-    ImDrawShape_Image      = 4,       // p[0..3]: top left, top right, bottom left, bottom right. uv: from, to
-    ImDrawShape_RoundImage = 5,       // as RoundBox, uv: from, to
-    ImDrawShape_SoftSpot   = 6,       // p[0] to p[1], full in the middle and nothing at the edge
-    ImDrawShape_KindMask   = 15,
-    ImDrawShape_Textured   = 16,
-    ImDrawShape_Letter     = 32,      // from the font atlas, uv in its pixels
-    ImDrawShape_Grey       = 64,      // a letter without its colour fringes, for outlines
-    ImDrawShape_Colored    = 128,     // a letter with its own colours
-    ImDrawShape_Corners    = 8        // shift
-};
+  enum draw_shape_kind_e {
+    draw_shape_box = 0, // p[0] to p[1], hard edges
+    draw_shape_round_box = 1, // p[0] to p[1], p[2] = (radius, thickness; 0: filled). Bits 8-11: which corners are round
+    draw_shape_line =
+      2, // p[0], p[1]: both sides of its start, p[2], p[3]: of its end. uv = (their distance from the middle, half the thickness). col to col2
+    draw_shape_triangle = 3, // p[0..2], col, col2, col3. With a picture: p[3], uv.xy, uv.zw are where in it
+    draw_shape_image = 4, // p[0..3]: top left, top right, bottom left, bottom right. uv: from, to
+    draw_shape_round_image = 5, // as RoundBox, uv: from, to
+    draw_shape_soft_spot = 6, // p[0] to p[1], full in the middle and nothing at the edge
+    draw_shape_kind_mask = 15,
+    draw_shape_textured = 16,
+    draw_shape_letter = 32, // from the font atlas, uv in its pixels
+    draw_shape_grey = 64, // a letter without its colour fringes, for outlines
+    draw_shape_colored = 128, // a letter with its own colours
+    draw_shape_corners = 8 // shift
+  };
 
-struct ImDrawShape
-{
-    ImVec2  p[4];
-    ImVec4  uv;
-    ImU32   col, col2, col3, kind;
-};
+  struct draw_shape_t {
+    fan::vec2 p[4]{};
+    fan::vec4 uv{};
+    std::uint32_t col, col2, col3, kind;
+  };
 
-typedef void (*ImDrawCallback)(const ImDrawList* parent_list, const ImDrawCmd* cmd);
-inline const ImDrawCallback ImDrawCallback_ResetRenderState = (ImDrawCallback)(intptr_t)-8;
+  typedef void (*draw_callback)(const draw_list_t* parent_list, const draw_cmd_t* cmd);
+  inline const draw_callback draw_callback_reset_render_state = (draw_callback)(intptr_t)-8;
 
-// shapes with the same clipping and picture: one draw call
-struct ImDrawCmd
-{
-    ImVec4          ClipRect;
-    ImTextureID     TextureId;
-    unsigned int    FirstShape;
-    unsigned int    ElemCount;        // shapes
-    ImDrawCallback  UserCallback;
-    void*           UserCallbackData;
+  // shapes with the same clipping and picture: one draw call
+  struct draw_cmd_t {
+    fan::vec4 clip_rect{};
+    texture_id_t texture_id;
+    unsigned int first_shape;
+    unsigned int elem_count; // shapes
+    draw_callback user_callback;
 
-    ImDrawCmd() { memset(this, 0, sizeof(*this)); }
-    inline ImTextureID GetTexID() const { return TextureId; }
-};
+    draw_cmd_t() { memset(this, 0, sizeof(*this)); }
+    inline texture_id_t get_tex_id() const { return texture_id; }
+  };
 
-struct ImDrawCmdHeader
-{
-    ImVec4          ClipRect;
-    ImTextureID     TextureId;
-};
+  struct draw_cmd_header_t {
+    fan::vec4 clip_rect{};
+    texture_id_t texture_id;
+  };
 
-struct ImDrawChannel
-{
-    ImVector<ImDrawCmd>         _CmdBuffer;
-    ImVector<ImDrawShape>       _Shapes;
-};
+  struct draw_channel_t {
+    vector_t<draw_cmd_t> _CmdBuffer;
+    vector_t<draw_shape_t> _Shapes;
+  };
 
-// layers drawn out of order: tables and columns
-struct ImDrawListSplitter
-{
-    int                         _Current;
-    int                         _Count;
-    ImVector<ImDrawChannel>     _Channels;    // never shrinks
+  // layers drawn out of order: tables and columns
+  struct draw_list_splitter_t {
+    int _Current;
+    int _Count;
+    vector_t<draw_channel_t> _Channels; // never shrinks
 
-    inline ImDrawListSplitter()  { memset(this, 0, sizeof(*this)); }
-    inline ~ImDrawListSplitter() { ClearFreeMemory(); }
-    inline void                 Clear() { _Current = 0; _Count = 1; }
-    void              ClearFreeMemory();
-    void              Split(ImDrawList* draw_list, int count);
-    void              Merge(ImDrawList* draw_list);
-    void              SetCurrentChannel(ImDrawList* draw_list, int channel_idx);
-};
+    inline draw_list_splitter_t() { memset(this, 0, sizeof(*this)); }
+    inline ~draw_list_splitter_t() { clear_free_memory(); }
+    inline void clear() {
+      _Current = 0;
+      _Count = 1;
+    }
+    void clear_free_memory();
+    void split(draw_list_t* draw_list, int count);
+    void merge(draw_list_t* draw_list);
+    void set_current_channel(draw_list_t* draw_list, int channel_idx);
+  };
 
-enum ImDrawFlags_
-{
-    ImDrawFlags_None                        = 0,
-    ImDrawFlags_Closed                      = 1 << 0,
-    ImDrawFlags_RoundCornersTopLeft         = 1 << 4,
-    ImDrawFlags_RoundCornersTopRight        = 1 << 5,
-    ImDrawFlags_RoundCornersBottomLeft      = 1 << 6,
-    ImDrawFlags_RoundCornersBottomRight     = 1 << 7,
-    ImDrawFlags_RoundCornersNone            = 1 << 8,
-    ImDrawFlags_RoundCornersTop             = ImDrawFlags_RoundCornersTopLeft | ImDrawFlags_RoundCornersTopRight,
-    ImDrawFlags_RoundCornersBottom          = ImDrawFlags_RoundCornersBottomLeft | ImDrawFlags_RoundCornersBottomRight,
-    ImDrawFlags_RoundCornersLeft            = ImDrawFlags_RoundCornersBottomLeft | ImDrawFlags_RoundCornersTopLeft,
-    ImDrawFlags_RoundCornersRight           = ImDrawFlags_RoundCornersBottomRight | ImDrawFlags_RoundCornersTopRight,
-    ImDrawFlags_RoundCornersAll             = ImDrawFlags_RoundCornersTop | ImDrawFlags_RoundCornersBottom,
-    ImDrawFlags_RoundCornersDefault_        = ImDrawFlags_RoundCornersAll,
-    ImDrawFlags_RoundCornersMask_           = ImDrawFlags_RoundCornersAll | ImDrawFlags_RoundCornersNone,
-};
+  enum draw_flags_e {
+    draw_flags_none = 0,
+    draw_flags_closed = 1 << 0,
+    draw_flags_round_corners_top_left = 1 << 4,
+    draw_flags_round_corners_top_right = 1 << 5,
+    draw_flags_round_corners_bottom_left = 1 << 6,
+    draw_flags_round_corners_bottom_right = 1 << 7,
+    draw_flags_round_corners_none = 1 << 8,
+    draw_flags_round_corners_top = draw_flags_round_corners_top_left | draw_flags_round_corners_top_right,
+    draw_flags_round_corners_bottom = draw_flags_round_corners_bottom_left | draw_flags_round_corners_bottom_right,
+    draw_flags_round_corners_left = draw_flags_round_corners_bottom_left | draw_flags_round_corners_top_left,
+    draw_flags_round_corners_right = draw_flags_round_corners_bottom_right | draw_flags_round_corners_top_right,
+    draw_flags_round_corners_all = draw_flags_round_corners_top | draw_flags_round_corners_bottom,
+    draw_flags_round_corners_default_e = draw_flags_round_corners_all,
+    draw_flags_round_corners_mask = draw_flags_round_corners_all | draw_flags_round_corners_none,
+  };
 
-enum ImDrawListFlags_
-{
-    ImDrawListFlags_None                    = 0,
-    ImDrawListFlags_AntiAliasedLines        = 1 << 0,
-    ImDrawListFlags_AntiAliasedLinesUseTex  = 1 << 1,
-    ImDrawListFlags_AntiAliasedFill         = 1 << 2,
-    ImDrawListFlags_AllowVtxOffset          = 1 << 3,
-};
+  enum draw_list_flags_e {
+    draw_list_flags_none = 0,
+    draw_list_flags_anti_aliased_lines = 1 << 0,
+    draw_list_flags_anti_aliased_lines_use_tex = 1 << 1,
+    draw_list_flags_anti_aliased_fill = 1 << 2,
+    draw_list_flags_allow_vtx_offset = 1 << 3,
+  };
 
-struct ImDrawListSharedData
-{
-    ImFont*          Font;
-    float            FontSize, FontScale, CurveTessellationTol, CircleSegmentMaxError;
-    ImVec4           ClipRectFullscreen;
-    ImDrawListFlags  InitialFlags;
-    ImVector<ImVec2> TempBuffer;
-    ImDrawListSharedData();
-    void SetCircleTessellationMaxError(float max_error);
-};
+  struct draw_list_shared_data_t {
+    font_t* font;
+    float font_size, font_scale, CurveTessellationTol, circle_segment_max_error;
+    fan::vec4 clip_rect_fullscreen{};
+    draw_list_flags_t initial_flags;
+    vector_t<fan::vec2> temp_buffer;
+    draw_list_shared_data_t();
+    void set_circle_tessellation_max_error(float max_error);
+  };
 
-struct ImDrawList
-{
-    ImVector<ImDrawCmd>     CmdBuffer;
-    ImVector<ImDrawShape>   Shapes;
-    ImDrawListFlags         Flags;
+  struct draw_list_t {
+    vector_t<draw_cmd_t> cmd_buffer;
+    vector_t<draw_shape_t> shapes;
+    draw_list_flags_t flags;
 
-    ImDrawListSharedData*   _Data;
-    ImVector<ImVec2>        _Path;
-    ImDrawCmdHeader         _CmdHeader;
-    ImDrawListSplitter      _Splitter;
-    ImVector<ImVec4>        _ClipRectStack;
-    ImVector<ImTextureID>   _TextureIdStack;
-    ImU32                   _LetterFlags;
-    const char*             _OwnerName;
+    draw_list_shared_data_t* _Data;
+    vector_t<fan::vec2> _Path;
+    draw_cmd_header_t _CmdHeader;
+    draw_list_splitter_t _Splitter;
+    vector_t<fan::vec4> _ClipRectStack;
+    vector_t<texture_id_t> _TextureIdStack;
+    std::uint32_t _LetterFlags;
+    const char* _OwnerName;
 
-    ImDrawList(ImDrawListSharedData* shared_data) { memset((void*)this, 0, sizeof(*this)); _Data = shared_data; }
-    ~ImDrawList() { _ClearFreeMemory(); }
+    draw_list_t(draw_list_shared_data_t* shared_data) {
+      memset((void*)this, 0, sizeof(*this));
+      _Data = shared_data;
+    }
+    ~draw_list_t() { _ClearFreeMemory(); }
 
-    void  PushClipRect(const ImVec2& clip_rect_min, const ImVec2& clip_rect_max, bool intersect_with_current_clip_rect = false);
-    void  PushClipRectFullScreen();
-    void  PopClipRect();
-    void  PushTextureID(ImTextureID texture_id);
-    void  PopTextureID();
-    inline ImVec2   GetClipRectMin() const { const ImVec4& cr = _ClipRectStack.back(); return ImVec2(cr.x, cr.y); }
-    inline ImVec2   GetClipRectMax() const { const ImVec4& cr = _ClipRectStack.back(); return ImVec2(cr.z, cr.w); }
+    void push_clip_rect(
+      const fan::vec2& clip_rect_min, const fan::vec2& clip_rect_max, bool intersect_with_current_clip_rect = false);
+    void push_clip_rect_full_screen();
+    void pop_clip_rect();
+    void push_texture_id(texture_id_t texture_id);
+    void pop_texture_id();
+    inline fan::vec2 get_clip_rect_min() const {
+      const fan::vec4& cr = _ClipRectStack.back();
+      return fan::vec2(cr.x, cr.y);
+    }
 
     // num_segments: 0 for smooth, under 12 gives a polygon
-    void  AddLine(const ImVec2& p1, const ImVec2& p2, ImU32 col, float thickness = 1.0f);
-    void  AddRect(const ImVec2& p_min, const ImVec2& p_max, ImU32 col, float rounding = 0.0f, ImDrawFlags flags = 0, float thickness = 1.0f);
-    void  AddRectFilled(const ImVec2& p_min, const ImVec2& p_max, ImU32 col, float rounding = 0.0f, ImDrawFlags flags = 0);
-    void  AddRectFilledMultiColor(const ImVec2& p_min, const ImVec2& p_max, ImU32 col_upr_left, ImU32 col_upr_right, ImU32 col_bot_right, ImU32 col_bot_left);
-    void  AddQuad(const ImVec2& p1, const ImVec2& p2, const ImVec2& p3, const ImVec2& p4, ImU32 col, float thickness = 1.0f);
-    void  AddQuadFilled(const ImVec2& p1, const ImVec2& p2, const ImVec2& p3, const ImVec2& p4, ImU32 col);
-    void  AddTriangle(const ImVec2& p1, const ImVec2& p2, const ImVec2& p3, ImU32 col, float thickness = 1.0f);
-    void  AddTriangleFilled(const ImVec2& p1, const ImVec2& p2, const ImVec2& p3, ImU32 col);
-    void  AddTriangleFilledMultiColor(const ImVec2& p1, const ImVec2& p2, const ImVec2& p3, ImU32 col1, ImU32 col2, ImU32 col3); // hard edges
-    void  AddCircle(const ImVec2& center, float radius, ImU32 col, int num_segments = 0, float thickness = 1.0f);
-    void  AddCircleFilled(const ImVec2& center, float radius, ImU32 col, int num_segments = 0);
-    void  AddSoftSpot(const ImVec2& center, const ImVec2& radius, ImU32 col);
-    void  AddNgon(const ImVec2& center, float radius, ImU32 col, int num_segments, float thickness = 1.0f);
-    void  AddNgonFilled(const ImVec2& center, float radius, ImU32 col, int num_segments);
-    void  AddEllipse(const ImVec2& center, const ImVec2& radius, ImU32 col, float rot = 0.0f, int num_segments = 0, float thickness = 1.0f);
-    void  AddEllipseFilled(const ImVec2& center, const ImVec2& radius, ImU32 col, float rot = 0.0f, int num_segments = 0);
-    void  AddText(const ImVec2& pos, ImU32 col, const char* text_begin, const char* text_end = NULL);
-    void  AddText(ImFont* font, float font_size, const ImVec2& pos, ImU32 col, const char* text_begin, const char* text_end = NULL, float wrap_width = 0.0f, const ImVec4* cpu_fine_clip_rect = NULL);
-    void  AddBezierCubic(const ImVec2& p1, const ImVec2& p2, const ImVec2& p3, const ImVec2& p4, ImU32 col, float thickness, int num_segments = 0);
-    void  AddBezierQuadratic(const ImVec2& p1, const ImVec2& p2, const ImVec2& p3, ImU32 col, float thickness, int num_segments = 0);
+    void add_line(const fan::vec2& p1, const fan::vec2& p2, std::uint32_t col, float thickness = 1.0f);
+    void add_rect(const fan::vec2& p_min, const fan::vec2& p_max, std::uint32_t col, float rounding = 0.0f,
+      draw_flags_t flags = 0, float thickness = 1.0f);
+    void add_rect_filled(
+      const fan::vec2& p_min, const fan::vec2& p_max, std::uint32_t col, float rounding = 0.0f, draw_flags_t flags = 0);
+    void add_rect_filled_multi_color(const fan::vec2& p_min, const fan::vec2& p_max, std::uint32_t col_upr_left,
+      std::uint32_t col_upr_right, std::uint32_t col_bot_right, std::uint32_t col_bot_left);
+    void add_triangle(const fan::vec2& p1, const fan::vec2& p2, const fan::vec2& p3, std::uint32_t col, float thickness = 1.0f);
+    void add_triangle_filled(const fan::vec2& p1, const fan::vec2& p2, const fan::vec2& p3, std::uint32_t col);
+    void add_triangle_filled_multi_color(const fan::vec2& p1, const fan::vec2& p2, const fan::vec2& p3, std::uint32_t col1,
+      std::uint32_t col2, std::uint32_t col3); // hard edges
+    void add_circle(const fan::vec2& center, float radius, std::uint32_t col, int num_segments = 0, float thickness = 1.0f);
+    void add_circle_filled(const fan::vec2& center, float radius, std::uint32_t col, int num_segments = 0);
+    void add_soft_spot(const fan::vec2& center, const fan::vec2& radius, std::uint32_t col);
+    void add_ngon(const fan::vec2& center, float radius, std::uint32_t col, int num_segments, float thickness = 1.0f);
+    void add_ngon_filled(const fan::vec2& center, float radius, std::uint32_t col, int num_segments);
+    void add_text(const fan::vec2& pos, std::uint32_t col, const char* text_begin, const char* text_end = NULL);
+    void add_text(font_t* font, float font_size, const fan::vec2& pos, std::uint32_t col, const char* text_begin,
+      const char* text_end = NULL, float wrap_width = 0.0f, const fan::vec4* cpu_fine_clip_rect = NULL);
+    void add_bezier_quadratic(
+      const fan::vec2& p1, const fan::vec2& p2, const fan::vec2& p3, std::uint32_t col, float thickness, int num_segments = 0);
 
     // filled ones are clockwise
-    void  AddPolyline(const ImVec2* points, int num_points, ImU32 col, ImDrawFlags flags, float thickness);
-    void  AddConvexPolyFilled(const ImVec2* points, int num_points, ImU32 col);
-    void  AddConcavePolyFilled(const ImVec2* points, int num_points, ImU32 col);
+    void add_polyline(const fan::vec2* points, int num_points, std::uint32_t col, draw_flags_t flags, float thickness);
+    void add_convex_poly_filled(const fan::vec2* points, int num_points, std::uint32_t col);
+    void add_concave_poly_filled(const fan::vec2* points, int num_points, std::uint32_t col);
 
-    void  AddImage(ImTextureID user_texture_id, const ImVec2& p_min, const ImVec2& p_max, const ImVec2& uv_min = ImVec2(0, 0), const ImVec2& uv_max = ImVec2(1, 1), ImU32 col = IM_COL32_WHITE);
-    void  AddImageQuad(ImTextureID user_texture_id, const ImVec2& p1, const ImVec2& p2, const ImVec2& p3, const ImVec2& p4, const ImVec2& uv1 = ImVec2(0, 0), const ImVec2& uv2 = ImVec2(1, 0), const ImVec2& uv3 = ImVec2(1, 1), const ImVec2& uv4 = ImVec2(0, 1), ImU32 col = IM_COL32_WHITE);
-    void  AddImageRounded(ImTextureID user_texture_id, const ImVec2& p_min, const ImVec2& p_max, const ImVec2& uv_min, const ImVec2& uv_max, ImU32 col, float rounding, ImDrawFlags flags = 0);
+    void add_image(texture_id_t user_texture_id, const fan::vec2& p_min, const fan::vec2& p_max,
+      const fan::vec2& uv_min = fan::vec2(0, 0), const fan::vec2& uv_max = fan::vec2(1, 1), std::uint32_t col = col32_white);
+    void add_image_quad(texture_id_t user_texture_id, const fan::vec2& p1, const fan::vec2& p2, const fan::vec2& p3,
+      const fan::vec2& p4, const fan::vec2& uv1 = fan::vec2(0, 0), const fan::vec2& uv2 = fan::vec2(1, 0),
+      const fan::vec2& uv3 = fan::vec2(1, 1), const fan::vec2& uv4 = fan::vec2(0, 1), std::uint32_t col = col32_white);
+    void add_image_rounded(texture_id_t user_texture_id, const fan::vec2& p_min, const fan::vec2& p_max, const fan::vec2& uv_min,
+      const fan::vec2& uv_max, std::uint32_t col, float rounding, draw_flags_t flags = 0);
 
-    inline    void  PathClear()                                                 { _Path.Size = 0; }
-    inline    void  PathLineTo(const ImVec2& pos)                               { _Path.push_back(pos); }
-    inline    void  PathLineToMergeDuplicate(const ImVec2& pos)                 { if (_Path.Size == 0 || memcmp(&_Path.Data[_Path.Size - 1], &pos, 8) != 0) _Path.push_back(pos); }
-    inline    void  PathFillConvex(ImU32 col)                                   { AddConvexPolyFilled(_Path.Data, _Path.Size, col); _Path.Size = 0; }
-    inline    void  PathFillConcave(ImU32 col)                                  { AddConcavePolyFilled(_Path.Data, _Path.Size, col); _Path.Size = 0; }
-    inline    void  PathStroke(ImU32 col, ImDrawFlags flags = 0, float thickness = 1.0f) { AddPolyline(_Path.Data, _Path.Size, col, flags, thickness); _Path.Size = 0; }
-    void  PathArcTo(const ImVec2& center, float radius, float a_min, float a_max, int num_segments = 0);
-    void  PathArcToFast(const ImVec2& center, float radius, int a_min_of_12, int a_max_of_12);
-    void  PathEllipticalArcTo(const ImVec2& center, const ImVec2& radius, float rot, float a_min, float a_max, int num_segments = 0);
-    void  PathBezierCubicCurveTo(const ImVec2& p2, const ImVec2& p3, const ImVec2& p4, int num_segments = 0);
-    void  PathBezierQuadraticCurveTo(const ImVec2& p2, const ImVec2& p3, int num_segments = 0);
-    void  PathRect(const ImVec2& rect_min, const ImVec2& rect_max, float rounding = 0.0f, ImDrawFlags flags = 0);
+    inline void path_line_to(const fan::vec2& pos) { _Path.push_back(pos); }
+    inline void path_fill_convex(std::uint32_t col) {
+      add_convex_poly_filled(_Path.data, _Path.size, col);
+      _Path.size = 0;
+    }
+    inline void path_stroke(std::uint32_t col, draw_flags_t flags = 0, float thickness = 1.0f) {
+      add_polyline(_Path.data, _Path.size, col, flags, thickness);
+      _Path.size = 0;
+    }
+    void path_arc_to(const fan::vec2& center, float radius, float a_min, float a_max, int num_segments = 0);
+    void path_arc_to_fast(const fan::vec2& center, float radius, int a_min_of_12, int a_max_of_12);
+    void path_elliptical_arc_to(
+      const fan::vec2& center, const fan::vec2& radius, float rot, float a_min, float a_max, int num_segments = 0);
+    void path_bezier_quadratic_curve_to(const fan::vec2& p2, const fan::vec2& p3, int num_segments = 0);
+    void path_rect(const fan::vec2& rect_min, const fan::vec2& rect_max, float rounding = 0.0f, draw_flags_t flags = 0);
 
-    void  AddCallback(ImDrawCallback callback, void* userdata);
-    void  AddDrawCmd();
-    inline void     ChannelsSplit(int count)    { _Splitter.Split(this, count); }
-    inline void     ChannelsMerge()             { _Splitter.Merge(this); }
-    inline void     ChannelsSetCurrent(int n)   { _Splitter.SetCurrentChannel(this, n); }
+    void add_draw_cmd();
+    inline void channels_split(int count) { _Splitter.split(this, count); }
+    inline void channels_merge() { _Splitter.merge(this); }
+    inline void channels_set_current(int n) { _Splitter.set_current_channel(this, n); }
 
     // the shape to fill in
-    inline ImDrawShape* AddShape(ImU32 kind, ImU32 col)
-    {
-        if (Shapes.Size == Shapes.Capacity)
-            Shapes.reserve(Shapes._grow_capacity(Shapes.Size + 1));
-        ImDrawShape* s = &Shapes.Data[Shapes.Size++];
-        s->col = col;
-        s->kind = kind;
-        CmdBuffer.Data[CmdBuffer.Size - 1].ElemCount++;
-        return s;
+    inline draw_shape_t* add_shape(std::uint32_t kind, std::uint32_t col) {
+      if (shapes.size == shapes.capacity) { shapes.reserve(shapes._grow_capacity(shapes.size + 1)); }
+      draw_shape_t* s = &shapes.data[shapes.size++];
+      s->col = col;
+      s->kind = kind;
+      cmd_buffer.data[cmd_buffer.size - 1].elem_count++;
+      return s;
     }
-    inline void     AddImageShape(const ImVec2& a, const ImVec2& b, const ImVec4& uv, ImU32 col, ImU32 flags = 0)
-    {
-        ImDrawShape* s = AddShape(ImDrawShape_Image | ImDrawShape_Textured | flags, col);
-        s->p[0] = a; s->p[1] = ImVec2(b.x, a.y); s->p[2] = ImVec2(a.x, b.y); s->p[3] = b;
-        s->uv = uv;
+    inline void add_image_shape(
+      const fan::vec2& a, const fan::vec2& b, const fan::vec4& uv, std::uint32_t col, std::uint32_t flags = 0) {
+      draw_shape_t* s = add_shape(draw_shape_image | draw_shape_textured | flags, col);
+      s->p[0] = a;
+      s->p[1] = fan::vec2(b.x, a.y);
+      s->p[2] = fan::vec2(a.x, b.y);
+      s->p[3] = b;
+      s->uv = uv;
     }
     // of the shapes from 'first' on
-    void  FadeShapes(int first, float alpha);
-    void  RotateShapes(int first, const ImVec2& pivot_in, float cos_a, float sin_a, const ImVec2& pivot_out); // lines, triangles, letters
+    void fade_shapes(int first, float alpha);
+    void rotate_shapes(
+      int first, const fan::vec2& pivot_in, float cos_a, float sin_a, const fan::vec2& pivot_out); // lines, triangles, letters
 
-    void  _ResetForNewFrame();
-    void  _ClearFreeMemory();
-    void  _PopUnusedDrawCmd();
-    void  _TryMergeDrawCmds();
-    void  _SetTextureID(ImTextureID texture_id);
-    void  _OnChangedHeader();
-    void  _FillPoly(const ImVec2* points, int num_points, ImU32 col, bool concave);
-    int   _CalcCircleAutoSegmentCount(float radius) const;
-};
+    void _ResetForNewFrame();
+    void _ClearFreeMemory();
+    void _PopUnusedDrawCmd();
+    void _TryMergeDrawCmds();
+    void _SetTextureID(texture_id_t texture_id);
+    void _OnChangedHeader();
+    void _FillPoly(const fan::vec2* points, int num_points, std::uint32_t col, bool concave);
+    int _CalcCircleAutoSegmentCount(float radius) const;
+  };
 
-struct ImDrawData
-{
-    bool                Valid;
-    int                 CmdListsCount;
-    int                 TotalShapes;
-    ImVector<ImDrawList*> CmdLists;
-    ImVec2              DisplayPos;
-    ImVec2              DisplaySize;
-    ImVec2              FramebufferScale;
-    ImGuiViewport*      OwnerViewport;
+  struct draw_data_t {
+    bool valid;
+    int cmd_lists_count;
+    int total_shapes;
+    vector_t<draw_list_t*> cmd_lists;
+    fan::vec2 display_pos{};
+    fan::vec2 DisplaySize{};
+    fan::vec2 framebuffer_scale{};
+    viewport_t* owner_viewport;
 
-    ImDrawData()    { Clear(); }
-    void  Clear();
-    void  AddDrawList(ImDrawList* draw_list);
-};
+    draw_data_t() { clear(); }
+    void clear();
+  };
 
-//======================================================= font
-// Letters. A font is a font file at one size; each letter is drawn into the shared picture (the atlas) when it is first
-// needed, by the function the program gives (font_files.h).
+  //======================================================= font
+  // Letters. A font is a font file at one size; each letter is drawn into the shared picture (the atlas) when it is first
+  // needed, by the function the program gives (font_files.h).
 
-struct ImFontGlyph
-{
-    ImU32   Codepoint;
-    bool    Colored, Visible;
-    float   AdvanceX;
-    float   X0, Y0, X1, Y1;           // from the top left of the line
-    float   U0, V0, U1, V1;           // in the atlas, in its pixels: it can grow and these stay
-};
+  struct font_glyph_t {
+    std::uint32_t codepoint;
+    bool colored, visible;
+    float advance_x;
+    float x0, y0, x1, y1; // from the top left of the line
+    float u0, v0, u1, v1; // in the atlas, in its pixels: it can grow and these stay
+  };
 
-struct ImFont
-{
-    float                   FontSize;           // height of a line
-    float                   Scale;
-    float                   Ascent, Descent;    // from the line's top to the base line, from there down (below 0)
-    float                   Density;            // real pixels per unit
-    int                     Family;             // which files, the program's own number
-    ImWchar                 Only;               // not 0: every character is drawn as this one (passwords)
-    ImFont*                 OnlyFrom;
-    ImFontAtlas*            ContainerAtlas;
-    ImWchar                 EllipsisChar;
-    short                   EllipsisCharCount;
-    float                   EllipsisWidth, EllipsisCharStep;
-    ImVector<ImFontGlyph>   Glyphs;
-    ImU16*                  Pages[0x200];       // for each 256 characters, where they are in Glyphs, see Find
+  struct font_t {
+    float font_size; // height of a line
+    float scale;
+    float ascent, descent; // from the line's top to the base line, from there down (below 0)
+    float density; // real pixels per unit
+    int family; // which files, the program's own number
+    code_t only; // not 0: every character is drawn as this one (passwords)
+    font_t* only_from;
+    font_atlas_t* container_atlas;
+    code_t ellipsis_char;
+    short ellipsis_char_count;
+    float ellipsis_width, ellipsis_char_step;
+    vector_t<font_glyph_t> glyphs;
+    std::uint16_t* pages[0x200]; // for each 256 characters, where they are in Glyphs, see Find
 
-    ImFont()  { memset((void*)this, 0, sizeof(*this)); Scale = Density = 1.0f; EllipsisChar = 0x2026; EllipsisCharCount = 1; }
-    ~ImFont() { Forget(); }
+    font_t() {
+      memset((void*)this, 0, sizeof(*this));
+      scale = density = 1.0f;
+      ellipsis_char = 0x2026;
+      ellipsis_char_count = 1;
+    }
+    ~font_t() { forget(); }
 
     // the glyph is good until the next call
-    inline const ImFontGlyph* FindGlyph(ImWchar c)
-    {
-        if (Only)
-            return OnlyFrom->FindGlyph(Only);
-        const ImU16* page = c < 0x20000 ? Pages[c >> 8] : NULL;
-        const int i = page ? page[c & 255] : 0;
-        return i ? &Glyphs.Data[(i & 0x7FFF) - 1] : Load(c);
+    inline const font_glyph_t* find_glyph(code_t c) {
+      if (only) { return only_from->find_glyph(only); }
+      const std::uint16_t* page = c < 0x20000 ? pages[c >> 8] : NULL;
+      const int i = page ? page[c & 255] : 0;
+      return i ? &glyphs.data[(i & 0x7FFF) - 1] : load(c);
     }
-    const ImFontGlyph* FindGlyphNoFallback(ImWchar c);     // null when no font has it
-    float                   GetCharAdvance(ImWchar c)   { return FindGlyph(c)->AdvanceX; }
-    bool                    IsLoaded() const            { return ContainerAtlas != NULL; }
+    const font_glyph_t* find_glyph_no_fallback(code_t c); // null when no font has it
+    float get_char_advance(code_t c) { return find_glyph(c)->advance_x; }
+    bool is_loaded() const { return container_atlas != NULL; }
 
-    ImVec2        CalcTextSizeA(float size, float max_width, float wrap_width, const char* text_begin, const char* text_end = NULL, const char** remaining = NULL);
-    const char*   CalcWordWrapPositionA(float scale, const char* text, const char* text_end, float wrap_width);
-    void          RenderChar(ImDrawList* draw_list, float size, const ImVec2& pos, ImU32 col, ImWchar c);
-    void          RenderText(ImDrawList* draw_list, float size, const ImVec2& pos, ImU32 col, const ImVec4& clip_rect, const char* text_begin, const char* text_end, float wrap_width = 0.0f, bool cpu_fine_clip = false);
+    fan::vec2 calc_text_size_a(float size, float max_width, float wrap_width, const char* text_begin, const char* text_end = NULL,
+      const char** remaining = NULL);
+    const char* calc_word_wrap_position_a(float scale, const char* text, const char* text_end, float wrap_width);
+    void render_char(draw_list_t* draw_list, float size, const fan::vec2& pos, std::uint32_t col, code_t c);
+    void render_text(draw_list_t* draw_list, float size, const fan::vec2& pos, std::uint32_t col, const fan::vec4& clip_rect,
+      const char* text_begin, const char* text_end, float wrap_width = 0.0f, bool cpu_fine_clip = false);
 
-    const ImFontGlyph* Load(ImWchar c);
-    void          Forget();
-};
+    const font_glyph_t* load(code_t c);
+    void forget();
+  };
 
-// The picture all letters are in. As wide as ever, it gets taller; when it is as tall as a picture can be, all letters
-// are forgotten and those still in use come back
-struct ImFontAtlas
-{
-    enum { Width = 2048, MaxHeight = 8192 };
+  // The picture all letters are in. As wide as ever, it gets taller; when it is as tall as a picture can be, all letters
+  // are forgotten and those still in use come back
+  struct font_atlas_t {
+    enum { width = 2048, max_height = 8192 };
 
-    ImTextureID             TexID;
-    bool                    Locked;
-    ImVector<ImFont*>       Fonts;
-    ImU32*                  Pixels;
-    int                     Height;
-    int                     DirtyMinX, DirtyMinY, DirtyMaxX, DirtyMaxY;   // what the gpu does not have yet
-    int                     Generation;         // of the letters: another one when all were forgotten
-    bool                    Full;
+    texture_id_t tex_id;
+    bool locked;
+    vector_t<font_t*> Fonts;
+    std::uint32_t* pixels;
+    int height;
+    int dirty_min_x, dirty_min_y, dirty_max_x, dirty_max_y; // what the gpu does not have yet
+    int generation; // of the letters: another one when all were forgotten
+    bool full;
     // fills in the glyph and its pixels, false when there is no such letter
-    bool                    (*LoadGlyph)(ImFont* font, ImWchar c, ImFontGlyph* out);
+    bool (*load_glyph)(font_t* font, code_t c, font_glyph_t* out);
 
-    struct Row { int Y, Height, X; };
-    ImVector<Row>           Rows;
+    struct row_t {
+      int Y, height, X;
+    };
+    vector_t<row_t> rows;
 
-    ImFontAtlas()  { memset((void*)this, 0, sizeof(*this)); }
-    ~ImFontAtlas() { for (ImFont* font : Fonts) IM_DELETE(font); Fonts.clear(); IM_FREE(Pixels); }
+    font_atlas_t() { memset((void*)this, 0, sizeof(*this)); }
+    ~font_atlas_t() {
+      for (font_t* font : Fonts) { delete_(font); }
+      Fonts.clear();
+      release(pixels);
+    }
 
     // room for a picture, null when full. A row is Width pixels
-    ImU32*        Place(int width, int height, int* x, int* y);
-    void          ForgetLetters();    // between frames
-    void                    SetTexID(ImTextureID id) { TexID = id; }
-    bool                    IsBuilt() const { return Fonts.Size > 0; }
-};
+    std::uint32_t* place(int width, int height, int* x, int* y);
+    void forget_letters(); // between frames
+    void set_tex_id(texture_id_t id) { tex_id = id; }
+  };
 
-//------------------------------------------------------- what the program sets and reads
+  //------------------------------------------------------- what the program sets and reads
 
-struct ImGuiStyle
-{
-    float    Alpha = 1.0f, DisabledAlpha = 0.6f;
-    ImVec2   WindowPadding = ImVec2(8, 8);
-    float    WindowRounding = 0.0f, WindowBorderSize = 1.0f;
-    ImVec2   WindowMinSize = ImVec2(32, 32), WindowTitleAlign = ImVec2(0.0f, 0.5f);
-    ImGuiDir WindowMenuButtonPosition = ImGuiDir_Left;
-    float    ChildRounding = 0.0f, ChildBorderSize = 1.0f, PopupRounding = 0.0f, PopupBorderSize = 1.0f;
-    ImVec2   FramePadding = ImVec2(4, 3);
-    float    FrameRounding = 0.0f, FrameBorderSize = 0.0f;
-    ImVec2   ItemSpacing = ImVec2(8, 4), ItemInnerSpacing = ImVec2(4, 4), CellPadding = ImVec2(4, 2), TouchExtraPadding;
-    float    IndentSpacing = 21.0f, ColumnsMinSpacing = 6.0f, ScrollbarSize = 14.0f, ScrollbarRounding = 9.0f;
-    float    GrabMinSize = 12.0f, GrabRounding = 0.0f, LogSliderDeadzone = 4.0f;
-    float    TabRounding = 4.0f, TabBorderSize = 0.0f, TabMinWidthForCloseButton = 0.0f, TabBarBorderSize = 1.0f, TabBarOverlineSize = 2.0f;
-    float    TableAngledHeadersAngle = 35.0f * (IM_PI / 180.0f);
-    ImVec2   TableAngledHeadersTextAlign = ImVec2(0.5f, 0.0f);
-    ImGuiDir ColorButtonPosition = ImGuiDir_Right;
-    ImVec2   ButtonTextAlign = ImVec2(0.5f, 0.5f), SelectableTextAlign;
-    float    SeparatorTextBorderSize = 3.0f;
-    ImVec2   SeparatorTextAlign = ImVec2(0.0f, 0.5f), SeparatorTextPadding = ImVec2(20, 3);
-    ImVec2   DisplayWindowPadding = ImVec2(19, 19), DisplaySafeAreaPadding = ImVec2(3, 3);
-    float    DockingSeparatorSize = 2.0f, MouseCursorScale = 1.0f;
-    bool     AntiAliasedLines = true, AntiAliasedLinesUseTex = true, AntiAliasedFill = true;
-    float    CurveTessellationTol = 1.25f, CircleTessellationMaxError = 0.3f;
-    ImVec4   Colors[ImGuiCol_COUNT];
-    float    HoverStationaryDelay = 0.15f, HoverDelayShort = 0.15f, HoverDelayNormal = 0.40f;
-    ImGuiHoveredFlags HoverFlagsForTooltipMouse = ImGuiHoveredFlags_Stationary | ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled;
-    ImGuiHoveredFlags HoverFlagsForTooltipNav = ImGuiHoveredFlags_NoSharedDelay | ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled;
+  struct style_t {
+    float Alpha = 1.0f, DisabledAlpha = 0.6f;
+    fan::vec2 WindowPadding = fan::vec2(8, 8);
+    float WindowRounding = 0.0f, WindowBorderSize = 1.0f;
+    fan::vec2 WindowMinSize = fan::vec2(32, 32), WindowTitleAlign = fan::vec2(0.0f, 0.5f);
+    dir_t WindowMenuButtonPosition = dir_left;
+    float ChildRounding = 0.0f, ChildBorderSize = 1.0f, PopupRounding = 0.0f, PopupBorderSize = 1.0f;
+    fan::vec2 FramePadding = fan::vec2(4, 3);
+    float FrameRounding = 0.0f, FrameBorderSize = 0.0f;
+    fan::vec2 ItemSpacing = fan::vec2(8, 4), ItemInnerSpacing = fan::vec2(4, 4), CellPadding = fan::vec2(4, 2),
+              TouchExtraPadding{};
+    float IndentSpacing = 21.0f, ColumnsMinSpacing = 6.0f, ScrollbarSize = 14.0f, ScrollbarRounding = 9.0f;
+    float GrabMinSize = 12.0f, GrabRounding = 0.0f, LogSliderDeadzone = 4.0f;
+    float TabRounding = 4.0f, TabBorderSize = 0.0f, TabMinWidthForCloseButton = 0.0f, TabBarBorderSize = 1.0f,
+          TabBarOverlineSize = 2.0f;
+    float TableAngledHeadersAngle = 35.0f * (pi / 180.0f);
+    fan::vec2 TableAngledHeadersTextAlign = fan::vec2(0.5f, 0.0f);
+    dir_t ColorButtonPosition = dir_right;
+    fan::vec2 ButtonTextAlign = fan::vec2(0.5f, 0.5f), SelectableTextAlign{};
+    float SeparatorTextBorderSize = 3.0f;
+    fan::vec2 SeparatorTextAlign = fan::vec2(0.0f, 0.5f), SeparatorTextPadding = fan::vec2(20, 3);
+    fan::vec2 DisplayWindowPadding = fan::vec2(19, 19), DisplaySafeAreaPadding = fan::vec2(3, 3);
+    float DockingSeparatorSize = 2.0f, MouseCursorScale = 1.0f;
+    bool AntiAliasedLines = true, AntiAliasedLinesUseTex = true, AntiAliasedFill = true;
+    float CurveTessellationTol = 1.25f, CircleTessellationMaxError = 0.3f;
+    fan::color Colors[col_count]{};
+    float HoverStationaryDelay = 0.15f, HoverDelayShort = 0.15f, HoverDelayNormal = 0.40f;
+    hovered_flags_t HoverFlagsForTooltipMouse =
+      hovered_flags_stationary | hovered_flags_delay_short | hovered_flags_allow_when_disabled;
+    hovered_flags_t HoverFlagsForTooltipNav =
+      hovered_flags_no_shared_delay | hovered_flags_delay_normal | hovered_flags_allow_when_disabled;
 
-    ImGuiStyle();
-    void ScaleAllSizes(float times);
-};
+    style_t();
+  };
 
-struct ImGuiIO
-{
-    ImGuiConfigFlags  ConfigFlags = 0;
-    ImGuiBackendFlags BackendFlags = 0;
-    ImVec2       DisplaySize = ImVec2(-1.0f, -1.0f), DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
-    float        DeltaTime = 1.0f / 60.0f, IniSavingRate = 5.0f;
-    const char*  IniFilename = "imgui.ini";      // window places, null: not kept
-    const char*  LogFilename = NULL;
-    void*        UserData = NULL;
-    ImFontAtlas* Fonts = NULL;
-    float        FontGlobalScale = 1.0f;
-    bool         FontAllowUserScaling = false;
-    ImFont*      FontDefault = NULL;
-    bool         ConfigNavMoveSetMousePos = false, ConfigDockingWithShift = false;
-    bool         MouseDrawCursor = false;
-    bool         ConfigMacOSXBehaviors = false, ConfigInputTrickleEventQueue = true, ConfigInputTextCursorBlink = true;
-    bool         ConfigInputTextEnterKeepActive = false, ConfigDragClickToInputText = false;
-    bool         ConfigWindowsResizeFromEdges = true, ConfigWindowsMoveFromTitleBarOnly = false;
-    bool         ConfigDebugHighlightIdConflicts = true, ConfigViewportsNoDefaultParent = false;
-    float        MouseDoubleClickTime = 0.30f, MouseDoubleClickMaxDist = 6.0f, MouseDragThreshold = 6.0f;
-    float        KeyRepeatDelay = 0.275f, KeyRepeatRate = 0.050f;
-    const char*  BackendPlatformName = NULL;
-    const char*  BackendRendererName = NULL;
-    void*        BackendPlatformUserData = NULL;
-    void*        BackendRendererUserData = NULL;
+  struct io_t {
+    config_flags_t ConfigFlags = 0;
+    backend_flags_t BackendFlags = 0;
+    fan::vec2 DisplaySize = fan::vec2(-1.0f, -1.0f), DisplayFramebufferScale = fan::vec2(1.0f, 1.0f);
+    float DeltaTime = 1.0f / 60.0f, IniSavingRate = 5.0f;
+    const char* IniFilename = "imgui.ini"; // window places, null: not kept
+    void* UserData = NULL;
+    font_atlas_t* Fonts = NULL;
+    float FontGlobalScale = 1.0f;
+    font_t* FontDefault = NULL;
+    bool ConfigNavMoveSetMousePos = false, ConfigDockingWithShift = false;
+    bool MouseDrawCursor = false;
+    bool ConfigMacOSXBehaviors = false, ConfigInputTrickleEventQueue = true, ConfigInputTextCursorBlink = true;
+    bool ConfigInputTextEnterKeepActive = false, ConfigDragClickToInputText = false;
+    bool ConfigWindowsResizeFromEdges = true, ConfigWindowsMoveFromTitleBarOnly = false;
+    float MouseDoubleClickTime = 0.30f, MouseDoubleClickMaxDist = 6.0f, MouseDragThreshold = 6.0f;
+    float KeyRepeatDelay = 0.275f, KeyRepeatRate = 0.050f;
 
     // input, in the order it happened
-    void AddKeyEvent(ImGuiKey key, bool down);
-    void AddKeyAnalogEvent(ImGuiKey key, bool down, float) { AddKeyEvent(key, down); }
-    void AddMousePosEvent(float x, float y);
-    void AddMouseButtonEvent(int button, bool down);
-    void AddMouseWheelEvent(float x, float y);
-    void AddMouseSourceEvent(ImGuiMouseSource source);
-    void AddFocusEvent(bool focused);
-    void AddInputCharacter(unsigned int c);
-    void AddInputCharactersUTF8(const char* text);
-    void SetKeyEventNativeData(ImGuiKey, int, int, int = -1) {}
-    void ClearEventsQueue();
-    void ClearInputKeys();
-    void ClearInputMouse();
+    void add_key_event(key_t key, bool down);
+    void add_mouse_pos_event(float x, float y);
+    void add_mouse_button_event(int button, bool down);
+    void add_mouse_wheel_event(float x, float y);
+    void add_mouse_source_event(mouse_source_t source);
+    void add_focus_event(bool focused);
+    void add_input_character(unsigned int c);
+    void clear_input_keys();
+    void clear_input_mouse();
 
     // what the program should leave to the gui
-    bool   WantCaptureMouse = false, WantCaptureKeyboard = false, WantTextInput = false;
-    bool   WantSetMousePos = false, WantSaveIniSettings = false, NavActive = false, NavVisible = false;
-    float  Framerate = 0.0f;
+    bool WantCaptureMouse = false, WantCaptureKeyboard = false, WantTextInput = false;
+    bool WantSetMousePos = false, WantSaveIniSettings = false, NavActive = false, NavVisible = false;
+    float Framerate = 0.0f;
 
-    ImGuiContext* Ctx = NULL;
-    ImVec2 MousePos = ImVec2(-FLT_MAX, -FLT_MAX), MousePosPrev = ImVec2(-FLT_MAX, -FLT_MAX), MouseDelta;
-    bool   MouseDown[5] = {};
-    float  MouseWheel = 0.0f, MouseWheelH = 0.0f;
-    ImGuiMouseSource MouseSource = ImGuiMouseSource_Mouse;
-    bool   KeyCtrl = false, KeyShift = false, KeyAlt = false, KeySuper = false;
-    ImVec2 MouseClickedPos[5];
+    context_t* Ctx = NULL;
+    fan::vec2 MousePos = fan::vec2(-FLT_MAX, -FLT_MAX), MousePosPrev = fan::vec2(-FLT_MAX, -FLT_MAX), MouseDelta{};
+    bool MouseDown[5] = {};
+    float MouseWheel = 0.0f, MouseWheelH = 0.0f;
+    mouse_source_t MouseSource = mouse_source_mouse;
+    bool KeyCtrl = false, KeyShift = false, KeyAlt = false, KeySuper = false;
+    fan::vec2 MouseClickedPos[5]{};
     double MouseClickedTime[5];
-    bool   MouseClicked[5] = {}, MouseDoubleClicked[5] = {}, MouseReleased[5] = {};
-    ImU16  MouseClickedCount[5] = {}, MouseClickedLastCount[5] = {};
-    bool   MouseDownOwned[5] = {}, MouseDownOwnedUnlessPopupClose[5] = {};
-    float  MouseDownDuration[5], MouseDownDurationPrev[5], MouseDragMaxDistanceSqr[5] = {};
-    bool   AppFocusLost = false;
-    ImVector<ImWchar> InputQueueCharacters;
-    struct KeyData { bool Down = false; float DownDuration = -1.0f, DownDurationPrev = -1.0f; } KeysData[ImGuiKey_NamedKey_COUNT];
+    bool MouseClicked[5] = {}, MouseDoubleClicked[5] = {}, MouseReleased[5] = {};
+    std::uint16_t MouseClickedCount[5] = {}, MouseClickedLastCount[5] = {};
+    bool MouseDownOwned[5] = {}, MouseDownOwnedUnlessPopupClose[5] = {};
+    float MouseDownDuration[5], MouseDownDurationPrev[5], MouseDragMaxDistanceSqr[5] = {};
+    bool AppFocusLost = false;
+    vector_t<code_t> InputQueueCharacters;
+    struct key_data_t {
+      bool Down = false;
+      float DownDuration = -1.0f, DownDurationPrev = -1.0f;
+    } KeysData[key_named_key_count];
 
-    ImGuiIO();
-};
+    io_t();
+  };
 
-struct ImGuiPlatformImeData
-{
-    bool   WantVisible = false;
-    ImVec2 InputPos;
-    float  InputLineHeight = 0.0f;
-};
-struct ImGuiPlatformIO
-{
-    const char* (*Platform_GetClipboardTextFn)(ImGuiContext* ctx) = NULL;
-    void        (*Platform_SetClipboardTextFn)(ImGuiContext* ctx, const char* text) = NULL;
-    void*       Platform_ClipboardUserData = NULL;
-    bool        (*Platform_OpenInShellFn)(ImGuiContext* ctx, const char* path) = NULL;
-    void        (*Platform_SetImeDataFn)(ImGuiContext* ctx, ImGuiViewport* viewport, ImGuiPlatformImeData* data) = NULL;
-    void*       Renderer_RenderState = NULL;
-    ImVector<ImGuiViewport*> Viewports;
-};
+  struct platform_ime_data_t {
+    bool want_visible = false;
+    fan::vec2 input_pos{};
+    float input_line_height = 0.0f;
+  };
+  struct platform_io_t {
+    const char* (*platform_get_clipboard_text_fn)(context_t* ctx) = NULL;
+    void (*platform_set_clipboard_text_fn)(context_t* ctx, const char* text) = NULL;
+    bool (*platform_open_in_shell_fn)(context_t* ctx, const char* path) = NULL;
+    void (*platform_set_ime_data_fn)(context_t* ctx, viewport_t* viewport, platform_ime_data_t* data) = NULL;
+    vector_t<viewport_t*> viewports;
+  };
 
-// the window of the system the gui is in
-struct ImGuiViewport
-{
-    ImGuiID     ID = 0x11111111;
-    ImGuiViewportFlags Flags = 0;
-    ImVec2      Pos, Size, WorkPos, WorkSize;    // work: without the main menu bar
-    float       DpiScale = 1.0f;
-    ImDrawData* DrawData = NULL;
-    void*       RendererUserData = NULL;
-    void*       PlatformUserData = NULL;
-    void*       PlatformHandle = NULL;
-    void*       PlatformHandleRaw = NULL;
-    ImVec2 GetCenter() const { return Pos + Size * 0.5f; }
-    ImVec2 GetWorkCenter() const { return WorkPos + WorkSize * 0.5f; }
-    ImRect GetMainRect() const { return ImRect(Pos, Pos + Size); }
-    ImRect GetWorkRect() const { return ImRect(WorkPos, WorkPos + WorkSize); }
-};
+  // the window of the system the gui is in
+  struct viewport_t {
+    id_t id = 0x11111111;
+    viewport_flags_t flags = 0;
+    fan::vec2 pos{}, size{}, work_pos{}, work_size{}; // work: without the main menu bar
+    float dpi_scale = 1.0f;
+    draw_data_t* draw_data = NULL;
+    void* platform_handle = NULL;
+    void* platform_handle_raw = NULL;
+    fan::vec2 get_center() const { return pos + size * 0.5f; }
+    fan::rect_t get_main_rect() const { return fan::rect_t(pos, pos + size); }
+    fan::rect_t get_work_rect() const { return fan::rect_t(work_pos, work_pos + work_size); }
+  };
 
-struct ImGuiWindowClass
-{
-    ImGuiID ClassId = 0;
-    ImGuiID ParentViewportId = (ImGuiID)-1;
-    ImGuiID FocusRouteParentWindowId = 0;
-    ImGuiViewportFlags ViewportFlagsOverrideSet = 0, ViewportFlagsOverrideClear = 0;
-    ImGuiTabItemFlags TabItemFlagsOverrideSet = 0;
-    ImGuiDockNodeFlags DockNodeFlagsOverrideSet = 0;
-    bool DockingAlwaysTabBar = false, DockingAllowUnclassed = true;
-};
+  struct window_class_t {
+    id_t class_id = 0;
+    id_t parent_viewport_id = (id_t)-1;
+    tab_item_flags_t tab_item_flags_override_set = 0;
+    dock_node_flags_t dock_node_flags_override_set = 0;
+    bool docking_always_tab_bar = false, docking_allow_unclassed = true;
+  };
 
-struct ImGuiPayload
-{
-    void*   Data = NULL;
-    int     DataSize = 0;
-    ImGuiID SourceId = 0, SourceParentId = 0;
-    int     DataFrameCount = -1;
-    char    DataType[32 + 1] = {};
-    bool    Preview = false, Delivery = false;
-    bool    IsDataType(const char* type) const { return DataFrameCount != -1 && strcmp(type, DataType) == 0; }
-    bool    IsPreview() const { return Preview; }
-    bool    IsDelivery() const { return Delivery; }
-    void    Clear() { *this = ImGuiPayload(); }
-};
+  struct payload_t {
+    void* data = NULL;
+    int data_size = 0;
+    id_t source_id = 0, source_parent_id = 0;
+    int data_frame_count = -1;
+    char data_type[32 + 1] = {};
+    bool preview = false, delivery = false;
+    bool is_data_type(const char* type) const { return data_frame_count != -1 && strcmp(type, data_type) == 0; }
+    bool is_preview() const { return preview; }
+    bool is_delivery() const { return delivery; }
+    void clear() { *this = payload_t(); }
+  };
 
-struct ImGuiInputTextCallbackData
-{
-    ImGuiContext*       Ctx = NULL;
-    ImGuiInputTextFlags EventFlag = 0, Flags = 0;
-    void*               UserData = NULL;
-    ImWchar             EventChar = 0;
-    ImGuiKey            EventKey = ImGuiKey_None;
-    char*               Buf = NULL;
-    int                 BufTextLen = 0, BufSize = 0;
-    bool                BufDirty = false;
-    int                 CursorPos = 0, SelectionStart = 0, SelectionEnd = 0;
-    void DeleteChars(int pos, int count);
-    void InsertChars(int pos, const char* text, const char* text_end = NULL);
-    void SelectAll() { SelectionStart = 0; SelectionEnd = BufTextLen; }
-    void ClearSelection() { SelectionStart = SelectionEnd = BufTextLen; }
-    bool HasSelection() const { return SelectionStart != SelectionEnd; }
-};
+  struct input_text_callback_data_t {
+    context_t* Ctx = NULL;
+    input_text_flags_t event_flag = 0, flags = 0;
+    void* UserData = NULL;
+    code_t event_char = 0;
+    key_t event_key = key_none;
+    char* buf = NULL;
+    int buf_text_len = 0, buf_size = 0;
+    bool buf_dirty = false;
+    int cursor_pos = 0, selection_start = 0, selection_end = 0;
+    void select_all() {
+      selection_start = 0;
+      selection_end = buf_text_len;
+    }
+    void clear_selection() { selection_start = selection_end = buf_text_len; }
+    bool has_selection() const { return selection_start != selection_end; }
+  };
 
-// goes over only the rows of a long list that can be seen
-struct ImGuiListClipper
-{
-    ImGuiContext* Ctx = NULL;
-    int    DisplayStart = 0, DisplayEnd = 0, ItemsCount = -1;
-    float  ItemsHeight = 0.0f, StartPosY = 0.0f;
-    ~ImGuiListClipper() { End(); }
-    void Begin(int items_count, float items_height = -1.0f);
-    void End();
-    bool Step();
-    void IncludeItemByIndex(int i) { IncludeItemsByIndex(i, i + 1); }
-    void IncludeItemsByIndex(int begin, int end);
-    void SeekCursorForItem(int i);
-private:
-    ImVec2 Include = ImVec2(-1, -1);
-    int    StepNo = 0;
-    ImVec2 Ranges[4];
-    int    RangeCount = 0, RangeNo = 0;
-};
+  // goes over only the rows of a long list that can be seen
+  struct list_clipper_t {
+    context_t* Ctx = NULL;
+    int display_start = 0, display_end = 0, items_count = -1;
+    float items_height = 0.0f, start_pos_y = 0.0f;
+    ~list_clipper_t() { end(); }
+    void begin(int items_count, float items_height = -1.0f);
+    void end();
+    bool step();
+    void include_item_by_index(int i) { include_items_by_index(i, i + 1); }
+    void include_items_by_index(int begin, int end);
+    void seek_cursor_for_item(int i);
 
-//------------------------------------------------------- inside
+  private:
+    fan::vec2 include = fan::vec2(-1, -1);
+    int step_no = 0;
+    fan::vec2 ranges[4]{};
+    int range_count = 0, range_no = 0;
+  };
 
-typedef ImU64 ImGuiKeyRoutes;
-inline constexpr ImGuiID ImGuiKeyOwner_Any = 0, ImGuiKeyOwner_NoOwner = (ImGuiID)-1;
+  //------------------------------------------------------- inside
 
-struct ImGuiLastItemData
-{
-    ImGuiID              ID = 0;
-    ImGuiItemFlags       ItemFlags = 0;
-    ImGuiItemStatusFlags StatusFlags = 0;
-    ImRect               Rect, NavRect, DisplayRect;
-};
-struct ImGuiPopupData
-{
-    ImGuiID      PopupId = 0;
-    ImGuiWindow* Window = NULL;
-    ImGuiWindow* RestoreNavWindow = NULL;
-    int          OpenFrameCount = -1;
-    ImGuiID      OpenParentId = 0;
-    ImVec2       OpenPopupPos, OpenMousePos;
-};
-struct ImGuiMenuColumns
-{
-    ImU16 Offset[4], Widths[4], Next[4];
-    ImU32 Total, NextTotal, Spacing;
-    void  Update(float spacing, bool reappearing);
-    void  Calc(bool update_offsets);
-    float Declare(float icon, float label, float shortcut, float mark);
-};
-struct ImGuiOldColumns;
+  inline constexpr id_t key_owner_any = 0, key_owner_no_owner = (id_t)-1;
 
-// what is being laid out in a window this frame
-struct ImGuiWindowTempData
-{
-    ImVec2  CursorPos, CursorPosPrevLine, CursorStartPos, CursorMaxPos, IdealMaxPos;
-    ImVec2  CurrLineSize, PrevLineSize;
-    float   CurrLineTextBaseOffset, PrevLineTextBaseOffset;
-    bool    IsSameLine, IsSetPos;
-    float   Indent, ColumnsOffset, GroupOffset;
-    bool    MenuLayer, MenuBarAppending, Horizontal;
-    ImVec2  MenuBarOffset;
-    ImGuiMenuColumns MenuColumns;
-    int     TreeDepth;
-    ImGuiStorage*          StateStorage;
-    ImVector<ImGuiWindow*> ChildWindows;
-    ImGuiOldColumns*       CurrentColumns;
-    bool    HasNavItems;
-    float   ItemWidth, TextWrapPos;
-    ImVector<float>        ItemWidthStack, TextWrapPosStack;
-};
+  struct last_item_data_t {
+    id_t id = 0;
+    item_flags_t item_flags = 0;
+    item_status_flags_t status_flags = 0;
+    fan::rect_t rect, nav_rect, display_rect;
+  };
+  struct popup_data_t {
+    id_t popup_id = 0;
+    window_t* window = NULL;
+    window_t* restore_nav_window = NULL;
+    int open_frame_count = -1;
+    id_t open_parent_id = 0;
+    fan::vec2 open_popup_pos{};
+  };
+  struct menu_columns_t {
+    std::uint16_t offset[4], widths[4], next[4];
+    std::uint32_t total, next_total, spacing;
+    void update(float spacing, bool reappearing);
+    void calc(bool update_offsets);
+    float declare(float icon, float label, float shortcut, float mark);
+  };
+  struct old_columns_t;
 
-struct ImGuiWindow
-{
-    ImGuiContext*    Ctx;
-    char*            Name;
-    ImGuiID          ID, ChildId = 0, MoveId, TabId, PopupId = 0;
-    ImGuiWindowFlags Flags = 0;
-    ImGuiChildFlags  ChildFlags = 0;
-    ImGuiWindowClass WindowClass;
-    ImGuiViewport*   Viewport;
-    ImVec2           Pos, Size, SizeFull, ContentSize, ContentSizeIdeal, WindowPadding;
-    float            WindowRounding = 0.0f, WindowBorderSize = 0.0f, TitleBarHeight = 0.0f, MenuBarHeight = 0.0f;
-    float            DecoTop = 0.0f, DecoRight = 0.0f, DecoBottom = 0.0f;     // title and menu bar, scrollbars
-    float            FrozenX = 0.0f, FrozenY = 0.0f;       // a table's frozen columns and rows cover this much
-    ImVec2           Scroll, ScrollMax, ScrollTarget = ImVec2(FLT_MAX, FLT_MAX), ScrollTargetCenterRatio = ImVec2(0.5f, 0.5f), ScrollTargetSnap, ScrollbarSizes;
-    bool             ScrollbarX = false, ScrollbarY = false;
-    bool             Active = false, WasActive = false, WriteAccessed = false, Collapsed = false, WantCollapseToggle = false;
-    bool             SkipItems = false, Appearing = false, Hidden = false, HasCloseButton = false;
-    signed char      ResizeBorderHovered = -1, ResizeBorderHeld = -1;
-    int              BeginCount = 0, FocusOrder = -1;
-    int              AutoFitFramesX = -1, AutoFitFramesY = -1;
-    bool             AutoFitOnlyGrows = false;
-    ImGuiDir         AutoPosLastDirection = ImGuiDir_None;
-    int              HiddenFramesCanSkipItems = 0, HiddenFramesCannotSkipItems = 0;
-    int              PosConds, SizeConds, CollapsedConds;  // the ImGuiCond_ that may still set it
-    ImVec2           PivotPos = ImVec2(FLT_MAX, FLT_MAX), Pivot;
-    ImVector<ImGuiID> IDStack;
-    ImGuiWindowTempData DC;
-    ImRect           OuterRectClipped, InnerRect, InnerClipRect, WorkRect, ParentWorkRect, ClipRect, ContentRegionRect;
-    int              LastFrameActive = -1, LastFrameJustFocused = -1;
-    float            ItemWidthDefault = 0.0f, FontWindowScale = 1.0f;
-    ImGuiStorage     StateStorage;
-    ImVector<ImGuiOldColumns*> ColumnsStorage;
-    ImDrawList*      DrawList;
-    ImDrawList*      OwnDrawList;
-    ImGuiWindow*     ParentWindow = NULL;
-    ImGuiWindow*     ParentWindowInBeginStack = NULL;
-    ImGuiWindow*     RootWindow;                 // of a child window. A docked window is its own
-    ImGuiWindow*     RootWindowPopupTree;
-    ImGuiWindow*     RootWindowDockTree;         // and through the dock's host
-    ImGuiWindow*     RootWindowForTitleBarHighlight;
-    ImGuiID          NavLastId = 0;
-    ImGuiWindow*     NavLastChild = NULL;        // where the keyboard was, in it or its children
-    ImVec2           ContentSizeExplicit;        // 0: what was drawn
-    ImU32            ModalDimColor = 0;
-    int              BeginOrder = 0;             // in this frame
-    ImGuiDockNode*   DockNode = NULL;            // it is in this one
-    ImGuiDockNode*   DockNodeAsHost = NULL;      // it shows this one and all below
-    ImGuiID          DockId = 0;
-    short            DockOrder = -1;
-    bool             DockIsActive = false, DockNodeIsVisible = false, DockTabIsVisible = false, DockTabWantClose = false;
-    ImU32            DockTabColors[8] = {};
-    ImRect           DockTabItemRect;
+  // what is being laid out in a window this frame
+  struct window_temp_data_t {
+    fan::vec2 cursor_pos{}, cursor_pos_prev_line{}, cursor_start_pos{}, cursor_max_pos{}, ideal_max_pos{};
+    fan::vec2 curr_line_size{}, prev_line_size{};
+    float curr_line_text_base_offset, prev_line_text_base_offset;
+    bool is_same_line, is_set_pos;
+    float indent, columns_offset, group_offset;
+    bool menu_layer, menu_bar_appending, horizontal;
+    fan::vec2 menu_bar_offset{};
+    menu_columns_t menu_columns;
+    int tree_depth;
+    storage_t* state_storage;
+    vector_t<window_t*> child_windows;
+    old_columns_t* current_columns;
+    bool has_nav_items;
+    float item_width, text_wrap_pos;
+    vector_t<float> item_width_stack, text_wrap_pos_stack;
+  };
 
-    ImGuiWindow(ImGuiContext* ctx, const char* name);
-    ~ImGuiWindow();
-    ImGuiID GetID(const char* text, const char* text_end = NULL);
-    ImGuiID GetID(const void* p);
-    ImGuiID GetID(int n);
-    ImGuiID GetIDFromPos(const ImVec2& p);
-    ImRect  Rect() const { return ImRect(Pos, Pos + Size); }
-    float   CalcFontSize() const;
-    ImRect  TitleBarRect() const { return ImRect(Pos, ImVec2(Pos.x + SizeFull.x, Pos.y + TitleBarHeight)); }
-    ImRect  MenuBarRect() const { const float y = Pos.y + TitleBarHeight; return ImRect(Pos.x, y, Pos.x + SizeFull.x, y + MenuBarHeight); }
-};
+  struct window_t {
+    context_t* Ctx;
+    char* name;
+    id_t id, child_id = 0, move_id, tab_id, popup_id = 0;
+    window_flags_t flags = 0;
+    child_flags_t child_flags = 0;
+    window_class_t window_class;
+    viewport_t* viewport;
+    fan::vec2 pos{}, size{}, size_full{}, content_size{}, content_size_ideal{}, WindowPadding{};
+    float WindowRounding = 0.0f, WindowBorderSize = 0.0f, title_bar_height = 0.0f, menu_bar_height = 0.0f;
+    float deco_top = 0.0f, deco_right = 0.0f, deco_bottom = 0.0f; // title and menu bar, scrollbars
+    float frozen_x = 0.0f, frozen_y = 0.0f; // a table's frozen columns and rows cover this much
+    fan::vec2 scroll{}, scroll_max{}, scroll_target = fan::vec2(FLT_MAX, FLT_MAX),
+                                      scroll_target_center_ratio = fan::vec2(0.5f, 0.5f), scroll_target_snap{}, scrollbar_sizes{};
+    bool scrollbar_x = false, scrollbar_y = false;
+    bool active = false, was_active = false, write_accessed = false, collapsed = false, want_collapse_toggle = false;
+    bool skip_items = false, appearing = false, hidden = false, has_close_button = false;
+    signed char resize_border_hovered = -1, resize_border_held = -1;
+    int begin_count = 0, focus_order = -1;
+    int auto_fit_frames_x = -1, auto_fit_frames_y = -1;
+    bool auto_fit_only_grows = false;
+    dir_t auto_pos_last_direction = dir_none;
+    int hidden_frames_can_skip_items = 0, hidden_frames_cannot_skip_items = 0;
+    int pos_conds, size_conds, collapsed_conds; // the cond_ that may still set it
+    fan::vec2 pivot_pos = fan::vec2(FLT_MAX, FLT_MAX), pivot{};
+    vector_t<id_t> id_stack;
+    window_temp_data_t dc;
+    fan::rect_t outer_rect_clipped, inner_rect, inner_clip_rect, work_rect, parent_work_rect, clip_rect, content_region_rect;
+    int last_frame_active = -1, last_frame_just_focused = -1;
+    float item_width_default = 0.0f, font_window_scale = 1.0f;
+    storage_t state_storage;
+    vector_t<old_columns_t*> columns_storage;
+    draw_list_t* draw_list;
+    draw_list_t* own_draw_list;
+    window_t* parent_window = NULL;
+    window_t* parent_window_in_begin_stack = NULL;
+    window_t* root_window; // of a child window. A docked window is its own
+    window_t* root_window_popup_tree;
+    window_t* root_window_dock_tree; // and through the dock's host
+    window_t* root_window_for_title_bar_highlight;
+    id_t nav_last_id = 0;
+    window_t* nav_last_child = NULL; // where the keyboard was, in it or its children
+    fan::vec2 content_size_explicit{}; // 0: what was drawn
+    std::uint32_t modal_dim_color = 0;
+    int begin_order = 0; // in this frame
+    dock_node_t* dock_node = NULL; // it is in this one
+    dock_node_t* dock_node_as_host = NULL; // it shows this one and all below
+    id_t dock_id = 0;
+    short dock_order = -1;
+    bool dock_is_active = false, dock_node_is_visible = false, dock_tab_is_visible = false, dock_tab_want_close = false;
+    std::uint32_t dock_tab_colors[8] = {};
+    fan::rect_t dock_tab_item_rect;
 
-struct ImGuiTabItem
-{
-    ImGuiID           ID = 0;
-    ImGuiTabItemFlags Flags = 0;
-    ImGuiWindow*      Window = NULL;             // a docked one
-    int               LastFrameVisible = -1, LastFrameSelected = -1;
-    float             Offset = 0.0f, Width = 0.0f, ContentWidth = 0.0f, RequestedWidth = -1.0f;
-    int               NameOffset = -1;
-    short             BeginOrder = -1, IndexDuringLayout = -1;
-    bool              WantClose = false;
-};
-struct ImGuiTabBar
-{
-    ImGuiWindow* Window = NULL;
-    ImVector<ImGuiTabItem> Tabs;
-    ImGuiTabBarFlags Flags = 0;
-    ImGuiID ID = 0, SelectedTabId = 0, NextSelectedTabId = 0, VisibleTabId = 0, ReorderRequestTabId = 0;
-    int     ReorderOffset = 0;
-    int     CurrFrameVisible = -1, PrevFrameVisible = -1;
-    ImRect  BarRect;
-    float   CurrContentsHeight = 0.0f, PrevContentsHeight = 0.0f, WidthAllTabs = 0.0f, WidthAllTabsIdeal = 0.0f;
-    float   ScrollAnim = 0.0f, ScrollTarget = 0.0f, Room = 0.0f, SeparatorMinX = 0.0f, SeparatorMaxX = 0.0f;
-    int     BeginCount = 0, LastTabItemIdx = -1;
-    bool    WantLayout = false, VisibleTabWasSubmitted = false, TabsAddedNew = false;
-    ImVec2  FramePadding, BackupCursorPos;
-    ImVector<char> TabsNames;
-};
+    window_t(context_t* ctx, const char* name);
+    ~window_t();
+    id_t get_id(const char* text, const char* text_end = NULL);
+    id_t get_id(const void* p);
+    id_t get_id(int n);
+    id_t get_id_from_pos(const fan::vec2& p);
+    fan::rect_t rect() const { return fan::rect_t(pos, pos + size); }
+    float calc_font_size() const;
+    fan::rect_t title_bar_rect() const { return fan::rect_t(pos, fan::vec2(pos.x + size_full.x, pos.y + title_bar_height)); }
+    fan::rect_t menu_bar_rect() const {
+      const float y = pos.y + title_bar_height;
+      return fan::rect_t(pos.x, y, pos.x + size_full.x, y + menu_bar_height);
+    }
+  };
 
-// a part of a dock space: split in two, or windows as tabs
-struct ImGuiDockNode
-{
-    ImGuiID            ID;
-    ImGuiDockNodeFlags SharedFlags = 0, LocalFlags = 0, MergedFlags = 0;
-    ImGuiDockNode*     ParentNode = NULL;
-    ImGuiDockNode*     ChildNodes[2] = {};
-    ImVector<ImGuiWindow*> Windows;
-    ImGuiTabBar*       TabBar = NULL;
-    ImVec2             Pos, Size, SizeRef;
-    ImGuiAxis          SplitAxis = ImGuiAxis_None;
-    ImGuiWindowClass   WindowClass;
-    ImGuiWindow*       HostWindow = NULL;
-    ImGuiWindow*       VisibleWindow = NULL;
-    ImGuiDockNode*     CentralNode = NULL;       // root only
-    ImGuiID            SelectedTabId = 0, WantCloseTabId = 0;
-    int                LastFrameAlive = -1, LastFrameActive = -1;
-    bool               IsVisible = true, IsFocused = false, WantHiddenTabBarToggle = false, WantCloseAll = false;
-    bool               PosFromWindow = false;    // a window being given its first tab bar
+  struct tab_item_t {
+    id_t id = 0;
+    tab_item_flags_t flags = 0;
+    window_t* window = NULL; // a docked one
+    int last_frame_visible = -1, last_frame_selected = -1;
+    float offset = 0.0f, width = 0.0f, content_width = 0.0f, requested_width = -1.0f;
+    int name_offset = -1;
+    short begin_order = -1;
+    bool want_close = false;
+  };
+  struct tab_bar_t {
+    window_t* window = NULL;
+    vector_t<tab_item_t> tabs;
+    tab_bar_flags_t flags = 0;
+    id_t id = 0, selected_tab_id = 0, next_selected_tab_id = 0, visible_tab_id = 0, reorder_request_tab_id = 0;
+    int reorder_offset = 0;
+    int curr_frame_visible = -1, prev_frame_visible = -1;
+    fan::rect_t bar_rect;
+    float curr_contents_height = 0.0f, prev_contents_height = 0.0f, width_all_tabs = 0.0f, width_all_tabs_ideal = 0.0f;
+    float scroll_anim = 0.0f, scroll_target = 0.0f, room = 0.0f, separator_min_x = 0.0f, separator_max_x = 0.0f;
+    int begin_count = 0, last_tab_item_idx = -1;
+    bool want_layout = false, visible_tab_was_submitted = false, tabs_added_new = false;
+    fan::vec2 FramePadding{}, backup_cursor_pos{};
+    vector_t<char> tabs_names;
+  };
 
-    explicit ImGuiDockNode(ImGuiID id) : ID(id) {}
-    bool IsRootNode() const { return ParentNode == NULL; }
-    bool IsDockSpace() const { return (MergedFlags & ImGuiDockNodeFlags_DockSpace) != 0; }
-    bool IsFloatingNode() const { return ParentNode == NULL && !IsDockSpace(); }
-    bool IsCentralNode() const { return (MergedFlags & ImGuiDockNodeFlags_CentralNode) != 0; }
-    bool IsSplitNode() const { return ChildNodes[0] != NULL; }
-    bool IsLeafNode() const { return ChildNodes[0] == NULL; }
-    bool IsEmpty() const { return ChildNodes[0] == NULL && Windows.Size == 0; }
-    bool IsHiddenTabBar() const { return (MergedFlags & ImGuiDockNodeFlags_HiddenTabBar) != 0; }
-    bool IsNoTabBar() const { return (MergedFlags & ImGuiDockNodeFlags_NoTabBar) != 0; }
-    ImRect Rect() const { return ImRect(Pos, Pos + Size); }
-    ImGuiDockNode* Root() { ImGuiDockNode* n = this; while (n->ParentNode) n = n->ParentNode; return n; }
-};
+  // a part of a dock space: split in two, or windows as tabs
+  struct dock_node_t {
+    id_t id;
+    dock_node_flags_t shared_flags = 0, local_flags = 0, merged_flags = 0;
+    dock_node_t* parent_node = NULL;
+    dock_node_t* child_nodes[2] = {};
+    vector_t<window_t*> windows;
+    tab_bar_t* tab_bar = NULL;
+    fan::vec2 pos{}, size{}, size_ref{};
+    axis_t split_axis = axis_none;
+    window_class_t window_class;
+    window_t* host_window = NULL;
+    window_t* visible_window = NULL;
+    dock_node_t* central_node = NULL; // root only
+    id_t selected_tab_id = 0, want_close_tab_id = 0;
+    int last_frame_alive = -1, last_frame_active = -1;
+    bool is_visible = true, is_focused = false, want_hidden_tab_bar_toggle = false, want_close_all = false;
 
-struct ImGuiInputEvent
-{
-    enum Type { MousePos, MouseWheel, MouseButton, MouseSource, Key, Char, Focus } Kind;
+    explicit dock_node_t(id_t id) : id(id) {}
+    bool is_root_node() const { return parent_node == NULL; }
+    bool is_dock_space() const { return (merged_flags & dock_space) != 0; }
+    bool is_floating_node() const { return parent_node == NULL && !is_dock_space(); }
+    bool is_central_node() const { return (merged_flags & dock_central_node) != 0; }
+    bool is_split_node() const { return child_nodes[0] != NULL; }
+    bool is_leaf_node() const { return child_nodes[0] == NULL; }
+    bool is_empty() const { return child_nodes[0] == NULL && windows.size == 0; }
+    bool is_hidden_tab_bar() const { return (merged_flags & dock_hidden_tab_bar) != 0; }
+    bool is_no_tab_bar() const { return (merged_flags & dock_no_tab_bar) != 0; }
+    fan::rect_t rect() const { return fan::rect_t(pos, pos + size); }
+    dock_node_t* root() {
+      dock_node_t* n = this;
+      while (n->parent_node) { n = n->parent_node; }
+      return n;
+    }
+  };
+
+  struct input_event_t {
+    enum type_t { mouse_pos, mouse_wheel, mouse_button, mouse_source, key, char_, focus } kind;
     float X = 0.0f, Y = 0.0f;
-    int   Code = 0;
-    bool  Down = false;
-    ImGuiMouseSource Source = ImGuiMouseSource_Mouse;
-};
+    int code = 0;
+    bool Down = false;
+    mouse_source_t source = mouse_source_mouse;
+  };
 
-struct ImGuiContext
-{
-    bool            Initialized = false;
-    ImGuiIO         IO;
-    ImGuiPlatformIO PlatformIO;
-    ImGuiStyle      Style;
-    ImFont*         Font = NULL;
-    float           FontSize = 0.0f, FontBaseSize = 0.0f, FontScale = 1.0f;
-    ImDrawListSharedData DrawListSharedData;
-    double          Time = 0.0;
-    int             FrameCount = 0, FrameCountEnded = -1, FrameCountRendered = -1;
-    bool            WithinFrameScope = false;
-    bool            TestEngineHookItems = false;
-    ImVector<ImGuiInputEvent> InputEvents;
-    ImGuiMouseSource EventMouseSource = ImGuiMouseSource_Mouse;
+  struct context_t {
+    bool initialized = false;
+    io_t io;
+    platform_io_t platform_io;
+    style_t style;
+    font_t* font = NULL;
+    float font_size = 0.0f, font_base_size = 0.0f, font_scale = 1.0f;
+    draw_list_shared_data_t draw_list_shared_data;
+    double time = 0.0;
+    int frame_count = 0, frame_count_ended = -1, frame_count_rendered = -1;
+    bool within_frame_scope = false;
+    bool test_engine_hook_items = false;
+    vector_t<input_event_t> input_events;
+    mouse_source_t event_mouse_source = mouse_source_mouse;
 
     // windows
-    ImVector<ImGuiWindow*> Windows;              // as drawn, back to front
-    ImVector<ImGuiWindow*> WindowsFocusOrder;    // root windows, last the focused one
-    ImGuiStorage    WindowsById;
-    struct StackItem { ImGuiWindow* Window; ImGuiLastItemData ParentItem; bool Reenabled; float DisabledAlpha; };
-    ImVector<StackItem> CurrentWindowStack;
-    ImGuiWindow*    CurrentWindow = NULL;
-    ImGuiWindow*    HoveredWindow = NULL;
-    ImGuiWindow*    HoveredWindowUnderMovingWindow = NULL;
-    ImGuiWindow*    MovingWindow = NULL;
-    ImGuiWindow*    WheelingWindow = NULL;
-    ImVec2          WheelingWindowRefMousePos;
-    float           WheelingWindowReleaseTimer = 0.0f;
-    ImVec2          WindowResizeOffset;
+    vector_t<window_t*> windows; // as drawn, back to front
+    vector_t<window_t*> windows_focus_order; // root windows, last the focused one
+    storage_t windows_by_id;
+    struct stack_item_t {
+      window_t* window;
+      last_item_data_t parent_item;
+      bool reenabled;
+      float DisabledAlpha;
+    };
+    vector_t<stack_item_t> current_window_stack;
+    window_t* current_window = NULL;
+    window_t* hovered_window = NULL;
+    window_t* hovered_window_under_moving_window = NULL;
+    window_t* moving_window = NULL;
+    window_t* wheeling_window = NULL;
+    fan::vec2 wheeling_window_ref_mouse_pos{};
+    float wheeling_window_release_timer = 0.0f;
 
     // items
-    ImGuiID         HoveredId = 0, HoveredIdPreviousFrame = 0;
-    int             HoveredIdPreviousFrameItemCount = 0;
-    float           HoveredIdTimer = 0.0f;
-    bool            HoveredIdAllowOverlap = false, HoveredIdIsDisabled = false;
-    ImGuiID         ActiveId = 0, ActiveIdIsAlive = 0, ActiveIdPreviousFrame = 0;
-    float           ActiveIdTimer = 0.0f;
-    bool            ActiveIdIsJustActivated = false, ActiveIdAllowOverlap = false, ActiveIdHasBeenPressedBefore = false;
-    bool            ActiveIdHasBeenEditedBefore = false, ActiveIdHasBeenEditedThisFrame = false, ActiveIdUsesArrows = false;
-    ImVec2          ActiveIdClickOffset = ImVec2(-1, -1);
-    ImGuiWindow*    ActiveIdWindow = NULL;
-    ImGuiInputSource ActiveIdSource = ImGuiInputSource_None;
-    int             ActiveIdMouseButton = -1;
-    ImGuiID         DeactivatedId = 0;
-    int             DeactivatedFrame = -1;
-    bool            DeactivatedWasEdited = false, DeactivatedIsAlive = false;
-    ImGuiID         LastActiveId = 0;
-    float           LastActiveIdTimer = 0.0f;
-    ImGuiItemFlags  CurrentItemFlags = ImGuiItemFlags_Default_;
-    ImVector<ImGuiItemFlags> ItemFlagsStack;
-    ImGuiLastItemData LastItemData;
-    ImGuiID         FanConflictId = 0;           // two items with the same id, and where
-    char            FanConflictWindow[128] = {};
-    ImGuiID         KeyOwner[ImGuiKey_NamedKey_COUNT], KeyOwnerNext[ImGuiKey_NamedKey_COUNT];
-    int             KeyMods = 0;                 // ImGuiMod_
-    bool            ActiveIdNoClearOnFocusLoss = false;
+    id_t hovered_id = 0, hovered_id_previous_frame = 0;
+    int hovered_id_previous_frame_item_count = 0;
+    float hovered_id_timer = 0.0f;
+    bool hovered_id_allow_overlap = false, hovered_id_is_disabled = false;
+    id_t active_id = 0, active_id_is_alive = 0, active_id_previous_frame = 0;
+    float active_id_timer = 0.0f;
+    bool active_id_is_just_activated = false, active_id_allow_overlap = false, active_id_has_been_pressed_before = false;
+    bool active_id_has_been_edited_before = false, active_id_has_been_edited_this_frame = false, active_id_uses_arrows = false;
+    fan::vec2 active_id_click_offset = fan::vec2(-1, -1);
+    window_t* active_id_window = NULL;
+    input_source_t active_id_source = input_source_none;
+    int active_id_mouse_button = -1;
+    id_t deactivated_id = 0;
+    int deactivated_frame = -1;
+    bool deactivated_was_edited = false, deactivated_is_alive = false;
+    id_t last_active_id = 0;
+    float last_active_id_timer = 0.0f;
+    item_flags_t current_item_flags = item_flags_default_e;
+    vector_t<item_flags_t> item_flags_stack;
+    last_item_data_t last_item_data;
+    id_t FanConflictId = 0; // two items with the same id, and where
+    char FanConflictWindow[128] = {};
+    id_t key_owner[key_named_key_count], key_owner_next[key_named_key_count];
+    int key_mods = 0; // mod_
+    bool active_id_no_clear_on_focus_loss = false;
 
     // set for the next item or window
-    struct { bool HasWidth = false, HasOpen = false, OpenVal = false; float Width = 0.0f; ImGuiCond OpenCond = 0; } NextItemData;
-    struct NextWindow
-    {
-        bool HasPos = false, HasSize = false, HasScroll = false, HasFocus = false, HasBgAlpha = false, HasClass = false, HasDock = false;
-        bool HasConstraint = false, HasContentSize = false, HasCollapsed = false;
-        ImGuiCond PosCond = 0, SizeCond = 0, DockCond = 0, CollapsedCond = 0;
-        ImVec2 Pos, Pivot, Size, Scroll, MinSize, MaxSize, ContentSize, MenuBarOffset;
-        bool Collapsed = false;
-        ImGuiChildFlags ChildFlags = 0;
-        float BgAlpha = 1.0f;
-        ImGuiID DockId = 0;
-        ImGuiWindowClass Class;
-    } NextWindowData;
+    struct {
+      bool has_width = false, has_open = false, open_val = false;
+      float width = 0.0f;
+      cond_t open_cond = 0;
+    } next_item_data;
+    struct next_window_t {
+      bool has_pos = false, has_size = false, has_scroll = false, has_focus = false, has_bg_alpha = false, has_class = false,
+           has_dock = false;
+      bool has_constraint = false, has_content_size = false, has_collapsed = false;
+      cond_t pos_cond = 0, size_cond = 0, dock_cond = 0, collapsed_cond = 0;
+      fan::vec2 pos{}, pivot{}, size{}, scroll{}, min_size{}, max_size{}, content_size{}, menu_bar_offset{};
+      bool collapsed = false;
+      child_flags_t child_flags = 0;
+      float bg_alpha = 1.0f;
+      id_t dock_id = 0;
+      window_class_t class_;
+    } next_window_data;
 
     // stacks
-    struct ColorMod { ImGuiCol Col; ImVec4 Old; };
-    struct StyleMod { int Var; ImVec2 Old; };
-    struct GroupData { ImGuiID WindowID; ImVec2 CursorPos, CursorPosPrevLine, CursorMaxPos, CurrLineSize; float Indent, GroupOffset, CurrLineTextBaseOffset; bool IsSameLine, HoveredAlive, DeactivatedAlive; ImGuiID ActiveAlive; };
-    ImVector<ColorMod>  ColorStack;
-    ImVector<StyleMod>  StyleVarStack;
-    ImVector<ImFont*>   FontStack;
-    ImVector<GroupData> GroupStack;
-    ImVector<ImGuiPopupData> OpenPopupStack, BeginPopupStack;
-    int             DisabledStackSize = 0, BeginMenuDepth = 0, TooltipCount = 0;
-    float           DisabledAlphaBackup = 0.0f;
+    struct color_mod_t {
+      col_t col;
+      fan::color old{};
+    };
+    struct style_mod_t {
+      int var;
+      fan::vec2 old{};
+    };
+    struct group_data_t {
+      id_t window_id;
+      fan::vec2 cursor_pos{}, cursor_pos_prev_line{}, cursor_max_pos{}, curr_line_size{};
+      float indent, group_offset, curr_line_text_base_offset;
+      bool is_same_line, hovered_alive, deactivated_alive;
+      id_t active_alive;
+    };
+    vector_t<color_mod_t> color_stack;
+    vector_t<style_mod_t> style_var_stack;
+    vector_t<font_t*> font_stack;
+    vector_t<group_data_t> group_stack;
+    vector_t<popup_data_t> open_popup_stack, begin_popup_stack;
+    int disabled_stack_size = 0, begin_menu_depth = 0, tooltip_count = 0;
+    float disabled_alpha_backup = 0.0f;
 
     // keyboard: every item of the focused window's tree this frame, gone through at the beginning of the next
-    struct NavItem { ImGuiID ID; ImRect Rect; ImGuiWindow* Window; ImGuiItemFlags Flags; bool Menu; };
-    ImVector<NavItem> NavItems;
-    ImGuiWindow*    NavWindow = NULL;
-    ImGuiID         NavId = 0, NavActivateId = 0, NavActivateDownId = 0, NavActivatePressedId = 0, NavNextActivateId = 0;
-    bool            NavActivateIsTyping = false, NavNextActivateIsTyping = false;       // to type in it: Tab, Enter
-    bool            NavCursorVisible = false, NavDisableMouseHover = false, NavInitRequest = false;
-    ImGuiInputSource NavInputSource = ImGuiInputSource_Keyboard;
-    int             FocusNextItem = -1;          // counts down to the item to put the keyboard on
-    ImGuiWindow*    FocusNextWindow = NULL;
-    ImGuiID         NavJustMovedToId = 0, NavInitResultId = 0;
-    bool            NavInitFromMove = false, NavInMenu = false;
-    ImGuiWindow*    TooltipPreviousWindow = NULL;
-    int             WindowsBegun = 0;
-    ImVec2          MouseLastValidPos;
-    ImRect          NavRect;                     // of NavId, in its window
+    struct nav_item_t {
+      id_t id;
+      fan::rect_t rect;
+      window_t* window;
+      item_flags_t flags;
+      bool menu;
+    };
+    vector_t<nav_item_t> nav_items;
+    window_t* nav_window = NULL;
+    id_t nav_id = 0, nav_activate_id = 0, nav_activate_down_id = 0, nav_activate_pressed_id = 0, nav_next_activate_id = 0;
+    bool nav_activate_is_typing = false, nav_next_activate_is_typing = false; // to type in it: Tab, Enter
+    bool nav_cursor_visible = false, nav_disable_mouse_hover = false, nav_init_request = false;
+    input_source_t nav_input_source = input_source_keyboard;
+    int focus_next_item = -1; // counts down to the item to put the keyboard on
+    window_t* focus_next_window = NULL;
+    id_t nav_just_moved_to_id = 0, nav_init_result_id = 0;
+    bool nav_init_from_move = false, nav_in_menu = false;
+    window_t* tooltip_previous_window = NULL;
+    int windows_begun = 0;
+    fan::vec2 mouse_last_valid_pos{};
+    fan::rect_t nav_rect; // of NavId, in its window
 
     // drag and drop
-    bool            DragDropActive = false, DragDropWithinSource = false, DragDropWithinTarget = false;
-    ImGuiDragDropFlags DragDropSourceFlags = 0, DragDropAcceptFlags = 0;
-    int             DragDropSourceFrameCount = -1, DragDropAcceptFrameCount = -1, DragDropMouseButton = -1;
-    ImGuiPayload    DragDropPayload;
-    ImRect          DragDropTargetRect, DragDropTargetClipRect;
-    ImGuiID         DragDropTargetId = 0, DragDropAcceptIdCurr = 0, DragDropAcceptIdPrev = 0, DragDropHoldJustPressedId = 0;
-    float           DragDropAcceptIdCurrRectSurface = 0.0f;
-    ImVector<unsigned char> DragDropPayloadBuf;
+    bool drag_drop_active = false, drag_drop_within_source = false, drag_drop_within_target = false;
+    drag_drop_flags_t drag_drop_source_flags = 0, drag_drop_accept_flags = 0;
+    int drag_drop_source_frame_count = -1, drag_drop_accept_frame_count = -1, drag_drop_mouse_button = -1;
+    payload_t drag_drop_payload;
+    fan::rect_t drag_drop_target_rect, drag_drop_target_clip_rect;
+    id_t drag_drop_target_id = 0, drag_drop_accept_id_curr = 0, drag_drop_accept_id_prev = 0, drag_drop_hold_just_pressed_id = 0;
+    float drag_drop_accept_id_curr_rect_surface = 0.0f;
+    vector_t<unsigned char> drag_drop_payload_buf;
 
     // widgets
-    ImGuiTable*     CurrentTable = NULL;
-    ImVector<ImGuiTable*> Tables, TableStack;
-    ImGuiTabBar*    CurrentTabBar = NULL;
-    ImVector<ImGuiTabBar*> TabBars, TabBarStack;
-    ImGuiID         TempInputId = 0;
-    ImGuiInputTextState* InputTextState = NULL;
-    ImFont          InputTextPasswordFont;
-    float           SliderGrabClickOffset = 0.0f, SliderCurrentAccum = 0.0f, DragCurrentAccum = 0.0f;
-    bool            SliderCurrentAccumDirty = false, DragCurrentAccumDirty = false;
-    float           ScrollbarClickDeltaToGrabCenter = 0.0f, DragSpeedDefaultRatio = 1.0f / 100.0f;
-    ImGuiID         ColorEditCurrentID = 0, ColorEditSavedID = 0;
-    float           ColorEditSavedHue = 0.0f, ColorEditSavedSat = 0.0f;
-    ImU32           ColorEditSavedColor = 0;
-    ImVec4          ColorPickerRef;
-    ImGuiColorEditFlags ColorEditOptions = ImGuiColorEditFlags_DefaultOptions_;
-    ImRect          ComboPreviewRect;
-    ImVector<int>   MenusIdSubmittedThisFrame;
+    table_t* current_table = NULL;
+    vector_t<table_t*> tables, table_stack;
+    tab_bar_t* current_tab_bar = NULL;
+    vector_t<tab_bar_t*> tab_bars, tab_bar_stack;
+    id_t temp_input_id = 0;
+    input_text_state_t* input_text_state = NULL;
+    font_t input_text_password_font;
+    float slider_grab_click_offset = 0.0f, slider_current_accum = 0.0f, drag_current_accum = 0.0f;
+    bool slider_current_accum_dirty = false, drag_current_accum_dirty = false;
+    float scrollbar_click_delta_to_grab_center = 0.0f;
+    id_t color_edit_current_id = 0, color_edit_saved_id = 0;
+    float color_edit_saved_hue = 0.0f, color_edit_saved_sat = 0.0f;
+    std::uint32_t color_edit_saved_color = 0;
+    fan::color color_picker_ref{};
+    color_edit_flags_t color_edit_options = color_edit_flags_default_options;
+    vector_t<int> menus_id_submitted_this_frame;
 
     // hovering for a while
-    ImGuiID         HoverItemDelayId = 0, HoverItemDelayIdPreviousFrame = 0, HoverItemUnlockedStationaryId = 0, HoverWindowUnlockedStationaryId = 0;
-    float           HoverItemDelayTimer = 0.0f, HoverItemDelayClearTimer = 0.0f, MouseStationaryTimer = 0.0f;
+    id_t hover_item_delay_id = 0, hover_item_delay_id_previous_frame = 0, hover_item_unlocked_stationary_id = 0,
+         hover_window_unlocked_stationary_id = 0;
+    float hover_item_delay_timer = 0.0f, hover_item_delay_clear_timer = 0.0f, mouse_stationary_timer = 0.0f;
 
     // docking
-    ImVector<ImGuiDockNode*> DockNodes;
-    ImGuiID         DockSplitterMoving = 0;
+    vector_t<dock_node_t*> dock_nodes;
 
     // drawing
-    float           DimBgRatio = 0.0f;
-    ImGuiMouseCursor MouseCursor = ImGuiMouseCursor_Arrow;
-    ImGuiViewport   MainViewport;
-    ImVec2          WorkInsetMin, WorkInsetMax, WorkInsetMinNext, WorkInsetMaxNext;     // taken by the main menu bar
-    ImDrawList*     BackgroundDrawList = NULL;
-    ImDrawList*     ForegroundDrawList = NULL;
-    ImDrawData      DrawData;
-    ImGuiPlatformImeData PlatformImeData, PlatformImeDataPrev;
+    float dim_bg_ratio = 0.0f;
+    mouse_cursor_t mouse_cursor = mouse_cursor_arrow;
+    viewport_t main_viewport;
+    fan::vec2 work_inset_min{}, work_inset_max{}, work_inset_min_next{}, work_inset_max_next{}; // taken by the main menu bar
+    draw_list_t* background_draw_list = NULL;
+    draw_list_t* foreground_draw_list = NULL;
+    draw_data_t draw_data;
+    platform_ime_data_t platform_ime_data, platform_ime_data_prev;
 
     // the settings file
-    bool            SettingsLoaded = false;
-    float           SettingsDirtyTimer = 0.0f;
+    bool settings_loaded = false;
+    float settings_dirty_timer = 0.0f;
 
-    int             WantTextInputNextFrame = -1;     // a text field sets 1
-    int             WantCaptureMouseNextFrame = -1, WantCaptureKeyboardNextFrame = -1;
-    float           FramerateTimes[60] = {};
-    int             FramerateIndex = 0;
-    ImVector<char>  TempBuffer;
+    int want_text_input_next_frame = -1; // a text field sets 1
+    int want_capture_mouse_next_frame = -1, want_capture_keyboard_next_frame = -1;
+    float framerate_times[60] = {};
+    int framerate_index = 0;
+    vector_t<char> temp_buffer;
 
-    ImGuiContext(ImFontAtlas* atlas) { IO.Fonts = atlas; IO.Ctx = this; memset((void*)KeyOwner, 0xFF, sizeof(KeyOwner)); memset((void*)KeyOwnerNext, 0xFF, sizeof(KeyOwnerNext)); }
-};
-extern ImGuiContext* GImGui;
-// the tests hear of every item here
-extern void (*GTestItemAdd)(ImGuiID id, const ImRect& bb);
-extern void (*GTestItemInfo)(ImGuiID id, const char* label);
+    context_t(font_atlas_t* atlas) {
+      io.Fonts = atlas;
+      io.Ctx = this;
+      memset((void*)key_owner, 0xFF, sizeof(key_owner));
+      memset((void*)key_owner_next, 0xFF, sizeof(key_owner_next));
+    }
+  };
+  extern context_t* gui_context;
+  // the tests hear of every item here
+  extern void (*g_test_item_add)(id_t id, const fan::rect_t& bb);
+  extern void (*g_test_item_info)(id_t id, const char* label);
 
-struct ImGuiTableColumnSortSpecs { ImGuiID ColumnUserID = 0; ImS16 ColumnIndex = 0, SortOrder = 0; ImGuiSortDirection SortDirection = ImGuiSortDirection_None; };
-struct ImGuiTableSortSpecs { const ImGuiTableColumnSortSpecs* Specs = NULL; int SpecsCount = 0; bool SpecsDirty = false; };
-struct ImGuiDataTypeInfo { size_t Size; const char* Name; const char* PrintFmt; const char* ScanFmt; };
+  struct data_type_info_t {
+    size_t size;
+    const char* name;
+    const char* print_fmt;
+    const char* scan_fmt;
+  };
 
-//======================================================= calls
-// The calls.
+  //======================================================= calls
+  // The calls.
 
-namespace ImGui
-{
-    ImGuiContext* CreateContext(ImFontAtlas* shared_font_atlas = NULL);
-    void DestroyContext(ImGuiContext* ctx = NULL);
-    ImGuiContext* GetCurrentContext();
-    void SetCurrentContext(ImGuiContext* ctx);
-    ImGuiIO& GetIO();
-    ImGuiPlatformIO& GetPlatformIO();
-    ImGuiStyle& GetStyle();
-    void NewFrame();
-    void EndFrame();
-    void Render();
-    ImDrawData* GetDrawData();
-    bool Begin(const char* name, bool* p_open = NULL, ImGuiWindowFlags flags = 0);
-    void End();
-    bool BeginChild(const char* str_id, const ImVec2& size = ImVec2(0, 0), ImGuiChildFlags child_flags = 0, ImGuiWindowFlags window_flags = 0);
-    bool BeginChild(ImGuiID id, const ImVec2& size = ImVec2(0, 0), ImGuiChildFlags child_flags = 0, ImGuiWindowFlags window_flags = 0);
-    void EndChild();
-    bool IsWindowAppearing();
-    bool IsWindowFocused(ImGuiFocusedFlags flags=0);
-    bool IsWindowHovered(ImGuiHoveredFlags flags=0);
-    ImDrawList* GetWindowDrawList();
-    ImVec2 GetWindowPos();
-    ImVec2 GetWindowSize();
-    float GetWindowWidth();
-    float GetWindowHeight();
-    void SetNextWindowPos(const ImVec2& pos, ImGuiCond cond = 0, const ImVec2& pivot = ImVec2(0, 0));
-    void SetNextWindowSize(const ImVec2& size, ImGuiCond cond = 0);
-    void SetNextWindowFocus();
-    void SetNextWindowScroll(const ImVec2& scroll);
-    void SetNextWindowBgAlpha(float alpha);
-    void SetWindowFocus();
-    void SetWindowFontScale(float scale);
-    void SetWindowFocus(const char* name);
-    float GetScrollX();
-    float GetScrollY();
-    void SetScrollX(float scroll_x);
-    void SetScrollY(float scroll_y);
-    float GetScrollMaxY();
-    void SetScrollHereY(float center_y_ratio = 0.5f);
-    void PushFont(ImFont* font);
-    void PopFont();
-    void PushStyleColor(ImGuiCol idx, ImU32 col);
-    void PushStyleColor(ImGuiCol idx, const ImVec4& col);
-    void PopStyleColor(int count = 1);
-    void PushStyleVar(ImGuiStyleVar idx, float val);
-    void PushStyleVar(ImGuiStyleVar idx, const ImVec2& val);
-    void PopStyleVar(int count = 1);
-    void PushItemWidth(float item_width);
-    void PopItemWidth();
-    void SetNextItemWidth(float item_width);
-    float CalcItemWidth();
-    void PushTextWrapPos(float wrap_local_pos_x = 0.0f);
-    void PopTextWrapPos();
-    ImFont* GetFont();
-    float GetFontSize();
-    ImU32 GetColorU32(ImGuiCol idx, float alpha_mul = 1.0f);
-    ImU32 GetColorU32(const ImVec4& col);
-    ImU32 GetColorU32(ImU32 col, float alpha_mul = 1.0f);
-    const ImVec4& GetStyleColorVec4(ImGuiCol idx);
-    ImVec2 GetCursorScreenPos();
-    void SetCursorScreenPos(const ImVec2& pos);
-    ImVec2 GetContentRegionAvail();
-    ImVec2 GetCursorPos();
-    float GetCursorPosX();
-    float GetCursorPosY();
-    void SetCursorPos(const ImVec2& local_pos);
-    void SetCursorPosX(float local_x);
-    void SetCursorPosY(float local_y);
-    ImVec2 GetCursorStartPos();
-    void Separator();
-    void SameLine(float offset_from_start_x=0.0f, float spacing=-1.0f);
-    void NewLine();
-    void Spacing();
-    void Dummy(const ImVec2& size);
-    void Indent(float indent_w = 0.0f);
-    void Unindent(float indent_w = 0.0f);
-    void BeginGroup();
-    void EndGroup();
-    void AlignTextToFramePadding();
-    float GetTextLineHeight();
-    float GetTextLineHeightWithSpacing();
-    float GetFrameHeight();
-    float GetFrameHeightWithSpacing();
-    void PushID(const char* str_id);
-    void PushID(const char* str_id_begin, const char* str_id_end);
-    void PushID(const void* ptr_id);
-    void PushID(int int_id);
-    void PopID();
-    ImGuiID GetID(const char* str_id);
-    ImGuiID GetID(const char* str_id_begin, const char* str_id_end);
-    ImGuiID GetID(const void* ptr_id);
-    ImGuiID GetID(int int_id);
-    void TextUnformatted(const char* text, const char* text_end = NULL);
-    void Text(const char* fmt, ...) IM_FMTARGS(1);
-    void TextColored(const ImVec4& col, const char* fmt, ...) IM_FMTARGS(2);
-    void TextDisabled(const char* fmt, ...) IM_FMTARGS(1);
-    bool Button(const char* label, const ImVec2& size = ImVec2(0, 0));
-    bool InvisibleButton(const char* str_id, const ImVec2& size, ImGuiButtonFlags flags = 0);
-    bool ArrowButton(const char* str_id, ImGuiDir dir);
-    bool Checkbox(const char* label, bool* v);
-    bool RadioButton(const char* label, bool active);
-    bool RadioButton(const char* label, int* v, int v_button);
-    void Image(ImTextureID user_texture_id, const ImVec2& image_size, const ImVec2& uv0 = ImVec2(0, 0), const ImVec2& uv1 = ImVec2(1, 1), const ImVec4& tint_col = ImVec4(1, 1, 1, 1), const ImVec4& border_col = ImVec4(0, 0, 0, 0));
-    bool ImageButton(const char* str_id, ImTextureID user_texture_id, const ImVec2& image_size, const ImVec2& uv0 = ImVec2(0, 0), const ImVec2& uv1 = ImVec2(1, 1), const ImVec4& bg_col = ImVec4(0, 0, 0, 0), const ImVec4& tint_col = ImVec4(1, 1, 1, 1));
-    bool BeginCombo(const char* label, const char* preview_value, ImGuiComboFlags flags = 0);
-    void EndCombo();
-    bool Combo(const char* label, int* current_item, const char* const items[], int items_count, int popup_max_height_in_items = -1);
-    bool Combo(const char* label, int* current_item, const char* items_separated_by_zeros, int popup_max_height_in_items = -1);
-    bool Combo(const char* label, int* current_item, const char* (*getter)(void* user_data, int idx), void* user_data, int items_count, int popup_max_height_in_items = -1);
-    bool DragFloat(const char* label, float* v, float v_speed = 1.0f, float v_min = 0.0f, float v_max = 0.0f, const char* format = "%.3f", ImGuiSliderFlags flags = 0);
-    bool DragFloat3(const char* label, float v[3], float v_speed = 1.0f, float v_min = 0.0f, float v_max = 0.0f, const char* format = "%.3f", ImGuiSliderFlags flags = 0);
-    bool DragScalar(const char* label, ImGuiDataType data_type, void* p_data, float v_speed = 1.0f, const void* p_min = NULL, const void* p_max = NULL, const char* format = NULL, ImGuiSliderFlags flags = 0);
-    bool DragScalarN(const char* label, ImGuiDataType data_type, void* p_data, int components, float v_speed = 1.0f, const void* p_min = NULL, const void* p_max = NULL, const char* format = NULL, ImGuiSliderFlags flags = 0);
-    bool SliderFloat(const char* label, float* v, float v_min, float v_max, const char* format = "%.3f", ImGuiSliderFlags flags = 0);
-    bool SliderScalar(const char* label, ImGuiDataType data_type, void* p_data, const void* p_min, const void* p_max, const char* format = NULL, ImGuiSliderFlags flags = 0);
-    bool SliderScalarN(const char* label, ImGuiDataType data_type, void* p_data, int components, const void* p_min, const void* p_max, const char* format = NULL, ImGuiSliderFlags flags = 0);
-    bool InputText(const char* label, char* buf, size_t buf_size, ImGuiInputTextFlags flags = 0, ImGuiInputTextCallback callback = NULL, void* user_data = NULL);
-    bool InputTextMultiline(const char* label, char* buf, size_t buf_size, const ImVec2& size = ImVec2(0, 0), ImGuiInputTextFlags flags = 0, ImGuiInputTextCallback callback = NULL, void* user_data = NULL);
-    bool InputFloat(const char* label, float* v, float step = 0.0f, float step_fast = 0.0f, const char* format = "%.3f", ImGuiInputTextFlags flags = 0);
-    bool InputFloat2(const char* label, float v[2], const char* format = "%.3f", ImGuiInputTextFlags flags = 0);
-    bool InputFloat3(const char* label, float v[3], const char* format = "%.3f", ImGuiInputTextFlags flags = 0);
-    bool InputFloat4(const char* label, float v[4], const char* format = "%.3f", ImGuiInputTextFlags flags = 0);
-    bool InputInt(const char* label, int* v, int step = 1, int step_fast = 100, ImGuiInputTextFlags flags = 0);
-    bool InputInt2(const char* label, int v[2], ImGuiInputTextFlags flags = 0);
-    bool InputInt3(const char* label, int v[3], ImGuiInputTextFlags flags = 0);
-    bool InputInt4(const char* label, int v[4], ImGuiInputTextFlags flags = 0);
-    bool ColorEdit3(const char* label, float col[3], ImGuiColorEditFlags flags = 0);
-    bool ColorEdit4(const char* label, float col[4], ImGuiColorEditFlags flags = 0);
-    bool TreeNode(const char* label);
-    bool TreeNode(const char* str_id, const char* fmt, ...) IM_FMTARGS(2);
-    bool TreeNode(const void* ptr_id, const char* fmt, ...) IM_FMTARGS(2);
-    bool TreeNodeEx(const char* label, ImGuiTreeNodeFlags flags = 0);
-    bool TreeNodeEx(const char* str_id, ImGuiTreeNodeFlags flags, const char* fmt, ...) IM_FMTARGS(3);
-    bool TreeNodeEx(const void* ptr_id, ImGuiTreeNodeFlags flags, const char* fmt, ...) IM_FMTARGS(3);
-    void TreePop();
-    bool CollapsingHeader(const char* label, ImGuiTreeNodeFlags flags = 0);
-    bool CollapsingHeader(const char* label, bool* p_visible, ImGuiTreeNodeFlags flags = 0);
-    bool Selectable(const char* label, bool selected = false, ImGuiSelectableFlags flags = 0, const ImVec2& size = ImVec2(0, 0));
-    bool Selectable(const char* label, bool* p_selected, ImGuiSelectableFlags flags = 0, const ImVec2& size = ImVec2(0, 0));
-    bool ListBox(const char* label, int* current_item, const char* const items[], int items_count, int height_in_items = -1);
-    bool ListBox(const char* label, int* current_item, const char* (*getter)(void* user_data, int idx), void* user_data, int items_count, int height_in_items = -1);
-    bool BeginMenuBar();
-    void EndMenuBar();
-    bool BeginMainMenuBar();
-    void EndMainMenuBar();
-    bool BeginMenu(const char* label, bool enabled = true);
-    void EndMenu();
-    bool MenuItem(const char* label, const char* shortcut = NULL, bool selected = false, bool enabled = true);
-    bool MenuItem(const char* label, const char* shortcut, bool* p_selected, bool enabled = true);
-    bool BeginTooltip();
-    void EndTooltip();
-    bool BeginPopup(const char* str_id, ImGuiWindowFlags flags = 0);
-    bool BeginPopupModal(const char* name, bool* p_open = NULL, ImGuiWindowFlags flags = 0);
-    void EndPopup();
-    void OpenPopup(const char* str_id, ImGuiPopupFlags popup_flags = 0);
-    void OpenPopup(ImGuiID id, ImGuiPopupFlags popup_flags = 0);
-    void CloseCurrentPopup();
-    bool IsPopupOpen(const char* str_id, ImGuiPopupFlags flags = 0);
-    bool BeginTable(const char* str_id, int columns, ImGuiTableFlags flags = 0, const ImVec2& outer_size = ImVec2(0.0f, 0.0f), float inner_width = 0.0f);
-    void EndTable();
-    void TableNextRow(ImGuiTableRowFlags row_flags = 0, float min_row_height = 0.0f);
-    bool TableNextColumn();
-    bool TableSetColumnIndex(int column_n);
-    void TableSetupColumn(const char* label, ImGuiTableColumnFlags flags = 0, float init_width_or_weight = 0.0f, ImGuiID user_id = 0);
-    void TableHeadersRow();
-    int TableGetColumnIndex();
-    void Columns(int count = 1, const char* id = NULL, bool borders = true);
-    void NextColumn();
-    float GetColumnWidth(int column_index = -1);
-    void SetColumnWidth(int column_index, float width);
-    bool BeginTabBar(const char* str_id, ImGuiTabBarFlags flags = 0);
-    void EndTabBar();
-    bool BeginTabItem(const char* label, bool* p_open = NULL, ImGuiTabItemFlags flags = 0);
-    void EndTabItem();
-    ImGuiID DockSpaceOverViewport(ImGuiID dockspace_id = 0, const ImGuiViewport* viewport = NULL, ImGuiDockNodeFlags flags = 0, const ImGuiWindowClass* window_class = NULL);
-    void SetNextWindowClass(const ImGuiWindowClass* window_class);
-    bool BeginDragDropSource(ImGuiDragDropFlags flags = 0);
-    bool SetDragDropPayload(const char* type, const void* data, size_t sz, ImGuiCond cond = 0);
-    void EndDragDropSource();
-    bool BeginDragDropTarget();
-    const ImGuiPayload* AcceptDragDropPayload(const char* type, ImGuiDragDropFlags flags = 0);
-    void EndDragDropTarget();
-    const ImGuiPayload* GetDragDropPayload();
-    void BeginDisabled(bool disabled = true);
-    void EndDisabled();
-    void PushClipRect(const ImVec2& clip_rect_min, const ImVec2& clip_rect_max, bool intersect_with_current_clip_rect);
-    void PopClipRect();
-    void SetItemDefaultFocus();
-    void SetKeyboardFocusHere(int offset = 0);
-    bool IsItemHovered(ImGuiHoveredFlags flags = 0);
-    bool IsItemActive();
-    bool IsItemClicked(ImGuiMouseButton mouse_button = 0);
-    bool IsItemVisible();
-    bool IsItemEdited();
-    bool IsItemDeactivatedAfterEdit();
-    bool IsItemToggledOpen();
-    bool IsAnyItemHovered();
-    bool IsAnyItemActive();
-    ImGuiID GetItemID();
-    ImVec2 GetItemRectMin();
-    ImVec2 GetItemRectMax();
-    ImGuiViewport* GetMainViewport();
-    ImDrawList* GetBackgroundDrawList(ImGuiViewport* viewport = NULL);
-    ImDrawList* GetForegroundDrawList(ImGuiViewport* viewport = NULL);
-    double GetTime();
-    int GetFrameCount();
-    ImGuiStorage* GetStateStorage();
-    ImVec2 CalcTextSize(const char* text, const char* text_end = NULL, bool hide_text_after_double_hash = false, float wrap_width = -1.0f);
-    ImVec4 ColorConvertU32ToFloat4(ImU32 in);
-    ImU32 ColorConvertFloat4ToU32(const ImVec4& in);
-    bool IsKeyDown(ImGuiKey key);
-    bool IsKeyPressed(ImGuiKey key, bool repeat = true);
-    bool IsMouseDown(ImGuiMouseButton button);
-    bool IsMouseClicked(ImGuiMouseButton button, bool repeat = false);
-    bool IsMouseDoubleClicked(ImGuiMouseButton button);
-    bool IsMouseHoveringRect(const ImVec2& r_min, const ImVec2& r_max, bool clip = true);
-    bool IsMousePosValid(const ImVec2* mouse_pos = NULL);
-    ImVec2 GetMousePos();
-    bool IsMouseDragging(ImGuiMouseButton button, float lock_threshold = -1.0f);
-    ImVec2 GetMouseDragDelta(ImGuiMouseButton button = 0, float lock_threshold = -1.0f);
-    void ResetMouseDragDelta(ImGuiMouseButton button = 0);
-    ImGuiMouseCursor GetMouseCursor();
-    void SetMouseCursor(ImGuiMouseCursor cursor_type);
-    void SetNextFrameWantCaptureMouse(bool want_capture_mouse);
-    const char* GetClipboardText();
-    void SetClipboardText(const char* text);
-    void SetAllocatorFunctions(ImGuiMemAllocFunc alloc_func, ImGuiMemFreeFunc free_func, void* user_data = NULL);
-    void SetTextOutline(float thickness, ImU32 color);
-    void SetTextSubpixel(bool enabled);
-    void SetTextOutlineShadow(bool shadow);
-    void SetSoftWidgets(bool soft);
-    bool GetSoftWidgets();
-    float SoftAnimate(ImGuiID id, float target, float speed = 14.0f);
-    void SetAnimationSpeed(float times);
-    float GetAnimationSpeed();
-    void FadeInWindow(bool with_background = true);
-    void SetNextSliderStops(const float* stops, int count);
-    void PushTextOutlineOff();
-    void PopTextOutlineOff();
-    ImGuiViewport* FindViewportByPlatformHandle(void* platform_handle);
-    ImVec2 GetContentRegionMax();
-    ImVec2 GetWindowContentRegionMin();
-    ImVec2 GetWindowContentRegionMax();
+  context_t* create_context(font_atlas_t* shared_font_atlas = NULL);
+  void destroy_context(context_t* ctx = NULL);
+  context_t* get_current_context();
+  io_t& get_io();
+  platform_io_t& get_platform_io();
+  style_t& get_style();
+  void new_frame();
+  void end_frame();
+  void render();
+  draw_data_t* get_draw_data();
+  bool begin(const char* name, bool* p_open = NULL, window_flags_t flags = 0);
+  void end();
+  bool begin_child(
+    const char* str_id, const fan::vec2& size = fan::vec2(0, 0), child_flags_t child_flags = 0, window_flags_t window_flags = 0);
+  bool begin_child(
+    id_t id, const fan::vec2& size = fan::vec2(0, 0), child_flags_t child_flags = 0, window_flags_t window_flags = 0);
+  void end_child();
+  bool is_window_appearing();
+  bool is_window_focused(focused_flags_t flags = 0);
+  bool is_window_hovered(hovered_flags_t flags = 0);
+  draw_list_t* get_window_draw_list();
+  fan::vec2 get_window_pos();
+  fan::vec2 get_window_size();
+  float get_window_width();
+  float get_window_height();
+  void set_next_window_pos(const fan::vec2& pos, cond_t cond = 0, const fan::vec2& pivot = fan::vec2(0, 0));
+  void set_next_window_size(const fan::vec2& size, cond_t cond = 0);
+  void set_next_window_focus();
+  void set_next_window_scroll(const fan::vec2& scroll);
+  void set_next_window_bg_alpha(float alpha);
+  void set_window_focus();
+  void set_window_font_scale(float scale);
+  void set_window_focus(const char* name);
+  float get_scroll_x();
+  float get_scroll_y();
+  void set_scroll_x(float scroll_x);
+  void set_scroll_y(float scroll_y);
+  float get_scroll_max_y();
+  void set_scroll_here_y(float center_y_ratio = 0.5f);
+  void push_font(font_t* font);
+  void pop_font();
+  void push_style_color(col_t idx, std::uint32_t col);
+  void push_style_color(col_t idx, const fan::color& col);
+  void pop_style_color(int count = 1);
+  void push_style_var(style_var_t idx, float val);
+  void push_style_var(style_var_t idx, const fan::vec2& val);
+  void pop_style_var(int count = 1);
+  void push_item_width(float item_width);
+  void pop_item_width();
+  void set_next_item_width(float item_width);
+  float calc_item_width();
+  void push_text_wrap_pos(float wrap_local_pos_x = 0.0f);
+  void pop_text_wrap_pos();
+  font_t* get_font();
+  float get_font_size();
+  std::uint32_t get_color_u32(col_t idx, float alpha_mul = 1.0f);
+  std::uint32_t get_color_u32(const fan::color& col);
+  std::uint32_t get_color_u32(std::uint32_t col, float alpha_mul = 1.0f);
+  const fan::color& get_style_color(col_t idx);
+  fan::vec2 get_cursor_screen_pos();
+  void set_cursor_screen_pos(const fan::vec2& pos);
+  fan::vec2 get_content_region_avail();
+  fan::vec2 get_cursor_pos();
+  float get_cursor_pos_x();
+  float get_cursor_pos_y();
+  void set_cursor_pos(const fan::vec2& local_pos);
+  void set_cursor_pos_x(float local_x);
+  void set_cursor_pos_y(float local_y);
+  fan::vec2 get_cursor_start_pos();
+  void separator();
+  void same_line(float offset_from_start_x = 0.0f, float spacing = -1.0f);
+  void new_line();
+  void spacing();
+  void dummy(const fan::vec2& size);
+  void indent(float indent_w = 0.0f);
+  void unindent(float indent_w = 0.0f);
+  void begin_group();
+  void end_group();
+  void align_text_to_frame_padding();
+  float get_text_line_height();
+  float get_text_line_height_with_spacing();
+  float get_frame_height();
+  float get_frame_height_with_spacing();
+  void push_id(const char* str_id);
+  void push_id(const char* str_id_begin, const char* str_id_end);
+  void push_id(const void* ptr_id);
+  void push_id(int int_id);
+  void pop_id();
+  id_t get_id(const char* str_id);
+  id_t get_id(const char* str_id_begin, const char* str_id_end);
+  id_t get_id(const void* ptr_id);
+  id_t get_id(int int_id);
+  void text_unformatted(const char* text, const char* text_end = NULL);
+  void text(const char* fmt, ...) FAN_GUI_FMTARGS(1);
+  void text_disabled(const char* fmt, ...) FAN_GUI_FMTARGS(1);
+  bool button(cstr_t label, const fan::vec2& size = fan::vec2(0, 0));
+  bool invisible_button(const char* str_id, const fan::vec2& size, button_flags_t flags = 0);
+  bool arrow_button(cstr_t str_id, dir_t dir);
+  bool checkbox(const char* label, bool* v);
+  bool radio_button(const char* label, bool active);
+  bool radio_button(const char* label, int* v, int v_button);
+  void image(texture_id_t user_texture_id, const fan::vec2& image_size, const fan::vec2& uv0 = fan::vec2(0, 0),
+    const fan::vec2& uv1 = fan::vec2(1, 1), const fan::color& tint_col = fan::color(1, 1, 1, 1),
+    const fan::color& border_col = fan::color(0, 0, 0, 0));
+  bool image_button(const char* str_id, texture_id_t user_texture_id, const fan::vec2& image_size,
+    const fan::vec2& uv0 = fan::vec2(0, 0), const fan::vec2& uv1 = fan::vec2(1, 1),
+    const fan::color& bg_col = fan::color(0, 0, 0, 0), const fan::color& tint_col = fan::color(1, 1, 1, 1));
+  bool begin_combo(const char* label, const char* preview_value, combo_flags_t flags = 0);
+  void end_combo();
+  bool combo(cstr_t label, int* current_item, const char* const items[], int items_count, int popup_max_height_in_items = -1);
+  bool combo(cstr_t label, int* current_item, const char* items_separated_by_zeros, int popup_max_height_in_items = -1);
+  bool combo(cstr_t label, int* current_item, const char* (*getter)(void* user_data, int idx), void* user_data, int items_count,
+    int popup_max_height_in_items = -1);
+  bool drag_float(const char* label, float* v, float v_speed = 1.0f, float v_min = 0.0f, float v_max = 0.0f,
+    const char* format = "%.3f", slider_flags_t flags = 0);
+  bool drag_float3(const char* label, float v[3], float v_speed = 1.0f, float v_min = 0.0f, float v_max = 0.0f,
+    const char* format = "%.3f", slider_flags_t flags = 0);
+  bool drag_scalar(const char* label, data_type_t data_type, void* p_data, float v_speed = 1.0f, const void* p_min = NULL,
+    const void* p_max = NULL, const char* format = NULL, slider_flags_t flags = 0);
+  bool drag_scalar_n(cstr_t label, data_type_t data_type, void* p_data, int components, float v_speed = 1.0f,
+    const void* p_min = NULL, const void* p_max = NULL, const char* format = NULL, slider_flags_t flags = 0);
+  bool slider_float(const char* label, float* v, float v_min, float v_max, const char* format = "%.3f", slider_flags_t flags = 0);
+  bool slider_scalar(const char* label, data_type_t data_type, void* p_data, const void* p_min, const void* p_max,
+    const char* format = NULL, slider_flags_t flags = 0);
+  bool slider_scalar_n(cstr_t label, data_type_t data_type, void* p_data, int components, const void* p_min, const void* p_max,
+    const char* format = NULL, slider_flags_t flags = 0);
+  bool input_text(const char* label, char* buf, size_t buf_size, input_text_flags_t flags = 0,
+    input_text_callback callback = NULL, void* user_data = NULL);
+  bool input_text_multiline(const char* label, char* buf, size_t buf_size, const fan::vec2& size = fan::vec2(0, 0),
+    input_text_flags_t flags = 0, input_text_callback callback = NULL, void* user_data = NULL);
+  bool input_float(
+    cstr_t label, float* v, float step = 0.0f, float step_fast = 0.0f, const char* format = "%.3f", input_text_flags_t flags = 0);
+  bool input_float2(const char* label, float v[2], const char* format = "%.3f", input_text_flags_t flags = 0);
+  bool input_float3(const char* label, float v[3], const char* format = "%.3f", input_text_flags_t flags = 0);
+  bool input_float4(const char* label, float v[4], const char* format = "%.3f", input_text_flags_t flags = 0);
+  bool input_int(cstr_t label, int* v, int step = 1, int step_fast = 100, input_text_flags_t flags = 0);
+  bool input_int2(const char* label, int v[2], input_text_flags_t flags = 0);
+  bool input_int3(const char* label, int v[3], input_text_flags_t flags = 0);
+  bool input_int4(const char* label, int v[4], input_text_flags_t flags = 0);
+  bool color_edit3(const char* label, float col[3], color_edit_flags_t flags = 0);
+  bool color_edit4(const char* label, float col[4], color_edit_flags_t flags = 0);
+  bool tree_node(const char* label);
+  bool tree_node(const char* str_id, const char* fmt, ...) FAN_GUI_FMTARGS(2);
+  bool tree_node(const void* ptr_id, const char* fmt, ...) FAN_GUI_FMTARGS(2);
+  bool tree_node_ex(const char* label, tree_node_flags_t flags = 0);
+  bool tree_node_ex(const char* str_id, tree_node_flags_t flags, const char* fmt, ...) FAN_GUI_FMTARGS(3);
+  bool tree_node_ex(const void* ptr_id, tree_node_flags_t flags, const char* fmt, ...) FAN_GUI_FMTARGS(3);
+  void tree_pop();
+  bool collapsing_header(const char* label, tree_node_flags_t flags = 0);
+  bool collapsing_header(const char* label, bool* p_visible, tree_node_flags_t flags = 0);
+  bool selectable(cstr_t label, bool selected = false, selectable_flags_t flags = 0, const fan::vec2& size = fan::vec2(0, 0));
+  bool selectable(cstr_t label, bool* p_selected, selectable_flags_t flags = 0, const fan::vec2& size = fan::vec2(0, 0));
+  bool list_box(cstr_t label, int* current_item, const char* const items[], int items_count, int height_in_items = -1);
+  bool list_box(cstr_t label, int* current_item, const char* (*getter)(void* user_data, int idx), void* user_data,
+    int items_count, int height_in_items = -1);
+  bool begin_menu_bar();
+  void end_menu_bar();
+  bool begin_main_menu_bar();
+  void end_main_menu_bar();
+  bool begin_menu(cstr_t label, bool enabled = true);
+  void end_menu();
+  bool menu_item(const char* label, const char* shortcut = NULL, bool selected = false, bool enabled = true);
+  bool menu_item(const char* label, const char* shortcut, bool* p_selected, bool enabled = true);
+  bool begin_tooltip();
+  void end_tooltip();
+  bool begin_popup(const char* str_id, window_flags_t flags = 0);
+  bool begin_popup_modal(const char* name, bool* p_open = NULL, window_flags_t flags = 0);
+  void end_popup();
+  void open_popup(const char* str_id, popup_flags_t popup_flags = 0);
+  void open_popup(id_t id, popup_flags_t popup_flags = 0);
+  void close_current_popup();
+  bool is_popup_open(const char* str_id, popup_flags_t flags = 0);
+  bool begin_table(const char* str_id, int columns, table_flags_t flags = 0, const fan::vec2& outer_size = fan::vec2(0.0f, 0.0f),
+    float inner_width = 0.0f);
+  void end_table();
+  void table_next_row(table_row_flags_t row_flags = 0, float min_row_height = 0.0f);
+  bool table_next_column();
+  bool table_set_column_index(int column_n);
+  void table_setup_column(cstr_t label, table_column_flags_t flags = 0, float init_width_or_weight = 0.0f, id_t user_id = 0);
+  void table_headers_row();
+  void columns(int count = 1, const char* id = NULL, bool borders = true);
+  void next_column();
+  float get_column_width(int column_index = -1);
+  void set_column_width(int column_index, float width);
+  bool begin_tab_bar(const char* str_id, tab_bar_flags_t flags = 0);
+  void end_tab_bar();
+  bool begin_tab_item(cstr_t label, bool* p_open = NULL, tab_item_flags_t flags = 0);
+  void end_tab_item();
+  id_t dock_space_over_viewport(id_t dockspace_id = 0, const viewport_t* viewport = NULL, dock_node_flags_t flags = 0,
+    const window_class_t* window_class = NULL);
+  void set_next_window_class(const window_class_t* window_class);
+  bool begin_drag_drop_source(drag_drop_flags_t flags = 0);
+  bool set_drag_drop_payload(const char* type, const void* data, size_t sz, cond_t cond = 0);
+  void end_drag_drop_source();
+  bool begin_drag_drop_target();
+  const payload_t* accept_drag_drop_payload(const char* type, drag_drop_flags_t flags = 0);
+  void end_drag_drop_target();
+  const payload_t* get_drag_drop_payload();
+  void begin_disabled(bool disabled = true);
+  void end_disabled();
+  void push_clip_rect(const fan::vec2& clip_rect_min, const fan::vec2& clip_rect_max, bool intersect_with_current_clip_rect);
+  void pop_clip_rect();
+  void set_item_default_focus();
+  void set_keyboard_focus_here(int offset = 0);
+  bool is_item_hovered(hovered_flags_t flags = 0);
+  bool is_item_active();
+  bool is_item_clicked(mouse_button_t mouse_button = 0);
+  bool is_item_visible();
+  bool is_item_edited();
+  bool is_item_deactivated_after_edit();
+  bool is_item_toggled_open();
+  bool is_any_item_hovered();
+  bool is_any_item_active();
+  id_t get_item_id();
+  fan::vec2 get_item_rect_min();
+  fan::vec2 get_item_rect_max();
+  viewport_t* get_main_viewport();
+  draw_list_t* get_background_draw_list(viewport_t* viewport = NULL);
+  draw_list_t* get_foreground_draw_list(viewport_t* viewport = NULL);
+  double get_time();
+  int get_frame_count();
+  storage_t* get_state_storage();
+  fan::vec2 calc_text_size(
+    const char* text, const char* text_end = NULL, bool hide_text_after_double_hash = false, float wrap_width = -1.0f);
+  bool is_key_down(key_t key);
+  bool is_key_pressed(key_t key, bool repeat = true);
+  bool is_mouse_down(mouse_button_t button);
+  bool is_mouse_clicked(mouse_button_t button, bool repeat = false);
+  bool is_mouse_double_clicked(mouse_button_t button = 0);
+  bool is_mouse_hovering_rect(const fan::vec2& r_min, const fan::vec2& r_max, bool clip = true);
+  bool is_mouse_pos_valid(const fan::vec2* mouse_pos = NULL);
+  fan::vec2 get_mouse_pos();
+  bool is_mouse_dragging(mouse_button_t button = 0, float lock_threshold = -1.0f);
+  fan::vec2 get_mouse_drag_delta(mouse_button_t button = 0, float lock_threshold = -1.0f);
+  void reset_mouse_drag_delta(mouse_button_t button = 0);
+  mouse_cursor_t get_mouse_cursor();
+  void set_mouse_cursor(mouse_cursor_t cursor_type);
+  void set_next_frame_want_capture_mouse(bool want_capture_mouse);
+  const char* get_clipboard_text();
+  void set_clipboard_text(const char* text);
+  void set_text_outline(float thickness, std::uint32_t color);
+  void set_text_subpixel(bool enabled);
+  void set_text_outline_shadow(bool shadow);
+  void set_soft_widgets(bool soft);
+  bool get_soft_widgets();
+  float soft_animate(id_t id, float target, float speed = 14.0f);
+  void set_animation_speed(float times);
+  float get_animation_speed();
+  void fade_in_window(bool with_background = true);
+  void set_next_slider_stops(const float* stops, int count);
+  void push_text_outline_off();
+  void pop_text_outline_off();
+  fan::vec2 get_content_region_max();
+  fan::vec2 get_window_content_region_min();
+  fan::vec2 get_window_content_region_max();
 
-    // for own widgets
-    inline ImGuiWindow* GetCurrentWindow() { ImGuiContext& g = *GImGui; g.CurrentWindow->WriteAccessed = true; return g.CurrentWindow; }
-    ImGuiWindow* FindWindowByName(const char* name);
-    void BringWindowToFocusFront(ImGuiWindow* window);
-    void BringWindowToDisplayFront(ImGuiWindow* window);
-    void SetScrollX(ImGuiWindow* window, float scroll_x);
-    void SetScrollY(ImGuiWindow* window, float scroll_y);
-    void ClearActiveID();
-    void KeepAliveID(ImGuiID id);
-    void MarkItemEdited(ImGuiID id);
-    void PushOverrideID(ImGuiID id);
-    void ItemSize(const ImVec2& size, float text_baseline_y = -1.0f);
-    inline void ItemSize(const ImRect& bb, float text_baseline_y = -1.0f) { ItemSize(bb.GetSize(), text_baseline_y); }
-    bool ItemAdd(const ImRect& bb, ImGuiID id, const ImRect* nav_bb = NULL, ImGuiItemFlags extra_flags = 0);
-    bool ItemHoverable(const ImRect& bb, ImGuiID id, ImGuiItemFlags item_flags);
-    void ClosePopupToLevel(int remaining, bool restore_focus_to_window_under_popup);
-    bool IsPopupOpen(ImGuiID id, ImGuiPopupFlags popup_flags);
-    void SetKeyOwner(ImGuiKey key, ImGuiID owner_id, ImGuiInputFlags flags = 0);
-    bool IsKeyDown(ImGuiKey key, ImGuiID owner_id);
-    bool IsKeyPressed(ImGuiKey key, ImGuiInputFlags flags, ImGuiID owner_id = 0);
-    bool IsMouseDown(ImGuiMouseButton button, ImGuiID owner_id);
-    bool IsMouseClicked(ImGuiMouseButton button, ImGuiInputFlags flags, ImGuiID owner_id = 0);
-    bool IsMouseDoubleClicked(ImGuiMouseButton button, ImGuiID owner_id);
-    bool IsDragDropActive();
-    inline ImGuiTable* GetCurrentTable() { ImGuiContext& g = *GImGui; return g.CurrentTable; }
-    void RenderFrame(ImVec2 p_min, ImVec2 p_max, ImU32 fill_col, bool borders = true, float rounding = 0.0f);
-    const char* FindRenderedTextEnd(const char* text, const char* text_end = NULL);
-    bool ButtonBehavior(const ImRect& bb, ImGuiID id, bool* out_hovered, bool* out_held, ImGuiButtonFlags flags = 0);
-    const ImGuiDataTypeInfo* DataTypeGetInfo(ImGuiDataType data_type);
-    int DataTypeFormatString(char* buf, int buf_size, ImGuiDataType data_type, const void* p_data, const char* format);
-    inline bool TempInputIsActive(ImGuiID id) { ImGuiContext& g = *GImGui; return (g.ActiveId == id && g.TempInputId == id); }
-}
+  // for own widgets
+  inline window_t* get_current_window() {
+    context_t& g = *gui_context;
+    g.current_window->write_accessed = true;
+    return g.current_window;
+  }
+  window_t* find_window_by_name(const char* name);
+  void bring_window_to_focus_front(window_t* window);
+  void bring_window_to_display_front(window_t* window);
+  void set_scroll_x(window_t* window, float scroll_x);
+  void set_scroll_y(window_t* window, float scroll_y);
+  void clear_active_id();
+  void keep_alive_id(id_t id);
+  void mark_item_edited(id_t id);
+  void push_override_id(id_t id);
+  void item_size(const fan::vec2& size, float text_baseline_y = -1.0f);
+  inline void item_size(const fan::rect_t& bb, float text_baseline_y = -1.0f) { item_size(bb.get_size(), text_baseline_y); }
+  bool item_add(const fan::rect_t& bb, id_t id, const fan::rect_t* nav_bb = NULL, item_flags_t extra_flags = 0);
+  bool item_hoverable(const fan::rect_t& bb, id_t id, item_flags_t item_flags);
+  void close_popup_to_level(int remaining, bool restore_focus_to_window_under_popup);
+  bool is_popup_open(id_t id, popup_flags_t popup_flags);
+  void set_key_owner(key_t key, id_t owner_id, input_flags_t flags = 0);
+  bool is_key_down(key_t key, id_t owner_id);
+  bool is_key_pressed(key_t key, input_flags_t flags, id_t owner_id = 0);
+  bool is_mouse_down(mouse_button_t button, id_t owner_id);
+  bool is_mouse_clicked(mouse_button_t button, input_flags_t flags, id_t owner_id = 0);
+  bool is_mouse_double_clicked(mouse_button_t button, id_t owner_id);
+  bool is_drag_drop_active();
+  void render_frame(fan::vec2 p_min, fan::vec2 p_max, std::uint32_t fill_col, bool borders = true, float rounding = 0.0f);
+  const char* find_rendered_text_end(const char* text, const char* text_end = NULL);
+  bool button_behavior(const fan::rect_t& bb, id_t id, bool* out_hovered, bool* out_held, button_flags_t flags = 0);
+  const data_type_info_t* data_type_get_info(data_type_t data_type);
+  int data_type_format_string(char* buf, int buf_size, data_type_t data_type, const void* p_data, const char* format);
+  inline bool temp_input_is_active(id_t id) {
+    context_t& g = *gui_context;
+    return (g.active_id == id && g.temp_input_id == id);
+  }
 
-//======================================================= the window
-// The gui's input from a GLFW window: mouse, keys, letters, cursor, clipboard. Also in the browser (fan/web/engine/glfw_web.cpp)
+  //======================================================= the window
+  // The gui's input from a GLFW window: mouse, keys, letters, cursor, clipboard. Also in the browser (fan/web/engine/glfw_web.cpp)
 
-void GuiGlfwInit(GLFWwindow* window);       // the callbacks already set are still called
-void GuiGlfwShutdown();
-void GuiGlfwNewFrame();                     // before ImGui::NewFrame
+  void glfw_init(GLFWwindow* window); // the callbacks already set are still called
+  void glfw_shutdown();
+  void glfw_new_frame(); // before new_frame
 
 #if defined(FAN_WASM)
-// Draws the gui with WebGPU (the browser)
+  // Draws the gui with WebGPU (the browser)
 
-void GuiWgpuCheck(WGPUDevice device);       // first
-bool GuiWgpuHasSubpixelText();              // the browser can blend each colour by itself
-void GuiWgpuInit(WGPUDevice device, WGPUTextureFormat target);
-void GuiWgpuShutdown();
-void GuiWgpuRender(ImDrawData* data, WGPURenderPassEncoder pass);
+  void wgpu_check(WGPUDevice device); // first
+  bool wgpu_has_subpixel_text(); // the browser can blend each colour by itself
+  void wgpu_init(WGPUDevice device, WGPUTextureFormat target);
+  void wgpu_shutdown();
+  void wgpu_render(draw_data_t* data, WGPURenderPassEncoder pass);
 #endif
 
 }
 
 //======================================================= only for the core's own files
+namespace fan::graphics::gui::core {
 
-inline void GTestInfo(ImGuiID id, const char* label) { if (GImGui->TestEngineHookItems && GTestItemInfo) GTestItemInfo(id, label); }
+  inline void g_test_info(id_t id, const char* label) {
+    if (gui_context->test_engine_hook_items && g_test_item_info) { g_test_item_info(id, label); }
+  }
 
-inline constexpr float WindowsHoverPadding = 4.0f;
+  inline constexpr float windows_hover_padding = 4.0f;
 
-namespace ImGui
-{
-    //--- gui_core.cpp: windows
-    void         SetCurrentWindow(ImGuiWindow* window);
-    ImGuiWindow* FindWindowByID(ImGuiID id);
-    void         FocusWindow(ImGuiWindow* window, ImGuiFocusRequestFlags flags = 0);      // null: none
-    void         FocusTopMostWindowUnderOne(ImGuiWindow* under, ImGuiWindow* ignore);
-    void         BringWindowToDisplayBack(ImGuiWindow* window);
-    void         StartMouseMovingWindow(ImGuiWindow* window);
-    void         SetWindowPos(ImGuiWindow* window, const ImVec2& pos, ImGuiCond cond = 0);
-    void         SetWindowSize(ImGuiWindow* window, const ImVec2& size, ImGuiCond cond = 0);
-    bool         IsWindowChildOf(ImGuiWindow* window, ImGuiWindow* parent, bool popups, bool docks);
-    bool         IsWindowWithinBeginStackOf(ImGuiWindow* window, ImGuiWindow* parent);
-    bool         IsWindowAbove(ImGuiWindow* above, ImGuiWindow* below);
-    bool         IsWindowContentHoverable(ImGuiWindow* window, ImGuiHoveredFlags flags = 0);
-    bool         BeginChildEx(const char* name, ImGuiID id, const ImVec2& size, ImGuiChildFlags child_flags, ImGuiWindowFlags flags);
-    void         SetNextWindowSizeConstraints(const ImVec2& min, const ImVec2& max);
-    void         SetNextWindowContentSize(const ImVec2& size);
-    void         SetNextWindowCollapsed(bool collapsed, ImGuiCond cond = 0);
-    void         SetNextWindowDockID(ImGuiID id, ImGuiCond cond = 0);
-    ImU32        GetWindowBgColor(ImGuiWindow* window);
-    ImGuiWindow* GetTopMostPopupModal();
-    void         MarkIniSettingsDirty();
-    void         RenderWindowTitleBar(ImGuiWindow* window, const ImRect& bar, const char* name, bool* p_open);  // its text and buttons
-    //--- popups
-    void         OpenPopupEx(ImGuiID id, ImGuiPopupFlags flags = 0);
-    bool         BeginPopupEx(ImGuiID id, ImGuiWindowFlags flags);                        // name "##Popup_%08x"
-    bool         BeginPopupMenuEx(ImGuiID id, const char* label, ImGuiWindowFlags flags); // name "%s###Menu_%02d", by depth
-    void         ClosePopupsOverWindow(ImGuiWindow* window, bool restore_focus);
-    ImVec2       FindBestWindowPosForPopupEx(const ImVec2& ref, const ImVec2& size, ImGuiDir* last_dir, const ImRect& outer, const ImRect& avoid, ImGuiPopupPositionPolicy policy);
-    ImRect       GetPopupAllowedExtentRect(ImGuiWindow* window);
-    ImVec2       CalcWindowNextAutoFitSize(ImGuiWindow* window);
-    //--- layout
-    void         ItemSizeKeep();                                                         // nothing drawn, the line stays
-    ImVec2       CalcItemSize(ImVec2 size, float default_w, float default_h);
-    float        CalcWrapWidthForPos(const ImVec2& pos, float wrap_pos_x);
-    void         PushMultiItemsWidths(int components, float full_width);
-    void         SeparatorEx(ImGuiSeparatorFlags flags, float thickness = 1.0f);
-    void         SetScrollFromPosX(ImGuiWindow* window, float local_x, float center);
-    void         SetScrollFromPosY(ImGuiWindow* window, float local_y, float center);
-    void         ScrollToRect(ImGuiWindow* window, const ImRect& rect, ImGuiScrollFlags flags = 0);
-    ImVec2       CalcNextScroll(ImGuiWindow* window);                                     // with the target taken in
-    void         SetWindowClipRectBeforeSetChannel(ImGuiWindow* window, const ImRect& rect);
-    //--- items
-    void         SetActiveID(ImGuiID id, ImGuiWindow* window);
-    void         SetHoveredID(ImGuiID id);
-    ImGuiID      GetHoveredID();
-    bool         IsClippedEx(const ImRect& bb, ImGuiID id);
-    void         SetLastItemData(ImGuiID id, ImGuiItemFlags flags, ImGuiItemStatusFlags status, const ImRect& rect);
-    void         PushItemFlag(ImGuiItemFlags flag, bool on);
-    void         PopItemFlag();
-    bool         IsItemFocused();
-    bool         IsItemActivated();
-    bool         IsItemDeactivated();
-    void         SetTooltip(const char* fmt, ...) IM_FMTARGS(1);
-    void         SetNextItemOpen(bool open, ImGuiCond cond = 0);
-    void         SetItemKeyOwner(ImGuiKey key);
-    //--- keyboard
-    void         SetNavID(ImGuiID id, ImGuiWindow* window);                              // focus is on it now, not shown
-    void         SetNavCursorVisible(bool visible);
-    void         SetNavCursorVisibleAfterMove();
-    void         RenderNavCursor(const ImRect& bb, ImGuiID id, ImGuiNavRenderCursorFlags flags = 0);
-    bool         IsKeyChordPressed(ImGuiKeyChord chord, bool repeat = false);            // exactly those modifiers
-    int          CalcTypematicRepeatAmount(float t0, float t1, float delay, float rate);
-    bool         IsKeyReleased(ImGuiKey key);
-    bool         IsMouseReleased(ImGuiMouseButton button);
-    bool         IsMouseDragPastThreshold(ImGuiMouseButton button, float threshold = -1.0f);
-    float        GetNavTweakPressedAmount(ImGuiAxis axis);                               // arrows on an active slider: -1, 0, 1 with repeat
-    //--- drawing
-    void         RenderText(ImVec2 pos, const char* text, const char* text_end = NULL, bool hide_after_hash = true);
-    void         RenderTextWrapped(ImVec2 pos, const char* text, const char* text_end, float wrap_width);
-    void         RenderTextClipped(const ImVec2& min, const ImVec2& max, const char* text, const char* text_end, const ImVec2* size_if_known, const ImVec2& align = ImVec2(0, 0), const ImRect* clip = NULL);
-    void         RenderTextClippedEx(ImDrawList* list, const ImVec2& min, const ImVec2& max, const char* text, const char* text_end, const ImVec2* size_if_known, const ImVec2& align = ImVec2(0, 0), const ImRect* clip = NULL);
-    void         RenderTextEllipsis(ImDrawList* list, const ImVec2& min, const ImVec2& max, float clip_max_x, float ellipsis_max_x, const char* text, const char* text_end, const ImVec2* size_if_known);
-    void         RenderFrameBorder(ImVec2 min, ImVec2 max, float rounding = 0.0f);
-    void         RenderColorRectWithAlphaCheckerboard(ImDrawList* list, ImVec2 min, ImVec2 max, ImU32 fill, float grid, ImVec2 grid_offset, float rounding = 0.0f, ImDrawFlags flags = 0);
-    void         RenderArrow(ImDrawList* list, ImVec2 pos, ImU32 col, ImGuiDir dir, float scale = 1.0f);
-    void         RenderBullet(ImDrawList* list, ImVec2 pos, ImU32 col);
-    void         RenderCheckMark(ImDrawList* list, ImVec2 pos, ImU32 col, float size);
-    void         RenderRectFilledRangeH(ImDrawList* list, const ImRect& rect, ImU32 col, float x_start, float x_end, float rounding);  // 0..1 of its width
-    const char*  FormatTemp(const char** end, const char* fmt, va_list args);            // in g.TempBuffer
-    void         AddDrawListToDrawDataEx(ImDrawData* data, ImVector<ImDrawList*>* out, ImDrawList* list);
-    //--- drag and drop
-    void         ClearDragDrop();
-    bool         BeginDragDropTargetCustom(const ImRect& bb, ImGuiID id);
-    //--- the settings file, the parts others keep in it
-    struct SettingsPart { const char* Type; void (*Clear)(); void* (*Open)(const char* name); void (*Line)(void* entry, const char* line); void (*Write)(ImVector<char>* out); void (*Apply)(); };
-    void         AddSettingsPart(const SettingsPart& part);                              // before the file is read: from *Startup below
-    void         AppendF(ImVector<char>* out, const char* fmt, ...) IM_FMTARGS(2);       // no 0 at the end
+  //--- gui_core.cpp: windows
+  void set_current_window(window_t* window);
+  window_t* find_window_by_id(id_t id);
+  void focus_window(window_t* window, focus_request_flags_t flags = 0); // null: none
+  void focus_top_most_window_under_one(window_t* under, window_t* ignore);
+  void start_mouse_moving_window(window_t* window);
+  void set_window_pos(window_t* window, const fan::vec2& pos, cond_t cond = 0);
+  void set_window_size(window_t* window, const fan::vec2& size, cond_t cond = 0);
+  bool is_window_child_of(window_t* window, window_t* parent, bool popups, bool docks);
+  bool is_window_within_begin_stack_of(window_t* window, window_t* parent);
+  bool is_window_above(window_t* above, window_t* below);
+  bool is_window_content_hoverable(window_t* window, hovered_flags_t flags = 0);
+  bool begin_child_ex(const char* name, id_t id, const fan::vec2& size, child_flags_t child_flags, window_flags_t flags);
+  void set_next_window_size_constraints(const fan::vec2& min, const fan::vec2& max);
+  void set_next_window_content_size(const fan::vec2& size);
+  void set_next_window_collapsed(bool collapsed, cond_t cond = 0);
+  std::uint32_t get_window_bg_color(window_t* window);
+  window_t* get_top_most_popup_modal();
+  void mark_ini_settings_dirty();
+  void render_window_title_bar(window_t* window, const fan::rect_t& bar, const char* name, bool* p_open); // its text and buttons
+  //--- popups
+  void open_popup_ex(id_t id, popup_flags_t flags = 0);
+  bool begin_popup_ex(id_t id, window_flags_t flags); // name "##Popup_%08x"
+  bool begin_popup_menu_ex(id_t id, const char* label, window_flags_t flags); // name "%s###Menu_%02d", by depth
+  void close_popups_over_window(window_t* window, bool restore_focus);
+  fan::vec2 find_best_window_pos_for_popup_ex(const fan::vec2& ref, const fan::vec2& size, dir_t* last_dir,
+    const fan::rect_t& outer, const fan::rect_t& avoid, popup_position_policy_t policy);
+  fan::rect_t get_popup_allowed_extent_rect(window_t* window);
+  fan::vec2 calc_window_next_auto_fit_size(window_t* window);
+  //--- layout
+  void item_size_keep(); // nothing drawn, the line stays
+  fan::vec2 calc_item_size(fan::vec2 size, float default_w, float default_h);
+  float calc_wrap_width_for_pos(const fan::vec2& pos, float wrap_pos_x);
+  void push_multi_items_widths(int components, float full_width);
+  void separator_ex(separator_flags_t flags, float thickness = 1.0f);
+  void set_scroll_from_pos_x(window_t* window, float local_x, float center);
+  void set_scroll_from_pos_y(window_t* window, float local_y, float center);
+  fan::vec2 calc_next_scroll(window_t* window); // with the target taken in
+  void set_window_clip_rect_before_set_channel(window_t* window, const fan::rect_t& rect);
+  //--- items
+  void set_active_id(id_t id, window_t* window);
+  void set_hovered_id(id_t id);
+  bool is_clipped_ex(const fan::rect_t& bb, id_t id);
+  void set_last_item_data(id_t id, item_flags_t flags, item_status_flags_t status, const fan::rect_t& rect);
+  void push_item_flag(item_flags_t flag, bool on);
+  void pop_item_flag();
+  bool is_item_focused();
+  bool is_item_deactivated();
+  void set_tooltip(const char* fmt, ...) FAN_GUI_FMTARGS(1);
+  //--- keyboard
+  void set_nav_id(id_t id, window_t* window); // focus is on it now, not shown
+  void set_nav_cursor_visible_after_move();
+  void render_nav_cursor(const fan::rect_t& bb, id_t id, nav_render_cursor_flags_t flags = 0);
+  bool is_key_chord_pressed(key_chord_t chord, bool repeat = false); // exactly those modifiers
+  int calc_typematic_repeat_amount(float t0, float t1, float delay, float rate);
+  bool is_key_released(key_t key);
+  bool is_mouse_released(mouse_button_t button);
+  bool is_mouse_drag_past_threshold(mouse_button_t button, float threshold = -1.0f);
+  float get_nav_tweak_pressed_amount(axis_t axis); // arrows on an active slider: -1, 0, 1 with repeat
+  //--- drawing
+  void render_text(fan::vec2 pos, const char* text, const char* text_end = NULL, bool hide_after_hash = true);
+  void render_text_wrapped(fan::vec2 pos, const char* text, const char* text_end, float wrap_width);
+  void render_text_clipped(const fan::vec2& min, const fan::vec2& max, const char* text, const char* text_end,
+    const fan::vec2* size_if_known, const fan::vec2& align = fan::vec2(0, 0), const fan::rect_t* clip = NULL);
+  void render_text_clipped_ex(draw_list_t* list, const fan::vec2& min, const fan::vec2& max, const char* text,
+    const char* text_end, const fan::vec2* size_if_known, const fan::vec2& align = fan::vec2(0, 0),
+    const fan::rect_t* clip = NULL);
+  void render_text_ellipsis(draw_list_t* list, const fan::vec2& min, const fan::vec2& max, float clip_max_x, float ellipsis_max_x,
+    const char* text, const char* text_end, const fan::vec2* size_if_known);
+  void render_frame_border(fan::vec2 min, fan::vec2 max, float rounding = 0.0f);
+  void render_color_rect_with_alpha_checkerboard(draw_list_t* list, fan::vec2 min, fan::vec2 max, std::uint32_t fill, float grid,
+    fan::vec2 grid_offset, float rounding = 0.0f, draw_flags_t flags = 0);
+  void render_arrow(draw_list_t* list, fan::vec2 pos, std::uint32_t col, dir_t dir, float scale = 1.0f);
+  void render_bullet(draw_list_t* list, fan::vec2 pos, std::uint32_t col);
+  void render_check_mark(draw_list_t* list, fan::vec2 pos, std::uint32_t col, float size);
+  const char* format_temp(const char** end, const char* fmt, va_list args); // in g.TempBuffer
+  void add_draw_list_to_draw_data_ex(draw_data_t* data, vector_t<draw_list_t*>* out, draw_list_t* list);
+  //--- drag and drop
+  void clear_drag_drop();
+  bool begin_drag_drop_target_custom(const fan::rect_t& bb, id_t id);
+  //--- the settings file, the parts others keep in it
+  struct settings_part_t {
+    const char* type;
+    void (*clear)();
+    void* (*open)(const char* name);
+    void (*line)(void* entry, const char* line);
+    void (*write)(vector_t<char>* out);
+    void (*apply)();
+  };
+  void add_settings_part(const settings_part_t& part); // before the file is read: from *Startup below
+  void append_f(vector_t<char>* out, const char* fmt, ...) FAN_GUI_FMTARGS(2); // no 0 at the end
 
-    //--- gui_widgets.cpp
-    void         TextEx(const char* text, const char* text_end = NULL, bool long_text = true);
-    void         TextV(const char* fmt, va_list args) IM_FMTLIST(1);
-    bool         ButtonEx(const char* label, const ImVec2& size = ImVec2(0, 0), ImGuiButtonFlags flags = 0);
-    bool         ArrowButtonEx(const char* str_id, ImGuiDir dir, ImVec2 size, ImGuiButtonFlags flags = 0);
-    bool         CloseButton(ImGuiID id, const ImVec2& pos);
-    bool         CollapseButton(ImGuiID id, const ImVec2& pos, ImGuiDockNode* node);      // node: opens its menu, drags it out
-    void         Scrollbar(ImGuiAxis axis);                                              // of the current window
-    ImGuiID      GetWindowScrollbarID(ImGuiWindow* window, ImGuiAxis axis);
-    bool         SplitterBehavior(const ImRect& bb, ImGuiID id, ImGuiAxis axis, float* size1, float* size2, float min_size1, float min_size2, float hover_extend = 0.0f, float hover_delay = 0.0f, ImU32 bg_col = 0);
-    bool         SliderBehavior(const ImRect& bb, ImGuiID id, ImGuiDataType type, void* v, const void* min, const void* max, const char* format, ImGuiSliderFlags flags, ImRect* out_grab);
-    bool         DragBehavior(ImGuiID id, ImGuiDataType type, void* v, float speed, const void* min, const void* max, const char* format, ImGuiSliderFlags flags);
-    bool         TreeNodeBehavior(ImGuiID id, ImGuiTreeNodeFlags flags, const char* label, const char* label_end = NULL);
-    void         TreePushOverrideID(ImGuiID id);
-    int          DataTypeCompare(ImGuiDataType type, const void* a, const void* b);
-    bool         DataTypeClamp(ImGuiDataType type, void* v, const void* min, const void* max);
-    void         DataTypeApplyOp(ImGuiDataType type, int op, void* out, const void* a, const void* b);
-    bool         DataTypeApplyFromText(const char* text, ImGuiDataType type, void* v, const char* format, void* v_when_empty = NULL);
-    bool         MenuItemEx(const char* label, const char* icon, const char* shortcut = NULL, bool selected = false, bool enabled = true);
-    void         ColorConvertRGBtoHSV(float r, float g, float b, float& h, float& s, float& v);
-    void         ColorConvertHSVtoRGB(float h, float s, float v, float& r, float& g, float& b);
-    //--- gui_tabs.cpp
-    bool         BeginTabBarEx(ImGuiTabBar* bar, const ImRect& bb, ImGuiTabBarFlags flags);
-    bool         TabItemEx(ImGuiTabBar* bar, const char* label, bool* p_open, ImGuiTabItemFlags flags, ImGuiWindow* docked_window);
-    ImGuiTabItem* TabBarFindTabByID(ImGuiTabBar* bar, ImGuiID id);
-    const char*  TabBarGetTabName(ImGuiTabBar* bar, ImGuiTabItem* tab);
-    void         TabBarAddTab(ImGuiTabBar* bar, ImGuiTabItemFlags flags, ImGuiWindow* window);
-    void         TabBarRemoveTab(ImGuiTabBar* bar, ImGuiID id);
-    void         TabBarQueueReorderFromMousePos(ImGuiTabBar* bar, ImGuiTabItem* tab, ImVec2 mouse);
-    ImVec2       TabItemCalcSize(const char* label, bool has_close_button_or_mark);
-    void         TabItemBackground(ImDrawList* list, const ImRect& bb, ImGuiTabItemFlags flags, ImU32 col);
-    //--- gui_edit.cpp
-    bool         InputTextEx(const char* label, const char* hint, char* buf, int buf_size, const ImVec2& size, ImGuiInputTextFlags flags, ImGuiInputTextCallback callback = NULL, void* user_data = NULL);
-    bool         InputScalar(const char* label, ImGuiDataType type, void* v, const void* step = NULL, const void* step_fast = NULL, const char* format = NULL, ImGuiInputTextFlags flags = 0);
-    bool         InputScalarN(const char* label, ImGuiDataType type, void* v, int components, const void* step = NULL, const void* step_fast = NULL, const char* format = NULL, ImGuiInputTextFlags flags = 0);
-    bool         TempInputScalar(const ImRect& bb, ImGuiID id, const char* label, ImGuiDataType type, void* v, const char* format, const void* min = NULL, const void* max = NULL); // a slider that is typed in
-    void         EditShutdown();
-    //--- gui_table.cpp
-    void         TableStartup();
-    void         TableShutdown();
-    void         TableNewFrame();
-    void         TablePushBackgroundChannel();                                           // to draw over all columns
-    void         TablePopBackgroundChannel();
-    void         PushColumnsBackground();
-    void         PopColumnsBackground();
-    ImGuiTable*  TableOfWindow(ImGuiWindow* window);                                    // the one its cells are drawn for, NULL: none
-    void         ColumnsForget(ImGuiWindow* window);
-    void         TableEndRow(ImGuiTable* table);                                         // of the current one when null and inside a row
-    //--- gui_dock.cpp
-    void         DockStartup();
-    void         DockShutdown();
-    void         DockNewFrame();                                                         // after input, before windows
-    void         DockEndFrame();
-    void         DockBeginWindow(ImGuiWindow* window, bool* p_open);                      // sets DockIsActive, DockTabIsVisible, Pos, Size, Flags
-    bool         DockWantsOwnTabBar(ImGuiWindow* window);
-    void         DockUndockRequested();                                                 // before the hovered window is looked for
-    bool         DockWindowHole(ImGuiWindow* window, const ImVec2& pos);                // the empty middle that lets the mouse through
-    void         RenderWindowOuterBorders(ImGuiWindow* window);
-    extern void  (*DockRenameSaved)(ImGuiID from, ImGuiID to);                          // of windows not made yet. to 0: undocked
-    extern int   (*DockCountSaved)(ImGuiID id);
-    void         DockSetWindow(ImGuiWindow* window, ImGuiID dock_id, ImGuiCond cond);
-    void         DockDragWindow(ImGuiWindow* window);                                    // it is being moved: from Begin
-    void         DockDropTarget(ImGuiWindow* window);                                    // another one is being moved: from Begin
-    void         StartMouseMovingWindowOrNode(ImGuiWindow* window, ImGuiDockNode* node, bool undock);
-    ImGuiDockNode* DockFindNode(ImGuiID id);
+  //--- gui_widgets.cpp
+  void text_ex(const char* text, const char* text_end = NULL, bool long_text = true);
+  void text_v(const char* fmt, va_list args) FAN_GUI_FMTLIST(1);
+  bool button_ex(const char* label, const fan::vec2& size = fan::vec2(0, 0), button_flags_t flags = 0);
+  bool arrow_button_ex(const char* str_id, dir_t dir, fan::vec2 size, button_flags_t flags = 0);
+  bool close_button(id_t id, const fan::vec2& pos);
+  bool collapse_button(id_t id, const fan::vec2& pos, dock_node_t* node); // node: opens its menu, drags it out
+  void scrollbar(axis_t axis); // of the current window
+  id_t get_window_scrollbar_id(window_t* window, axis_t axis);
+  bool splitter_behavior(const fan::rect_t& bb, id_t id, axis_t axis, float* size1, float* size2, float min_size1,
+    float min_size2, float hover_extend = 0.0f, float hover_delay = 0.0f, std::uint32_t bg_col = 0);
+  bool drag_behavior(
+    id_t id, data_type_t type, void* v, float speed, const void* min, const void* max, const char* format, slider_flags_t flags);
+  bool tree_node_behavior(id_t id, tree_node_flags_t flags, const char* label, const char* label_end = NULL);
+  void tree_push_override_id(id_t id);
+  int data_type_compare(data_type_t type, const void* a, const void* b);
+  bool data_type_clamp(data_type_t type, void* v, const void* min, const void* max);
+  void data_type_apply_op(data_type_t type, int op, void* out, const void* a, const void* b);
+  bool data_type_apply_from_text(const char* text, data_type_t type, void* v, const char* format, void* v_when_empty = NULL);
+  void rgb_to_hsv(float r, float g, float b, float& h, float& s, float& v);
+  void hsv_to_rgb(float h, float s, float v, float& r, float& g, float& b);
+  //--- gui_tabs.cpp
+  bool begin_tab_bar_ex(tab_bar_t* bar, const fan::rect_t& bb, tab_bar_flags_t flags);
+  bool tab_item_ex(tab_bar_t* bar, const char* label, bool* p_open, tab_item_flags_t flags, window_t* docked_window);
+  tab_item_t* tab_bar_find_tab_by_id(tab_bar_t* bar, id_t id);
+  const char* tab_bar_get_tab_name(tab_bar_t* bar, tab_item_t* tab);
+  void tab_bar_add_tab(tab_bar_t* bar, tab_item_flags_t flags, window_t* window);
+  void tab_bar_remove_tab(tab_bar_t* bar, id_t id);
+  void tab_bar_queue_reorder_from_mouse_pos(tab_bar_t* bar, tab_item_t* tab, fan::vec2 mouse);
+  fan::vec2 tab_item_calc_size(const char* label, bool has_close_button_or_mark);
+  void tab_item_background(draw_list_t* list, const fan::rect_t& bb, tab_item_flags_t flags, std::uint32_t col);
+  //--- gui_edit.cpp
+  bool input_scalar(const char* label, data_type_t type, void* v, const void* step = NULL, const void* step_fast = NULL,
+    const char* format = NULL, input_text_flags_t flags = 0);
+  bool input_scalar_n(const char* label, data_type_t type, void* v, int components, const void* step = NULL,
+    const void* step_fast = NULL, const char* format = NULL, input_text_flags_t flags = 0);
+  bool temp_input_scalar(const fan::rect_t& bb, id_t id, const char* label, data_type_t type, void* v, const char* format,
+    const void* min = NULL, const void* max = NULL); // a slider that is typed in
+  void edit_shutdown();
+  //--- gui_table.cpp
+  void table_startup();
+  void table_shutdown();
+  void table_new_frame();
+  void table_push_background_channel(); // to draw over all columns
+  void table_pop_background_channel();
+  void push_columns_background();
+  void pop_columns_background();
+  table_t* table_of_window(window_t* window); // the one its cells are drawn for, NULL: none
+  void columns_forget(window_t* window);
+  void table_end_row(table_t* table); // of the current one when null and inside a row
+  //--- gui_dock.cpp
+  void dock_startup();
+  void dock_shutdown();
+  void dock_new_frame(); // after input, before windows
+  void dock_end_frame();
+  void dock_begin_window(window_t* window, bool* p_open); // sets DockIsActive, DockTabIsVisible, Pos, Size, Flags
+  bool dock_wants_own_tab_bar(window_t* window);
+  void dock_undock_requested(); // before the hovered window is looked for
+  bool dock_window_hole(window_t* window, const fan::vec2& pos); // the empty middle that lets the mouse through
+  void render_window_outer_borders(window_t* window);
+  extern void (*dock_rename_saved)(id_t from, id_t to); // of windows not made yet. to 0: undocked
+  extern int (*dock_count_saved)(id_t id);
+  void dock_set_window(window_t* window, id_t dock_id, cond_t cond);
+  void dock_drag_window(window_t* window); // it is being moved: from Begin
+  void dock_drop_target(window_t* window); // another one is being moved: from Begin
+  void start_mouse_moving_window_or_node(window_t* window, dock_node_t* node, bool undock);
+  dock_node_t* dock_find_node(id_t id);
+
+  // fan's soft look, see SetSoftWidgets
+  extern bool g_soft_widgets;
 }
-
-// fan's soft look, see SetSoftWidgets
-extern bool GSoftWidgets;

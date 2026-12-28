@@ -347,14 +347,14 @@ namespace fan {
       }
     }
     float scale = fan::graphics::gui::get_font_scale();
-    auto* mono = fan::graphics::gui::get_font(ImGui::GetFontSize() / (scale > 0.f ? scale : 1.f), fan::graphics::gui::font::mono);
+    auto* mono = fan::graphics::gui::get_font(fan::graphics::gui::core::get_font_size() / (scale > 0.f ? scale : 1.f), fan::graphics::gui::font::mono);
     if (mono) {
-      ImGui::PushFont(mono);
+      fan::graphics::gui::core::push_font(mono);
     }
 
-    ImGui::BeginChild("output_buffer", ImVec2(0, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 1), false);
+    fan::graphics::gui::core::begin_child("output_buffer", fan::vec2(0, fan::graphics::gui::core::get_content_region_avail().y - fan::graphics::gui::core::get_frame_height_with_spacing() * 1), false);
     state->editor.Render("editor");
-    ImGui::EndChild();
+    fan::graphics::gui::core::end_child();
 
     if (state->current_command.size()) {
       auto* table = static_cast<cmd_table_t*>(commands.internal_state);
@@ -365,23 +365,23 @@ namespace fan {
           state->possible_choices.push_back(command.c_str());
         }
       }
-      ImGui::SetNextWindowPos(ImVec2(ImGui::GetCursorScreenPos().x, ImGui::GetCursorScreenPos().y - ImGui::GetFrameHeightWithSpacing() * state->possible_choices.size()));
+      fan::graphics::gui::core::set_next_window_pos(fan::vec2(fan::graphics::gui::core::get_cursor_screen_pos().x, fan::graphics::gui::core::get_cursor_screen_pos().y - fan::graphics::gui::core::get_frame_height_with_spacing() * state->possible_choices.size()));
 
       if (state->possible_choices.size()) {
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.24f, 0.27f, 0.28f, 0.8f));
-        ImGui::BeginChild("command_hints_window", ImVec2(ImGui::GetWindowWidth() / 4, ImGui::GetFrameHeightWithSpacing() * state->possible_choices.size()));
+        fan::graphics::gui::core::push_style_color(fan::graphics::gui::core::col_child_bg, fan::vec4(0.24f, 0.27f, 0.28f, 0.8f));
+        fan::graphics::gui::core::begin_child("command_hints_window", fan::vec2(fan::graphics::gui::core::get_window_width() / 4, fan::graphics::gui::core::get_frame_height_with_spacing() * state->possible_choices.size()));
         for (const auto& i : state->possible_choices) {
-          ImGui::Text("%s", i.c_str());
+          fan::graphics::gui::core::text("%s", i.c_str());
         }
-        ImGui::EndChild();
-        ImGui::PopStyleColor();
+        fan::graphics::gui::core::end_child();
+        fan::graphics::gui::core::pop_style_color();
       }
     }
 
-    ImGui::BeginChild("input_text", ImVec2(0, ImGui::GetFrameHeightWithSpacing()), false);
+    fan::graphics::gui::core::begin_child("input_text", fan::vec2(0, fan::graphics::gui::core::get_frame_height_with_spacing()), false);
 
     if (init_focus) {
-      ImGui::SetNextWindowFocus();
+      fan::graphics::gui::core::set_next_window_focus();
       init_focus = false;
     }
     state->input.Render("input");
@@ -393,7 +393,7 @@ namespace fan {
     state->current_command = state->input.GetText();
     state->current_command.pop_back();
     
-    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false)) {
+    if (fan::graphics::gui::core::is_key_pressed(fan::graphics::gui::core::key_enter, false)) {
       state->current_command.erase(std::remove(state->current_command.begin(), state->current_command.end(), '\n'), state->current_command.end());
       state->current_command += '\n';
 
@@ -410,7 +410,7 @@ namespace fan {
       state->input.SetCursorPosition(TextEditor::Coordinates{ 0, 0});
     }
     
-    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, false)) {
+    if (fan::graphics::gui::core::is_key_pressed(fan::graphics::gui::core::key_up_arrow, false)) {
       if (state->history_pos == -1) {
         if (state->command_history.size()) {
           state->history_pos = state->command_history.size() - 1;
@@ -425,7 +425,7 @@ namespace fan {
       }
     }
     
-    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, false)) {
+    if (fan::graphics::gui::core::is_key_pressed(fan::graphics::gui::core::key_down_arrow, false)) {
       if (state->history_pos == -1) {
         if (state->command_history.size()) {
           state->history_pos = state->command_history.size() - 1;
@@ -440,7 +440,7 @@ namespace fan {
       }
     }
     
-    if (ImGui::IsKeyPressed(ImGuiKey_Tab, false)) {
+    if (fan::graphics::gui::core::is_key_pressed(fan::graphics::gui::core::key_tab, false)) {
       if (state->possible_choices.size()) {
         state->input.SetText(state->possible_choices.front() + " ");
         state->input.SetCursorPosition(TextEditor::Coordinates(0, state->possible_choices.front().size() + 1));
@@ -450,9 +450,9 @@ namespace fan {
       }
     }
 
-    ImGui::EndChild();
+    fan::graphics::gui::core::end_child();
     if (mono) {
-      ImGui::PopFont();
+      fan::graphics::gui::core::pop_font();
     }
     fan::graphics::gui::end();
   }

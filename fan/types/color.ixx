@@ -12,10 +12,6 @@ import fan.print.error;
 import fan.types;
 import fan.types.vector;
 
-#if defined(FAN_GUI)
-  import fan.graphics.gui.types;
-#endif
-
 #pragma pack(push, 1)
 
 export namespace fan {
@@ -291,10 +287,6 @@ export namespace fan {
       return c;
     }
 
-  #if defined(FAN_GUI)
-    color(const fan::graphics::gui::vec4_t& v);
-    operator fan::graphics::gui::vec4_t() const;
-  #endif
     constexpr operator fan::vec3() const {
       return fan::vec3{ r, g, b };
     }
@@ -302,10 +294,10 @@ export namespace fan {
       return fan::vec4{ r, g, b, a };
     }
 #if defined(FAN_GUI)
-    constexpr fan::graphics::gui::u32_t get_gui_color() const {
+    constexpr std::uint32_t get_gui_color() const {
       return get_abgr();
     }
-    constexpr operator fan::graphics::gui::u32_t() const {
+    constexpr operator std::uint32_t() const {
       return get_gui_color();
     }
 #endif

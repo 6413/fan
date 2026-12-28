@@ -32,7 +32,7 @@ void draw_world_orientation_axes(const fan::vec2& origin, const fan::vec2& windo
   fan::vec2 bgBottomRight(window_pos + window_size / 2);
     
   // Draw background rectangle
-  draw_list->AddRectFilled(
+  draw_list->add_rect_filled(
     bgTopLeft, 
     bgBottomRight, 
     bgColor,  // Color
@@ -50,19 +50,19 @@ void draw_world_orientation_axes(const fan::vec2& origin, const fan::vec2& windo
   fan::vec2 y_end = ProjectAxis(y_axis, size * 50);
   fan::vec2 z_end = ProjectAxis(z_axis, size * 50);
 
-  draw_list->AddLine(origin, x_end, red, 2.0f);
-  draw_list->AddLine(origin, y_end, green, 2.0f);
-  draw_list->AddLine(origin, z_end, blue, 2.0f);
+  draw_list->add_line(origin, x_end, red, 2.0f);
+  draw_list->add_line(origin, y_end, green, 2.0f);
+  draw_list->add_line(origin, z_end, blue, 2.0f);
 
-  draw_list->AddText(
+  draw_list->add_text(
     fan::vec2(x_end.x + 5, x_end.y),
     red, "X"
   );
-  draw_list->AddText(
+  draw_list->add_text(
     fan::vec2(y_end.x, y_end.y - 5),
     green, "Y"
   );
-  draw_list->AddText(
+  draw_list->add_text(
     fan::vec2(z_end.x + 5, z_end.y),
     blue, "Z"
   );

@@ -54,7 +54,6 @@ import fan.window.input;
 import fan.test.mode;
 #endif
 
-
 namespace fan::graphics::gui {
   namespace detail {
 
@@ -64,12 +63,12 @@ namespace fan::graphics::gui {
       void* chain_callback_user_data;
     };
 
-    inline int input_text_callback(ImGuiInputTextCallbackData* data) {
+    inline int input_text_callback(core::input_text_callback_data_t* data) {
       auto* user_data = static_cast<input_text_callback_user_data_t*>(data->UserData);
-      if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+      if (data->event_flag == core::input_text_flags_callback_resize) {
         std::string* str = user_data->str;
-        str->resize(data->BufTextLen);
-        data->Buf = const_cast<char*>(str->c_str());
+        str->resize(data->buf_text_len);
+        data->buf = const_cast<char*>(str->c_str());
       }
       else if (user_data->chain_callback) {
         data->UserData = user_data->chain_callback_user_data;
@@ -104,12 +103,12 @@ namespace fan::graphics::gui {
     }
 
     inline void receive_drag_drop_target_impl(const char* id, std::function<void(std::string)> receive_func) {
-      if (ImGui::BeginDragDropTarget()) {
-        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(id)) {
-          std::string utf8(static_cast<const char*>(payload->Data), payload->DataSize - 1);
+      if (core::begin_drag_drop_target()) {
+        if (const core::payload_t* payload = core::accept_drag_drop_payload(id)) {
+          std::string utf8(static_cast<const char*>(payload->data), payload->data_size - 1);
           receive_func(std::move(utf8));
         }
-        ImGui::EndDragDropTarget();
+        core::end_drag_drop_target();
       }
     }
 
@@ -122,102 +121,42 @@ namespace fan::graphics::gui {
       const fan::color& bg_col,
       const fan::color& tint_col) {
       texture_id_t tex = static_cast<texture_id_t>(fan::graphics::ctx()->image_get_handle(fan::graphics::ctx(), img));
-      ImVec4 bg(bg_col.r, bg_col.g, bg_col.b, bg_col.a);
-      ImVec4 tint(tint_col.r, tint_col.g, tint_col.b, tint_col.a);
-      return ImGui::ImageButton(str_id, tex, ImVec2(size.x, size.y),
-        ImVec2(uv0.x, uv0.y), ImVec2(uv1.x, uv1.y),
+      fan::vec4 bg(bg_col.r, bg_col.g, bg_col.b, bg_col.a);
+      fan::vec4 tint(tint_col.r, tint_col.g, tint_col.b, tint_col.a);
+      return core::image_button(str_id, tex, fan::vec2(size.x, size.y),
+        fan::vec2(uv0.x, uv0.y), fan::vec2(uv1.x, uv1.y),
         bg, tint);
     }
 
-    inline bool image_text_button_impl(fan::graphics::image_t img,
-      const char* text,
-      const fan::color& color,
-      const fan::vec2& size,
-      const fan::vec2& uv0,
-      const fan::vec2& uv1,
-      int frame_padding,
-      const fan::color& bg_col,
-      const fan::color& tint_col
-    ) {
-      texture_id_t tex = (texture_id_t)(std::uintptr_t)
-        fan::graphics::ctx()->image_get_handle(fan::graphics::ctx(), img);
-
-      char id_buf[64];
-      std::snprintf(id_buf, sizeof(id_buf), "imgbtn_%p", reinterpret_cast<void*>(tex));
-
-      ImVec4 bg(bg_col.r, bg_col.g, bg_col.b, bg_col.a);
-      ImVec4 tint(tint_col.r, tint_col.g, tint_col.b, tint_col.a);
-
-      bool pressed = ImGui::ImageButton(
-        id_buf,
-        tex,
-        ImVec2(size.x, size.y),
-        ImVec2(uv0.x, uv0.y),
-        ImVec2(uv1.x, uv1.y),
-        bg,
-        tint
-      );
-
-      if (text && *text) {
-        ImGui::SameLine();
-        ImVec4 col(color.r, color.g, color.b, color.a);
-        ImGui::TextColored(col, "%s", text);
-      }
-
-      return pressed;
-    }
-
     bool toggle_button_impl(const char* str, bool* v) {
-      ImGui::Text("%s", str);
-      ImGui::SameLine();
+      core::text("%s", str);
+      core::same_line();
 
-      ImVec2 p = ImGui::GetCursorScreenPos();
-      ImDrawList* draw_list = ImGui::GetWindowDrawList();
+      fan::vec2 p = core::get_cursor_screen_pos();
+      core::draw_list_t* draw_list = core::get_window_draw_list();
 
-      f32_t height = ImGui::GetFrameHeight();
+      f32_t height = core::get_frame_height();
       f32_t width = height * 1.55f;
       f32_t radius = height * 0.50f;
 
       char id_buf[256];
       std::snprintf(id_buf, sizeof(id_buf), "##%s", str);
-      bool changed = ImGui::InvisibleButton(id_buf, ImVec2(width, height));
+      bool changed = core::invisible_button(id_buf, fan::vec2(width, height));
       if (changed)
         *v = !*v;
-      ImU32 col_bg;
-      if (ImGui::IsItemHovered())
-        col_bg = *v ? IM_COL32(145 + 20, 211, 68 + 20, 255) : IM_COL32(218 - 20, 218 - 20, 218 - 20, 255);
+      std::uint32_t col_bg;
+      if (core::is_item_hovered())
+        col_bg = *v ? core::col32(145 + 20, 211, 68 + 20, 255) : core::col32(218 - 20, 218 - 20, 218 - 20, 255);
       else
-        col_bg = *v ? IM_COL32(145, 211, 68, 255) : IM_COL32(218, 218, 218, 255);
+        col_bg = *v ? core::col32(145, 211, 68, 255) : core::col32(218, 218, 218, 255);
 
-      draw_list->AddRectFilled(p, ImVec2(p.x + width, p.y + height), col_bg, height * 0.5f);
-      draw_list->AddCircleFilled(ImVec2(*v ? (p.x + width - radius) : (p.x + radius), p.y + radius), radius - 1.5f, IM_COL32(255, 255, 255, 255));
+      draw_list->add_rect_filled(p, fan::vec2(p.x + width, p.y + height), col_bg, height * 0.5f);
+      draw_list->add_circle_filled(fan::vec2(*v ? (p.x + width - radius) : (p.x + radius), p.y + radius), radius - 1.5f, core::col32(255, 255, 255, 255));
 
       return changed;
     }
 
     #if defined(FAN_AUDIO)
-    bool audio_button_impl(const char* label, fan::audio::piece_t piece_hover, fan::audio::piece_t piece_click, const fan::vec2& size) {
-      ImGui::PushID(label);
-      ImGuiStorage* storage = ImGui::GetStateStorage();
-      ImGuiID id = ImGui::GetID("audio_button_prev_hovered");
-      bool previously_hovered = storage->GetBool(id);
-
-      bool pressed = ImGui::Button(label, ImVec2(size.x, size.y));
-      bool currently_hovered = ImGui::IsItemHovered();
-
-      if (currently_hovered && !previously_hovered) {
-        fan::audio::piece_t& piece = fan::audio::is_piece_valid(piece_hover) ? piece_hover : fan::audio::piece_hover;
-        fan::audio::play(piece);
-      }
-      if (pressed) {
-        fan::audio::piece_t& piece = fan::audio::is_piece_valid(piece_click) ? piece_click : fan::audio::piece_click;
-        fan::audio::play(piece);
-      }
-      storage->SetBool(id, currently_hovered);
-
-      ImGui::PopID();
-      return pressed;
-    }
     #endif
 
     void text_outlined_at_impl(const char* text, const char* text_end, const fan::vec2& screen_pos, const fan::color& color, const fan::color& outline_color) {
@@ -229,30 +168,30 @@ namespace fan::graphics::gui {
         {0, outline_thickness}
       };
 
-      ImDrawList* dl = ImGui::GetWindowDrawList();
-      ImU32 outline_u32 = ImGui::ColorConvertFloat4ToU32(ImVec4(outline_color.r, outline_color.g, outline_color.b, outline_color.a));
-      ImU32 color_u32 = ImGui::ColorConvertFloat4ToU32(ImVec4(color.r, color.g, color.b, color.a));
+      core::draw_list_t* dl = core::get_window_draw_list();
+      std::uint32_t outline_u32 = outline_color.get_gui_color();
+      std::uint32_t color_u32 = color.get_gui_color();
 
       for (const auto& off : outline_offsets) {
-        dl->AddText(ImVec2(screen_pos.x + off.x, screen_pos.y + off.y), outline_u32, text, text_end);
+        dl->add_text(fan::vec2(screen_pos.x + off.x, screen_pos.y + off.y), outline_u32, text, text_end);
       }
-      dl->AddText(ImVec2(screen_pos.x, screen_pos.y), color_u32, text, text_end);
+      dl->add_text(fan::vec2(screen_pos.x, screen_pos.y), color_u32, text, text_end);
     }
 
     void tooltip_impl(const char* text, const char* text_end, bool show) {
       if (!show) return;
       gui::begin_tooltip();
-      ImGui::TextUnformatted(text, text_end);
+      core::text_unformatted(text, text_end);
       gui::end_tooltip();
     }
 
     template <auto EditFunc, typename L, typename T>
     bool color_edit_impl(L label, T* color, gui::color_edit_flags_t flags) {
-      bool ret = EditFunc(label, color->data(), (ImGuiColorEditFlags)(flags & ~gui::color_edit_flags_init_once));
+      bool ret = EditFunc(label, color->data(), (core::color_edit_flags_t)(flags & ~gui::color_edit_flags_init_once));
       if (flags & gui::color_edit_flags_init_once) {
-        ImGuiID id = ImGui::GetID(label);
-        if (!ImGui::GetStateStorage()->GetBool(id)) {
-          ImGui::GetStateStorage()->SetBool(id, true);
+        core::id_t id = core::get_id(label);
+        if (!core::get_state_storage()->get_bool(id)) {
+          core::get_state_storage()->set_bool(id, true);
           ret = true;
         }
       }
@@ -274,23 +213,23 @@ namespace fan::graphics::gui {
     return d;
   }
   void enforce_topmost() {
-    ImGuiContext* g = ImGui::GetCurrentContext();
+    core::context_t* g = core::get_current_context();
     if (!g) return;
 
     auto& data = topmost_data();
 
     for (const auto& name : data.windows) {
-      ImGuiWindow* w = ImGui::FindWindowByName(name.c_str());
-      if (!w || !w->WasActive) continue;
+      core::window_t* w = core::find_window_by_name(name.c_str());
+      if (!w || !w->was_active) continue;
 
-      ImGui::BringWindowToDisplayFront(w);
-      ImGui::BringWindowToFocusFront(w);
+      core::bring_window_to_display_front(w);
+      core::bring_window_to_focus_front(w);
     }
 
     // an open popup (a prompt, a menu) stays above the topmost windows too, else it ends up behind them
-    for (const ImGuiPopupData& popup : g->OpenPopupStack) {
-      if (popup.Window && popup.Window->WasActive) {
-        ImGui::BringWindowToDisplayFront(popup.Window);
+    for (const core::popup_data_t& popup : g->open_popup_stack) {
+      if (popup.window && popup.window->was_active) {
+        core::bring_window_to_display_front(popup.window);
       }
     }
   }
@@ -301,13 +240,13 @@ namespace fan::graphics::gui {
   bool begin(str_view_t window_name, bool* p_open, window_flags_t flags) {
     // bars, overlays and full-window menus have no title bar and reach the edges of the screen: square, unless the
     // program picked a rounding itself
-    f32_t& rounding = ImGui::GetStyle().WindowRounding;
+    f32_t& rounding = core::get_style().WindowRounding;
     struct restore_t {
       f32_t& value;
       f32_t before;
       ~restore_t() { value = before; }
     } restore{rounding, rounding};
-    if ((flags & ImGuiWindowFlags_NoTitleBar) && rounding == default_window_rounding) {
+    if ((flags & core::window_flags_no_title_bar) && rounding == default_window_rounding) {
       rounding = 0.f;
     }
     bool is_topmost = flags & window_flags_topmost;
@@ -316,160 +255,47 @@ namespace fan::graphics::gui {
     if (is_topmost) {
       topmost_data().register_window(window_name);
 
-      flags |= ImGuiWindowFlags_NoBringToFrontOnFocus;
-      flags |= ImGuiWindowFlags_NoFocusOnAppearing;
+      flags |= core::window_flags_no_bring_to_front_on_focus;
+      flags |= core::window_flags_no_focus_on_appearing;
     }
     else {
       topmost_data().unregister_window(window_name);
     }
 
     if (flags & window_flags_no_title_bar) {
-      ImGuiWindowClass window_class;
-      window_class.DockNodeFlagsOverrideSet = ImGuiDockNodeFlags_NoTabBar;
-      ImGui::SetNextWindowClass(&window_class);
+      core::window_class_t window_class;
+      window_class.dock_node_flags_override_set = core::dock_no_tab_bar;
+      core::set_next_window_class(&window_class);
     }
     if (flags & window_flags_override_input) {
       detail::want_io_ignore_list()[window_name] = true;
     }
-    bool result = ImGui::Begin(fan::ct_string(window_name), p_open, flags);
+    bool result = core::begin(fan::ct_string(window_name), p_open, flags);
     return result;
   }
 
-
-  void end() {
-    ImGui::End();
-  }
-
   bool begin_child(str_view_t window_name, const fan::vec2& size, child_window_flags_t child_window_flags, window_flags_t window_flags) {
-    return ImGui::BeginChild(fan::ct_string(window_name),
-      ImVec2(size.x, size.y),
+    return core::begin_child(fan::ct_string(window_name),
+      fan::vec2(size.x, size.y),
       child_window_flags,
       window_flags);
   }
 
-  void end_child() {
-    ImGui::EndChild();
-  }
-
-  bool begin_tab_item(str_view_t label, bool* p_open, window_flags_t window_flags) {
-    return ImGui::BeginTabItem(label, p_open, window_flags);
-  }
-
-  void end_tab_item() {
-    ImGui::EndTabItem();
-  }
-
   bool begin_tab_bar(str_view_t tab_bar_name, window_flags_t window_flags) {
-    return ImGui::BeginTabBar(fan::ct_string(tab_bar_name), window_flags);
-  }
-
-  void end_tab_bar() {
-    ImGui::EndTabBar();
-  }
-
-  bool begin_main_menu_bar() {
-    return ImGui::BeginMainMenuBar();
-  }
-
-  void end_main_menu_bar() {
-    ImGui::EndMainMenuBar();
-  }
-
-  bool begin_menu_bar() {
-    return ImGui::BeginMenuBar();
-  }
-
-  void end_menu_bar() {
-    ImGui::EndMenuBar();
-  }
-
-  bool begin_menu(str_view_t label, bool enabled) {
-    return ImGui::BeginMenu(label, enabled);
-  }
-
-  void end_menu() {
-    ImGui::EndMenu();
-  }
-
-  void begin_group() {
-    ImGui::BeginGroup();
-  }
-
-  void end_group() {
-    ImGui::EndGroup();
-  }
-
-  void table_setup_column(str_view_t label, table_column_flags_t flags, f32_t init_width_or_weight, id_t user_id) {
-    ImGui::TableSetupColumn(label, flags, init_width_or_weight, user_id);
-  }
-
-  void table_headers_row() {
-    ImGui::TableHeadersRow();
-  }
-
-  bool table_set_column_index(int column_n) {
-    return ImGui::TableSetColumnIndex(column_n);
-  }
-
-  f32_t table_get_column_offset(int column_n) {
-    int current_col = ImGui::TableGetColumnIndex();
-    ImGui::TableSetColumnIndex(column_n);
-    f32_t x_pos = ImGui::GetCursorScreenPos().x;
-    ImGui::TableSetColumnIndex(current_col);
-    return x_pos;
-  }
-
-  f32_t table_get_cell_width(f32_t init_width) {
-    return init_width + get_style().CellPadding.x * 2.f + get_style().FramePadding.x;
+    return core::begin_tab_bar(fan::ct_string(tab_bar_name), window_flags);
   }
 
   bool collapsing_header(str_view_t label, bool* p_open, tree_node_flags_t flags) {
-    return ImGui::CollapsingHeader(label, p_open, flags);
-  }
-
-  void push_clip_rect(const fan::vec2& min, const fan::vec2& max, bool intersect_with_current_clip_rect) {
-    ImGui::PushClipRect(ImVec2(min.x, min.y), ImVec2(max.x, max.y), intersect_with_current_clip_rect);
-  }
-
-  void pop_clip_rect() {
-    ImGui::PopClipRect();
-  }
-
-  bool button_behavior(const gui::rect_t& bb, gui::id_t id, bool* out_hovered, bool* out_held, int flags) {
-    return ImGui::ButtonBehavior(bb, id, out_hovered, out_held, flags);
-  }
-
-  void rect_with_border(
-    const fan::vec2& size,
-    const fan::color border_color,
-    f32_t border_thickness,
-    f32_t rounding
-  )
-  {
-    auto dl = get_window_draw_list();
-    fan::vec2 p0 = get_cursor_screen_pos();
-    fan::vec2 p1(p0.x + size.x, p0.y + size.y);
-    dl->AddRectFilled(p0, p1, border_thickness, rounding);
-    dl->AddRect(p0, p1, border_color == fan::color(-1.f) ? get_color(col_border) : border_color, rounding, 0, border_thickness);
-    dummy(size);
-  }
-
-
-  gui::table_data_t* get_current_table() {
-    return ImGui::GetCurrentTable();
+    return core::collapsing_header(label, p_open, flags);
   }
 
   bool menu_item(str_view_t label, std::string_view shortcut, bool selected, bool enabled) {
     const char* sc = shortcut.empty() ? nullptr : shortcut.data();
-    return ImGui::MenuItem(label, sc, selected, enabled);
+    return core::menu_item(label, sc, selected, enabled);
   }
 
   bool begin_combo(str_view_t label, std::string_view preview_value, int flags) {
-    return ImGui::BeginCombo(label, fan::ct_string(preview_value), flags);
-  }
-
-  void end_combo() {
-    ImGui::EndCombo();
+    return core::begin_combo(label, fan::ct_string(preview_value), flags);
   }
 
   window_t::window_t(str_view_t window_name, bool* p_open, window_flags_t window_flags)
@@ -505,63 +331,18 @@ namespace fan::graphics::gui {
     return is_open;
   }
 
-  void set_item_default_focus() {
-    ImGui::SetItemDefaultFocus();
-  }
-
-  void same_line(f32_t offset_from_start_x, f32_t spacing_w) {
-    ImGui::SameLine(offset_from_start_x, spacing_w);
-  }
-
-  void new_line() {
-    ImGui::NewLine();
-  }
-
-  void align_text_to_frame_padding() {
-    ImGui::AlignTextToFramePadding();
-  }
-
   viewport_rect_t get_viewport_rect() {
     viewport_rect_t vr;
-    ImGuiViewport* vp = ImGui::GetMainViewport();
-    vr.position = fan::vec2(vp->Pos.x, vp->Pos.y);
-    vr.size = fan::vec2(vp->Size.x, vp->Size.y);
+    core::viewport_t* vp = core::get_main_viewport();
+    vr.position = fan::vec2(vp->pos.x, vp->pos.y);
+    vr.size = fan::vec2(vp->size.x, vp->size.y);
     return vr;
   }
 
-  viewport_t* get_main_viewport() {
-    return ImGui::GetMainViewport();
-  }
-
-  
   void set_viewport(fan::graphics::viewport_t viewport) {
     viewport_rect_t main_viewport = get_viewport_rect();
     fan::vec2 wnd_pos = get_window_pos();
     fan::vec2 wnd_size = get_window_size();
-
-    fan::vec2 windowPosRelativeToMainViewport;
-    windowPosRelativeToMainViewport.x = wnd_pos.x - main_viewport.position.x;
-    windowPosRelativeToMainViewport.y = wnd_pos.y - main_viewport.position.y;
-
-    fan::vec2 viewport_size = fan::vec2(wnd_size.x, wnd_size.y);
-    fan::vec2 viewport_pos = windowPosRelativeToMainViewport;
-
-    fan::vec2 window_size = fan::graphics::get_window().get_size();
-    fan::graphics::viewport_set(
-      viewport,
-      viewport_pos,
-      viewport_size
-    );
-  }
-  void set_viewport_full(fan::graphics::viewport_t viewport) {
-    auto* current = get_current_window();
-    viewport_rect_t main_viewport = get_viewport_rect();
-    fan::vec2 wnd_pos = main_viewport.position;
-    fan::vec2 wnd_size = main_viewport.size;
-    if (current->ParentWindow) {
-      wnd_pos = get_window_pos();
-      wnd_size = get_window_size();
-    }
 
     fan::vec2 windowPosRelativeToMainViewport;
     windowPosRelativeToMainViewport.x = wnd_pos.x - main_viewport.position.x;
@@ -602,222 +383,70 @@ namespace fan::graphics::gui {
     set_viewport_impl(render_view, win.x / orig_w, win.y / orig_h);
   }
 
-  void set_viewport_fit(const fan::graphics::render_view_t& render_view) {
-    fan::vec2 win = get_window_size();
-    auto& cam = fan::graphics::camera_get(render_view.camera);
-    if (!cam.original_coordinates[0] && !cam.original_coordinates[1] && !cam.original_coordinates[2] && !cam.original_coordinates[3]) {
-      cam.original_coordinates = cam.coordinates.v;
-    }
-    f32_t orig_w = cam.original_coordinates.y - cam.original_coordinates.x;
-    f32_t orig_h = cam.original_coordinates.w - cam.original_coordinates.z;
-    f32_t scale = std::min(win.x / orig_w, win.y / orig_h);
-    set_viewport_impl(render_view, scale, scale);
-  }
-
-  f32_t get_frame_height() {
-    return ImGui::GetFrameHeight();
-  }
-
-  f32_t get_text_line_height_with_spacing() {
-    return ImGui::GetTextLineHeightWithSpacing();
-  }
-
   fan::vec2 get_mouse_pos() {
-    ImVec2 p = ImGui::GetMousePos();
+    fan::vec2 p = core::get_mouse_pos();
     return fan::vec2(p.x, p.y);
   }
 
-  bool selectable(str_view_t label, bool selected, selectable_flag_t flags, const fan::vec2& size) {
-    return ImGui::Selectable(label, selected, flags, ImVec2(size.x, size.y));
-  }
-
-  bool selectable(str_view_t label, bool* p_selected, selectable_flag_t flags, const fan::vec2& size) {
-    return ImGui::Selectable(label, p_selected, flags, ImVec2(size.x, size.y));
-  }
-
-  bool is_mouse_double_clicked(int button) {
-    return ImGui::IsMouseDoubleClicked(button);
-  }
-
   fan::vec2 get_content_region_avail() {
-    ImVec2 v = ImGui::GetContentRegionAvail();
+    fan::vec2 v = core::get_content_region_avail();
     return fan::vec2(v.x, v.y);
   }
 
   fan::vec2 get_content_region_max() {
-    ImVec2 v = ImGui::GetContentRegionMax();
+    fan::vec2 v = core::get_content_region_max();
     return fan::vec2(v.x, v.y);
   }
 
   fan::vec2 get_item_rect_min() {
-    ImVec2 v = ImGui::GetItemRectMin();
+    fan::vec2 v = core::get_item_rect_min();
     return fan::vec2(v.x, v.y);
   }
 
   fan::vec2 get_item_rect_max() {
-    ImVec2 v = ImGui::GetItemRectMax();
+    fan::vec2 v = core::get_item_rect_max();
     return fan::vec2(v.x, v.y);
   }
 
-  void item_size(const fan::vec2& s) {
-    ImGui::ItemSize(ImVec2(s.x, s.y));
-  }
-
-  void item_size(const rect_t& bb, f32_t text_baseline_y) {
-    ImGui::ItemSize(bb.GetSize(), text_baseline_y);
-  }
-
-  void push_item_width(f32_t item_width) {
-    ImGui::PushItemWidth(item_width);
-  }
-
-  void pop_item_width() {
-    ImGui::PopItemWidth();
-  }
-
-  void set_cursor_screen_pos(const fan::vec2& pos) {
-    ImGui::SetCursorScreenPos(pos);
-  }
-
   void push_id(str_view_t str_id) {
-    ImGui::PushID(fan::ct_string(str_id));
+    core::push_id(fan::ct_string(str_id));
   }
 
   void push_id(int int_id) {
-    ImGui::PushID(int_id);
+    core::push_id(int_id);
   }
 
   void push_id(const void* ptr_id) {
-    ImGui::PushID(ptr_id);
-  }
-
-  void pop_id() {
-    ImGui::PopID();
-  }
-
-  void set_next_item_width(f32_t width) {
-    ImGui::SetNextItemWidth(width);
-  }
-
-  void push_text_wrap_pos(f32_t local_pos) {
-    ImGui::PushTextWrapPos(local_pos);
-  }
-
-  void pop_text_wrap_pos() {
-    ImGui::PopTextWrapPos();
-  }
-
-  bool is_item_hovered(hovered_flag_t flags) {
-    return ImGui::IsItemHovered(flags);
-  }
-
-  bool is_any_item_hovered() {
-    return ImGui::IsAnyItemHovered();
-  }
-
-  bool is_any_item_active() {
-    return ImGui::IsAnyItemActive();
-  }
-
-  bool is_item_clicked(int mouse_button) {
-    return ImGui::IsItemClicked(mouse_button);
+    core::push_id(ptr_id);
   }
 
   bool is_item_held(int mouse_button) {
-    if (ImGui::IsDragDropActive()) {
+    if (core::is_drag_drop_active()) {
       return false;
     }
-    return ImGui::IsMouseDown(mouse_button) && is_item_hovered(hovered_flags_rect_only);
-  }
-
-  void begin_tooltip() {
-    ImGui::BeginTooltip();
-  }
-
-  void end_tooltip() {
-    ImGui::EndTooltip();
+    return core::is_mouse_down(mouse_button) && is_item_hovered(hovered_flags_rect_only);
   }
 
   void set_tooltip(std::string_view tooltip) {
     // one long line (the phone upload hint, an update notice) ran off the screen: wrap it before it gets there
-    ImGui::BeginTooltip();
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 700.f);
-    ImGui::TextUnformatted(tooltip.data(), tooltip.data() + tooltip.size());
-    ImGui::PopTextWrapPos();
-    ImGui::EndTooltip();
+    core::begin_tooltip();
+    core::push_text_wrap_pos(core::get_cursor_pos_x() + 700.f);
+    core::text_unformatted(tooltip.data(), tooltip.data() + tooltip.size());
+    core::pop_text_wrap_pos();
+    core::end_tooltip();
   }
-
-  void tooltip_on_hover(std::string_view text, const fan::color& color) {
-    if (!gui::is_item_hovered()) return;
-    gui::begin_tooltip();
-    gui::text(color, text);
-    gui::end_tooltip();
-  }
-
 
   bool begin_table(str_view_t str_id, int columns, table_flags_t flags, const fan::vec2& outer_size, f32_t inner_width) {
-    return ImGui::BeginTable(fan::ct_string(str_id), columns, flags,
+    return core::begin_table(fan::ct_string(str_id), columns, flags,
       outer_size, inner_width);
   }
 
-  void end_table() {
-    ImGui::EndTable();
-  }
-
-  void table_next_row(table_row_flags_t row_flags, f32_t min_row_height) {
-    ImGui::TableNextRow(row_flags, min_row_height);
-  }
-
-  bool table_next_column() {
-    return ImGui::TableNextColumn();
-  }
-
-  void columns(int count, const char* id, bool borders) {
-    ImGui::Columns(count, id, borders);
-  }
-
-  void next_column() {
-    ImGui::NextColumn();
-  }
-
-  void clear_active_id() {
-    ImGui::ClearActiveID();
-  }
-
-  void push_font(font_t* font) {
-    ImGui::PushFont(font);
-  }
-
-  void pop_font() {
-    ImGui::PopFont();
-  }
-
   void set_font(f32_t size) {
-    push_font(get_font(size));
-  }
-
-  font_t* get_font() {
-    return ImGui::GetFont();
-  }
-
-  f32_t get_font_size() {
-    return ImGui::GetFontSize();
-  }
-
-  f32_t get_text_line_height() {
-    return ImGui::GetTextLineHeight();
-  }
-
-  void indent(f32_t indent_w) {
-    ImGui::Indent(indent_w);
-  }
-
-  void unindent(f32_t indent_w) {
-    ImGui::Unindent(indent_w);
+    gui::push_font(get_font(size));
   }
 
   fan::vec2 calc_text_size(std::string_view text, const char* text_end, bool hide_text_after_double_hash, f32_t wrap_width) {
-    ImVec2 s = ImGui::CalcTextSize(text.data(),
+    fan::vec2 s = core::calc_text_size(text.data(),
       text_end ? text_end : text.data() + text.size(),
       hide_text_after_double_hash,
       wrap_width);
@@ -832,59 +461,23 @@ namespace fan::graphics::gui {
     return calc_text_size(text, text_end, hide_text_after_double_hash, wrap_width);
   }
 
-  fan::vec2 calc_input_size(std::string_view text) {
-    return gui::calc_text_size(text.data(), text.data() + text.size()) + gui::get_frame_padding() * 2.f + 2.f;
-  }
-
-  void set_cursor_pos_x(f32_t pos) {
-    ImGui::SetCursorPosX(pos);
-  }
-
-  void set_cursor_pos_y(f32_t pos) {
-    ImGui::SetCursorPosY(pos);
-  }
-
-  void set_cursor_pos(const fan::vec2& pos) {
-    ImGui::SetCursorPos(ImVec2(pos.x, pos.y));
-  }
-
   fan::vec2 get_cursor_pos() {
-    ImVec2 p = ImGui::GetCursorPos();
+    fan::vec2 p = core::get_cursor_pos();
     return fan::vec2(p.x, p.y);
   }
 
-  f32_t get_cursor_pos_x() {
-    return ImGui::GetCursorPosX();
-  }
-
-  f32_t get_cursor_pos_y() {
-    return ImGui::GetCursorPosY();
-  }
-
   fan::vec2 get_cursor_screen_pos() {
-    ImVec2 p = ImGui::GetCursorScreenPos();
+    fan::vec2 p = core::get_cursor_screen_pos();
     return fan::vec2(p.x, p.y);
   }
 
   fan::vec2 get_cursor_start_pos() {
-    ImVec2 p = ImGui::GetCursorStartPos();
+    fan::vec2 p = core::get_cursor_start_pos();
     return fan::vec2(p.x, p.y);
   }
 
-  bool is_window_hovered(hovered_flag_t hovered_flags) {
-    return ImGui::IsWindowHovered(hovered_flags);
-  }
-
-  bool is_window_focused() {
-    return ImGui::IsWindowFocused();
-  }
-
-  void set_next_window_focus() {
-    ImGui::SetNextWindowFocus();
-  }
-
   void set_window_focus(str_view_t name) {
-    ImGui::SetWindowFocus(fan::ct_string(name));
+    core::set_window_focus(fan::ct_string(name));
   }
 
   int render_window_flags() {
@@ -892,29 +485,13 @@ namespace fan::graphics::gui {
   }
 
   fan::vec2 get_window_content_region_min() {
-    ImVec2 v = ImGui::GetWindowContentRegionMin();
+    fan::vec2 v = core::get_window_content_region_min();
     return fan::vec2(v.x, v.y);
   }
 
   fan::vec2 get_window_content_region_max() {
-    ImVec2 v = ImGui::GetWindowContentRegionMax();
+    fan::vec2 v = core::get_window_content_region_max();
     return fan::vec2(v.x, v.y);
-  }
-
-  f32_t get_column_width(int index) {
-    return ImGui::GetColumnWidth(index);
-  }
-
-  void set_column_width(int index, f32_t width) {
-    ImGui::SetColumnWidth(index, width);
-  }
-
-  bool is_item_active() {
-    return ImGui::IsItemActive();
-  }
-
-  bool is_item_edited() {
-    return ImGui::IsItemEdited();
   }
 
   static bool g_want_io = false;
@@ -923,14 +500,14 @@ namespace fan::graphics::gui {
     if (force_want_io_for_frame()) return true;
     if (g_want_io) return true;
 
-    ImGuiContext* g = ImGui::GetCurrentContext();
+    core::context_t* g = core::get_current_context();
     if (!g) return false;
 
-    bool is_hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) || ImGui::IsAnyItemHovered() || ImGui::IsAnyItemActive();
+    bool is_hovered = core::is_window_hovered(core::hovered_flags_any_window) || core::is_any_item_hovered() || core::is_any_item_active();
     if (!is_hovered) return false;
 
-    if (g->HoveredWindow) {
-      std::string name = g->HoveredWindow->Name;
+    if (g->hovered_window) {
+      std::string name = g->hovered_window->name;
       if (name.rfind("WindowOverViewport_", 0) == 0 || detail::want_io_ignore_list().count(name)) {
         return false;
       }
@@ -950,95 +527,40 @@ namespace fan::graphics::gui {
       return;
     }
 
-    ImGuiContext* g = ImGui::GetCurrentContext();
+    core::context_t* g = core::get_current_context();
 
-    if (g->NavWindow) {
-      std::string nav_window_name = g->NavWindow->Name;
+    if (g->nav_window) {
+      std::string nav_window_name = g->nav_window->name;
       if (nav_window_name.rfind("WindowOverViewport_", 0) == 0) {
         g_want_io = false;
         return;
       }
     }
 
-    if (g->NavWindow && detail::want_io_ignore_list().find(g->NavWindow->Name) != detail::want_io_ignore_list().end()) {
+    if (g->nav_window && detail::want_io_ignore_list().find(g->nav_window->name) != detail::want_io_ignore_list().end()) {
       g_want_io = false;
       return;
     }
-    if (g->HoveredWindow) {
-      std::string nav_window_name = g->HoveredWindow->Name;
+    if (g->hovered_window) {
+      std::string nav_window_name = g->hovered_window->name;
       if (nav_window_name.rfind("WindowOverViewport_", 0) == 0) {
         g_want_io = false;
         return;
       }
     }
 
-    if (g->HoveredWindow && detail::want_io_ignore_list().find(g->HoveredWindow->Name) != detail::want_io_ignore_list().end()) {
+    if (g->hovered_window && detail::want_io_ignore_list().find(g->hovered_window->name) != detail::want_io_ignore_list().end()) {
       g_want_io = false;
       return;
     }
     g_want_io = op_or ? (g_want_io | flag) : flag;
   }
 
-  void set_keyboard_focus_here(int offset) {
-    ImGui::SetKeyboardFocusHere(offset);
-  }
-
   fan::vec2 get_mouse_drag_delta(int button, f32_t lock_threshold) {
-    ImVec2 d = ImGui::GetMouseDragDelta(button, lock_threshold);
+    fan::vec2 d = core::get_mouse_drag_delta(button, lock_threshold);
     return fan::vec2(d.x, d.y);
   }
 
-  void reset_mouse_drag_delta(int button) {
-    ImGui::ResetMouseDragDelta(button);
-  }
-
-  void set_scroll_x(f32_t scroll_x) {
-    ImGui::SetScrollX(scroll_x);
-  }
-
-  void set_scroll_y(f32_t scroll_y) {
-    ImGui::SetScrollY(scroll_y);
-  }
-
-  void set_scroll_here_y() {
-    ImGui::SetScrollHereY();
-  }
-
-  f32_t get_scroll_x() {
-    return ImGui::GetScrollX();
-  }
-
-  f32_t get_scroll_y() {
-    return ImGui::GetScrollY();
-  }
-
-  f32_t get_scroll_max_y() {
-    return ImGui::GetScrollMaxY();
-  }
-
-  void push_style_color(col_t index, const fan::color& col) {
-    ImGui::PushStyleColor(index, ImVec4(col.r, col.g, col.b, col.a));
-  }
-
-  void pop_style_color(int n) {
-    ImGui::PopStyleColor(n);
-  }
-
-  void push_style_var(style_var_t index, f32_t val) {
-    ImGui::PushStyleVar(index, val);
-  }
-
-  void push_style_var(style_var_t index, const fan::vec2& val) {
-    ImGui::PushStyleVar(index, ImVec2(val.x, val.y));
-  }
-
-  void pop_style_var(int n) {
-    ImGui::PopStyleVar(n);
-  }
-
-  bool button(str_view_t label, const fan::vec2& size) {
-    return ImGui::Button(label, ImVec2(size.x, size.y));
-  }
 
   bool button(str_view_t label, const fan::vec2& size, f32_t font_size, font::type_t font_type) {
     font_scope_t _(font_size, font_type);
@@ -1046,16 +568,16 @@ namespace fan::graphics::gui {
   }
 
   bool button_centered(fan::str_view_t label, const fan::graphics::gui::button_centered_args_t& args) {
-    ImVec2 s = args.size.x == 0
-      ? ImGui::CalcTextSize(label.data(), label.data() + label.size()) + get_frame_padding() * 2.0f
-      : ImVec2(args.size.x, args.size.y);
+    fan::vec2 s = args.size.x == 0
+      ? core::calc_text_size(label.data(), label.data() + label.size()) + get_frame_padding() * 2.0f
+      : fan::vec2(args.size.x, args.size.y);
 
-    ImVec2 pos = ImGui::GetCursorPos();
-    if (args.affects_axis.x) pos.x = (ImGui::GetWindowSize().x - s.x) * 0.5f;
-    if (args.affects_axis.y) pos.y = ImGui::GetWindowSize().y * 0.5f - s.y * 0.5f;
+    fan::vec2 pos = core::get_cursor_pos();
+    if (args.affects_axis.x) pos.x = (core::get_window_size().x - s.x) * 0.5f;
+    if (args.affects_axis.y) pos.y = core::get_window_size().y * 0.5f - s.y * 0.5f;
 
-    ImGui::SetCursorPos(pos + args.offset);
-    return ImGui::Button(label.data(), ImVec2(s.x, s.y));
+    core::set_cursor_pos(pos + args.offset);
+    return core::button(label.data(), fan::vec2(s.x, s.y));
   }
 
   bool button_fill(str_view_t label) {
@@ -1067,15 +589,11 @@ namespace fan::graphics::gui {
   }
 
   bool invisible_button(str_view_t label, const fan::vec2& size) {
-    return ImGui::InvisibleButton(label, ImVec2(size.x, size.y));
-  }
-
-  bool arrow_button(str_view_t label, dir_t dir) {
-    return ImGui::ArrowButton(label, dir);
+    return core::invisible_button(label, fan::vec2(size.x, size.y));
   }
 
   void text_disabled(std::string_view text) {
-    ImGui::TextDisabled("%.*s", (int)text.size(), text.data());
+    core::text_disabled("%.*s", (int)text.size(), text.data());
   }
 
   void text(std::string_view str, const text_style_t& style) {
@@ -1096,7 +614,7 @@ namespace fan::graphics::gui {
     } else if (is_window_relative) {
       fan::vec2 ws = get_window_size();
       draw_pos = (ws * 0.5f) + (ws * 0.5f * style.window_offset) - (text_size * style.text_offset);
-      
+
       if (style.align == align_e::center) {
         draw_pos.x -= text_size.x * 0.5f; 
       } else if (style.align == align_e::bottom_right) {
@@ -1117,22 +635,22 @@ namespace fan::graphics::gui {
     if (style.outlined) {
       detail::text_outlined_at_impl(str.data(), str.data() + str.size(), draw_pos, style.color, style.outline_color);
       if (!use_draw_list) {
-        ImGui::SetCursorPos(ImVec2(draw_pos.x, draw_pos.y));
-        ImGui::Dummy(ImVec2(text_size.x, text_size.y));
+        core::set_cursor_pos(fan::vec2(draw_pos.x, draw_pos.y));
+        core::dummy(fan::vec2(text_size.x, text_size.y));
       }
     } else if (use_draw_list) {
-      ImU32 col = ImGui::ColorConvertFloat4ToU32(ImVec4(style.color.r, style.color.g, style.color.b, style.color.a));
-      ImDrawList* dl = style.overlay
-        ? ImGui::GetForegroundDrawList()
-        : ImGui::GetWindowDrawList();
-      dl->AddText(ImVec2(draw_pos.x, draw_pos.y), col, str.data(), str.data() + str.size());
+      std::uint32_t col = style.color.get_gui_color();
+      core::draw_list_t* dl = style.overlay
+        ? core::get_foreground_draw_list()
+        : core::get_window_draw_list();
+      dl->add_text(fan::vec2(draw_pos.x, draw_pos.y), col, str.data(), str.data() + str.size());
     } else {
       set_cursor_pos(draw_pos);
-      if (style.wrapped) { ImGui::PushTextWrapPos(0.0f); }
-      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(style.color.r, style.color.g, style.color.b, style.color.a));
-      ImGui::TextUnformatted(str.data(), str.data() + str.size());
-      ImGui::PopStyleColor();
-      if (style.wrapped) { ImGui::PopTextWrapPos(); }
+      if (style.wrapped) { core::push_text_wrap_pos(0.0f); }
+      core::push_style_color(core::col_text, style.color);
+      core::text_unformatted(str.data(), str.data() + str.size());
+      core::pop_style_color();
+      if (style.wrapped) { core::pop_text_wrap_pos(); }
     }
   }
 
@@ -1141,17 +659,8 @@ namespace fan::graphics::gui {
     text(str, style);
   }
 
-  void set_text_outline_shadow(bool shadow) {
-    ImGui::SetTextOutlineShadow(shadow);
-  }
-  void push_text_outline_off() {
-    ImGui::PushTextOutlineOff();
-  }
-  void pop_text_outline_off() {
-    ImGui::PopTextOutlineOff();
-  }
   void set_text_outline(f32_t thickness, const fan::color& color) {
-    ImGui::SetTextOutline(thickness, ImGui::ColorConvertFloat4ToU32(ImVec4(color.r, color.g, color.b, color.a)));
+    core::set_text_outline(thickness, color.get_gui_color());
   }
 
   void text_wrapped(std::string_view str, text_style_t style) {
@@ -1171,9 +680,9 @@ namespace fan::graphics::gui {
     const fan::vec2& size,
     const fan::color& text_color,
     const fan::color& bg_color) {
-    ImVec2 text_size_v = ImGui::CalcTextSize(text.data(), text.data() + text.size());
-    ImVec2 padding = ImGui::GetStyle().FramePadding;
-    ImVec2 box_size(size.x, size.y);
+    fan::vec2 text_size_v = core::calc_text_size(text.data(), text.data() + text.size());
+    fan::vec2 padding = core::get_style().FramePadding;
+    fan::vec2 box_size(size.x, size.y);
     if (box_size.x <= 0) {
       box_size.x = text_size_v.x + padding.x * 2;
     }
@@ -1181,38 +690,30 @@ namespace fan::graphics::gui {
       box_size.y = text_size_v.y + padding.y * 2;
     }
 
-    ImDrawList* dl = ImGui::GetWindowDrawList();
+    core::draw_list_t* dl = core::get_window_draw_list();
     fan::color actual_bg = bg_color;
     if (bg_color.r == 0 && bg_color.g == 0 && bg_color.b == 0 && bg_color.a == 0) {
-      ImVec4 def_bg = ImGui::GetStyleColorVec4(ImGuiCol_Button);
+      fan::vec4 def_bg = core::get_style_color(core::col_button);
       actual_bg = fan::color(def_bg.x, def_bg.y, def_bg.z, def_bg.w);
     }
 
-    ImU32 bg_u32 = ImGui::ColorConvertFloat4ToU32(ImVec4(actual_bg.r, actual_bg.g, actual_bg.b, actual_bg.a));
-    ImU32 border_u32 = ImGui::GetColorU32(ImGuiCol_Border);
-    f32_t rounding = ImGui::GetStyle().FrameRounding;
+    std::uint32_t bg_u32 = actual_bg.get_gui_color();
+    std::uint32_t border_u32 = core::get_color_u32(core::col_border);
+    f32_t rounding = core::get_style().FrameRounding;
 
-    ImVec2 p0(pos.x, pos.y);
-    ImVec2 p1(pos.x + box_size.x, pos.y + box_size.y);
-    dl->AddRectFilled(p0, p1, bg_u32, rounding);
-    dl->AddRect(p0, p1, border_u32, rounding);
+    fan::vec2 p0(pos.x, pos.y);
+    fan::vec2 p1(pos.x + box_size.x, pos.y + box_size.y);
+    dl->add_rect_filled(p0, p1, bg_u32, rounding);
+    dl->add_rect(p0, p1, border_u32, rounding);
 
-    ImVec2 text_pos(
+    fan::vec2 text_pos(
       pos.x + (box_size.x - text_size_v.x) * 0.5f,
       pos.y + (box_size.y - text_size_v.y) * 0.5f
     );
 
-    ImU32 text_u32 = ImGui::ColorConvertFloat4ToU32(ImVec4(text_color.r, text_color.g, text_color.b, text_color.a));
-    dl->AddText(text_pos, text_u32, text.data(), text.data() + text.size());
-    ImGui::Dummy(box_size);
-  }
-
-  f32_t calc_item_width() {
-    return ImGui::CalcItemWidth();
-  }
-
-  f32_t get_item_width() {
-    return calc_item_width();
+    std::uint32_t text_u32 = text_color.get_gui_color();
+    dl->add_text(text_pos, text_u32, text.data(), text.data() + text.size());
+    core::dummy(box_size);
   }
 
   bool input_text(
@@ -1221,12 +722,12 @@ namespace fan::graphics::gui {
     input_text_flags_t flags,
     input_text_callback_t callback,
     void* user_data) {
-    flags |= ImGuiInputTextFlags_CallbackResize;
+    flags |= core::input_text_flags_callback_resize;
     detail::input_text_callback_user_data_t cb_user_data;
     cb_user_data.str = buf;
     cb_user_data.chain_callback = callback;
     cb_user_data.chain_callback_user_data = user_data;
-    return ImGui::InputText(label,
+    return core::input_text(label,
         (char*)buf->c_str(),
         buf->capacity() + 1,
         flags,
@@ -1243,12 +744,12 @@ namespace fan::graphics::gui {
   }
 
   bool input_text_multiline(str_view_t label, std::string* buf, const fan::vec2& size, input_text_flags_t flags, input_text_callback_t callback, void* user_data) {
-    flags |= ImGuiInputTextFlags_CallbackResize;
+    flags |= core::input_text_flags_callback_resize;
     detail::input_text_callback_user_data_t cb_user_data;
     cb_user_data.str = buf;
     cb_user_data.chain_callback = callback;
     cb_user_data.chain_callback_user_data = user_data;
-    return ImGui::InputTextMultiline(label,
+    return core::input_text_multiline(label,
       buf->data(),
       buf->capacity() + 1,
       size,
@@ -1257,89 +758,46 @@ namespace fan::graphics::gui {
       &cb_user_data);
   }
 
-  bool input_float(str_view_t label, f32_t* v, f32_t step, f32_t step_fast, const char* format, input_text_flags_t flags) {
-    return ImGui::InputFloat(label, v, step, step_fast, format, flags);
-  }
-
   bool input_float(str_view_t label, fan::vec2* v, const char* format, input_text_flags_t flags) {
-    return ImGui::InputFloat2(label, v->data(), format, flags);
+    return core::input_float2(label, v->data(), format, flags);
   }
 
   bool input_float(str_view_t label, fan::vec3* v, const char* format, input_text_flags_t flags) {
-    return ImGui::InputFloat3(label, v->data(), format, flags);
+    return core::input_float3(label, v->data(), format, flags);
   }
 
   bool input_float(str_view_t label, fan::vec4* v, const char* format, input_text_flags_t flags) {
-    return ImGui::InputFloat4(label, v->data(), format, flags);
-  }
-
-  bool input_int(str_view_t label, int* v, int step, int step_fast, input_text_flags_t flags) {
-    return ImGui::InputInt(label, v, step, step_fast, flags);
+    return core::input_float4(label, v->data(), format, flags);
   }
 
   bool input_int(str_view_t label, fan::vec2i* v, input_text_flags_t flags) {
-    return ImGui::InputInt2(label, v->data(), flags);
+    return core::input_int2(label, v->data(), flags);
   }
 
   bool input_int(str_view_t label, fan::vec3i* v, input_text_flags_t flags) {
-    return ImGui::InputInt3(label, v->data(), flags);
+    return core::input_int3(label, v->data(), flags);
   }
 
   bool input_int(str_view_t label, fan::vec4i* v, input_text_flags_t flags) {
-    return ImGui::InputInt4(label, v->data(), flags);
+    return core::input_int4(label, v->data(), flags);
   }
 
-  bool color_edit3(str_view_t label, fan::color* color, gui::color_edit_flags_t flags) { return detail::color_edit_impl<ImGui::ColorEdit3>(label, color, flags); }
-  bool color_edit3(str_view_t label, fan::vec3* color, gui::color_edit_flags_t flags)  { return detail::color_edit_impl<ImGui::ColorEdit3>(label, color, flags); }
-  bool color_edit3(fan::color* color, gui::color_edit_flags_t flags)                    { return detail::color_edit_impl<ImGui::ColorEdit3>(color, flags); }
-  bool color_edit3(fan::vec3* color, gui::color_edit_flags_t flags)                    { return detail::color_edit_impl<ImGui::ColorEdit3>(color, flags); }
+  bool color_edit3(str_view_t label, fan::color* color, gui::color_edit_flags_t flags) { return detail::color_edit_impl<core::color_edit3>(label, color, flags); }
+  bool color_edit3(str_view_t label, fan::vec3* color, gui::color_edit_flags_t flags)  { return detail::color_edit_impl<core::color_edit3>(label, color, flags); }
+  bool color_edit3(fan::color* color, gui::color_edit_flags_t flags)                    { return detail::color_edit_impl<core::color_edit3>(color, flags); }
+  bool color_edit3(fan::vec3* color, gui::color_edit_flags_t flags)                    { return detail::color_edit_impl<core::color_edit3>(color, flags); }
 
-  bool color_edit4(str_view_t label, fan::color* color, gui::color_edit_flags_t flags) { return detail::color_edit_impl<ImGui::ColorEdit4>(label, color, flags); }
-  bool color_edit4(fan::color* color, gui::color_edit_flags_t flags)                   { return detail::color_edit_impl<ImGui::ColorEdit4>(color, flags); }
+  bool color_edit4(str_view_t label, fan::color* color, gui::color_edit_flags_t flags) { return detail::color_edit_impl<core::color_edit4>(label, color, flags); }
+  bool color_edit4(fan::color* color, gui::color_edit_flags_t flags)                   { return detail::color_edit_impl<core::color_edit4>(color, flags); }
 
   fan::vec2 get_window_pos() {
-    ImVec2 p = ImGui::GetWindowPos();
+    fan::vec2 p = core::get_window_pos();
     return fan::vec2(p.x, p.y);
   }
 
   fan::vec2 get_window_size() {
-    ImVec2 s = ImGui::GetWindowSize();
+    fan::vec2 s = core::get_window_size();
     return fan::vec2(s.x, s.y);
-  }
-
-  void set_next_window_pos(const fan::vec2& position, cond_t cond, const fan::vec2& pivot) {
-    ImGui::SetNextWindowPos(ImVec2(position.x, position.y), cond, pivot);
-  }
-
-  void set_next_window_scroll(fan::vec2 scroll) {
-    ImGui::SetNextWindowScroll(ImVec2(scroll.x, scroll.y));
-  }
-  void set_next_window_size(const fan::vec2& size, cond_t cond) {
-    ImGui::SetNextWindowSize(ImVec2(size.x, size.y), cond);
-  }
-
-  void set_next_window_bg_alpha(f32_t a) {
-    ImGui::SetNextWindowBgAlpha(a);
-  }
-
-  void set_window_font_scale(f32_t scale) {
-    ImGui::SetWindowFontScale(scale);
-  }
-
-  bool is_mouse_dragging(int button, f32_t threshold) {
-    return ImGui::IsMouseDragging(button, threshold);
-  }
-
-  bool is_item_deactivated_after_edit() {
-    return ImGui::IsItemDeactivatedAfterEdit();
-  }
-
-  void set_mouse_cursor(cursor_t type) {
-    ImGui::SetMouseCursor(type);
-  }
-
-  style_t& get_style() {
-    return ImGui::GetStyle();
   }
 
   fan::vec2 get_frame_padding() {
@@ -1347,44 +805,16 @@ namespace fan::graphics::gui {
   }
 
   fan::color get_color(col_t idx) {
-    ImVec4 c = ImGui::GetStyle().Colors[idx];
+    fan::vec4 c = core::get_style().Colors[idx];
     return fan::color(c.x, c.y, c.z, c.w);
   }
 
-  std::uint32_t get_color_u32(col_t idx) {
-    return ImGui::GetColorU32(idx);
-  }
-
-  void separator() {
-    ImGui::Separator();
-  }
-
-  void spacing() {
-    ImGui::Spacing();
-  }
-
-  io_t& get_io() {
-    return ImGui::GetIO();
-  }
-
   bool tree_node_ex(str_view_t label, tree_node_flags_t flags) {
-    return ImGui::TreeNodeEx(label, flags);
-  }
-
-  void tree_pop() {
-    ImGui::TreePop();
+    return core::tree_node_ex(label, flags);
   }
 
   bool tree_node(str_view_t label) {
-    return ImGui::TreeNode(label);
-  }
-
-  bool is_item_toggled_open() {
-    return ImGui::IsItemToggledOpen();
-  }
-
-  void dummy(const fan::vec2& size) {
-    ImGui::Dummy(ImVec2(size.x, size.y));
+    return core::tree_node(label);
   }
 
   void fill_width() { set_next_item_width(-1); }
@@ -1394,59 +824,20 @@ namespace fan::graphics::gui {
     float avail = get_content_region_avail().x;
     set_next_item_width(avail - bw - style.ItemSpacing.x);
   }
-  f32_t fill_width_between(f32_t left_w, f32_t right_w) {
-    auto& s = get_style();
-    return get_content_region_avail().x - left_w - right_w - s.ItemSpacing.x * 2;
-  }
-  f32_t calc_item_spacing_x() { return get_style().ItemSpacing.x; }
   void spacing(f32_t px) { dummy({0, px}); }
 
-  draw_list_t* get_window_draw_list() {
-    return ImGui::GetWindowDrawList();
-  }
-
-  draw_list_t* get_foreground_draw_list() {
-    return ImGui::GetForegroundDrawList();
-  }
-
-  draw_list_t* get_background_draw_list() {
-    return ImGui::GetBackgroundDrawList();
-  }
-
-  window_data_t* get_current_window() {
-    return ImGui::GetCurrentWindow();
-  }
-
   window_data_t* find_window(const fan::str_view_t name) {
-    return ImGui::FindWindowByName(name);
-  }
-
-  bool combo(str_view_t label, int* current_item, const char* const items[], int items_count, int popup_max_height_in_items) {
-    return ImGui::Combo(label, current_item, items, items_count, popup_max_height_in_items);
-  }
-
-  bool combo(str_view_t label, int* current_item, const char* items_separated_by_zeros, int popup_max_height_in_items) {
-    return ImGui::Combo(label, current_item, items_separated_by_zeros, popup_max_height_in_items);
-  }
-
-  bool combo(str_view_t label, int* current_item, const char* (*getter)(void* user_data, int idx), void* user_data, int items_count, int popup_max_height_in_items) {
-    return ImGui::Combo(label, current_item, getter, user_data, items_count, popup_max_height_in_items);
+    return core::find_window_by_name(name);
   }
 
   // checkboxes drawn as on/off switches (set_switch_checkboxes)
   static bool switch_checkboxes = false;
   void set_switch_checkboxes(bool switches) { switch_checkboxes = switches; }
-  static ImVec4 switch_color(0.f, 0.f, 0.f, 0.f);
-  void set_switch_color(const fan::color& color) { switch_color = ImVec4(color.r, color.g, color.b, color.a); }
-  void set_soft_widgets(bool soft) { ImGui::SetSoftWidgets(soft); }
-  int get_frame_count() { return ImGui::GetFrameCount(); }
-  bool get_soft_widgets() { return ImGui::GetSoftWidgets(); }
-  void fade_in_window(bool with_background) { ImGui::FadeInWindow(with_background); }
-  void set_animation_speed(f32_t times) { ImGui::SetAnimationSpeed(times); }
-  f32_t get_animation_speed() { return ImGui::GetAnimationSpeed(); }
-  ImGuiID tab_line_id() {
-    auto* bar = ImGui::GetCurrentContext()->CurrentTabBar;
-    return bar ? bar->ID ^ 0x7ab11e5u : ImGui::GetID("##tab_line");
+  static fan::vec4 switch_color(0.f, 0.f, 0.f, 0.f);
+  void set_switch_color(const fan::color& color) { switch_color = color; }
+  core::id_t tab_line_id() {
+    auto* bar = core::get_current_context()->current_tab_bar;
+    return bar ? bar->id ^ 0x7ab11e5u : core::get_id("##tab_line");
   }
 
   static bool scaling_style = false;
@@ -1456,7 +847,6 @@ namespace fan::graphics::gui {
     scaling_style = scaling;
     style_made_for = get_font_scale();
   }
-  bool get_scaling_style() { return scaling_style; }
 
   // between frames, when nothing is pushed: a program's own changes to the style are kept and scaled too
   static void scale_style_with_font() {
@@ -1466,7 +856,7 @@ namespace fan::graphics::gui {
     }
     f32_t times = scale / style_made_for;
     style_made_for = scale;
-    auto& s = ImGui::GetStyle();
+    auto& s = core::get_style();
     bool same_rounding = s.WindowRounding == default_window_rounding;
     f32_t* values[] = {
       &s.WindowPadding.x, &s.WindowPadding.y, &s.FramePadding.x, &s.FramePadding.y, &s.ItemSpacing.x, &s.ItemSpacing.y,
@@ -1493,33 +883,33 @@ namespace fan::graphics::gui {
   void set_default_style() {
     // numbers as they look on screen, taken into the linear space the gui is drawn in
     auto linear = [](f32_t v) { return std::pow(v, 2.2f); };
-    auto shade = [&](f32_t v, f32_t a = 1.f) { return ImVec4(linear(v), linear(v), linear(v), a); };
-    auto white = [](f32_t a) { return ImVec4(1.f, 1.f, 1.f, a); };
-    auto rgb = [&](f32_t r, f32_t g, f32_t b, f32_t a = 1.f) { return ImVec4(linear(r), linear(g), linear(b), a); };
-    const ImVec4 accent = rgb(0.36f, 0.62f, 1.f);
+    auto shade = [&](f32_t v, f32_t a = 1.f) { return fan::vec4(linear(v), linear(v), linear(v), a); };
+    auto white = [](f32_t a) { return fan::vec4(1.f, 1.f, 1.f, a); };
+    auto rgb = [&](f32_t r, f32_t g, f32_t b, f32_t a = 1.f) { return fan::vec4(linear(r), linear(g), linear(b), a); };
+    const fan::vec4 accent = rgb(0.36f, 0.62f, 1.f);
 
-    auto& s = ImGui::GetStyle();
+    auto& s = core::get_style();
     s.Alpha = 1.f;
     s.DisabledAlpha = 0.5f;
-    s.WindowPadding = ImVec2(16.f, 14.f);
+    s.WindowPadding = fan::vec2(16.f, 14.f);
     s.WindowBorderSize = 1.f;
-    s.WindowMinSize = ImVec2(32.f, 32.f);
-    s.WindowTitleAlign = ImVec2(0.f, 0.5f);
-    s.WindowMenuButtonPosition = ImGuiDir_Right;
+    s.WindowMinSize = fan::vec2(32.f, 32.f);
+    s.WindowTitleAlign = fan::vec2(0.f, 0.5f);
+    s.WindowMenuButtonPosition = core::dir_right;
     s.ChildBorderSize = 1.f;
     s.PopupBorderSize = 1.f;
     s.FrameBorderSize = 1.f;
-    s.FramePadding = ImVec2(14.f, 7.f);
-    s.ItemSpacing = ImVec2(8.f, 8.f);
-    s.ItemInnerSpacing = ImVec2(8.f, 8.f);
-    s.CellPadding = ImVec2(8.f, 6.f);
+    s.FramePadding = fan::vec2(14.f, 7.f);
+    s.ItemSpacing = fan::vec2(8.f, 8.f);
+    s.ItemInnerSpacing = fan::vec2(8.f, 8.f);
+    s.CellPadding = fan::vec2(8.f, 6.f);
     s.IndentSpacing = 18.f;
     s.ScrollbarSize = 12.f;
     s.GrabMinSize = 18.f;
     s.TabBorderSize = 0.f;
-    s.ColorButtonPosition = ImGuiDir_Right;
-    s.ButtonTextAlign = ImVec2(0.5f, 0.5f);
-    s.SelectableTextAlign = ImVec2(0.f, 0.f);
+    s.ColorButtonPosition = core::dir_right;
+    s.ButtonTextAlign = fan::vec2(0.5f, 0.5f);
+    s.SelectableTextAlign = fan::vec2(0.f, 0.f);
     s.AntiAliasedLinesUseTex = false;   // the textured way looks jagged
     s.WindowRounding = default_window_rounding = 12.f;
     s.ChildRounding = 10.f;
@@ -1528,68 +918,68 @@ namespace fan::graphics::gui {
     s.GrabRounding = 9.f;
     s.TabRounding = 8.f;
     s.ScrollbarRounding = 9.f;
-    if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
+    if (core::get_io().ConfigFlags & core::config_flags_viewports_enable) {
       s.WindowRounding = default_window_rounding = 0.f;
     }
 
     auto& c = s.Colors;
-    c[ImGuiCol_Text] = shade(0.93f);
-    c[ImGuiCol_TextDisabled] = shade(0.64f);
-    c[ImGuiCol_TextLink] = accent;
-    c[ImGuiCol_TextSelectedBg] = ImVec4(accent.x, accent.y, accent.z, 0.35f);
-    c[ImGuiCol_WindowBg] = shade(0.115f);
-    c[ImGuiCol_ChildBg] = ImVec4(0.f, 0.f, 0.f, 0.f);
-    c[ImGuiCol_PopupBg] = shade(0.14f, 0.99f);
-    c[ImGuiCol_Border] = white(0.05f);
-    c[ImGuiCol_BorderShadow] = ImVec4(0.f, 0.f, 0.f, 0.f);
-    c[ImGuiCol_FrameBg] = shade(0.19f);
-    c[ImGuiCol_FrameBgHovered] = shade(0.24f);
-    c[ImGuiCol_FrameBgActive] = shade(0.27f);
-    c[ImGuiCol_TitleBg] = shade(0.115f);
-    c[ImGuiCol_TitleBgActive] = shade(0.15f);
-    c[ImGuiCol_TitleBgCollapsed] = shade(0.115f);
-    c[ImGuiCol_MenuBarBg] = shade(0.13f);
-    c[ImGuiCol_ScrollbarBg] = ImVec4(0.f, 0.f, 0.f, 0.f);
-    c[ImGuiCol_ScrollbarGrab] = shade(0.32f);
-    c[ImGuiCol_ScrollbarGrabHovered] = shade(0.42f);
-    c[ImGuiCol_ScrollbarGrabActive] = shade(0.52f);
-    c[ImGuiCol_CheckMark] = accent;
-    c[ImGuiCol_SliderGrab] = shade(0.85f);
-    c[ImGuiCol_SliderGrabActive] = accent;
-    c[ImGuiCol_Button] = shade(0.23f);
-    c[ImGuiCol_ButtonHovered] = shade(0.31f);
-    c[ImGuiCol_ButtonActive] = shade(0.39f);
-    c[ImGuiCol_Header] = shade(0.24f);
-    c[ImGuiCol_HeaderHovered] = shade(0.29f);
-    c[ImGuiCol_HeaderActive] = shade(0.36f);
-    c[ImGuiCol_Separator] = white(0.05f);
-    c[ImGuiCol_SeparatorHovered] = shade(0.5f);
-    c[ImGuiCol_SeparatorActive] = accent;
-    c[ImGuiCol_ResizeGrip] = ImVec4(0.f, 0.f, 0.f, 0.f);
-    c[ImGuiCol_ResizeGripHovered] = shade(0.4f);
-    c[ImGuiCol_ResizeGripActive] = accent;
-    c[ImGuiCol_Tab] = shade(0.13f);
-    c[ImGuiCol_TabHovered] = shade(0.27f);
-    c[ImGuiCol_TabSelected] = shade(0.23f);
-    c[ImGuiCol_TabSelectedOverline] = accent;
-    c[ImGuiCol_TabDimmed] = shade(0.12f);
-    c[ImGuiCol_TabDimmedSelected] = shade(0.18f);
-    c[ImGuiCol_TabDimmedSelectedOverline] = shade(0.4f);
-    c[ImGuiCol_DockingPreview] = ImVec4(accent.x, accent.y, accent.z, 0.5f);
-    c[ImGuiCol_PlotLines] = accent;
-    c[ImGuiCol_PlotLinesHovered] = shade(1.f);
-    c[ImGuiCol_PlotHistogram] = accent;
-    c[ImGuiCol_PlotHistogramHovered] = shade(1.f);
-    c[ImGuiCol_TableHeaderBg] = shade(0.17f);
-    c[ImGuiCol_TableBorderStrong] = white(0.06f);
-    c[ImGuiCol_TableBorderLight] = white(0.03f);
-    c[ImGuiCol_TableRowBg] = ImVec4(0.f, 0.f, 0.f, 0.f);
-    c[ImGuiCol_TableRowBgAlt] = white(0.01f);
-    c[ImGuiCol_DragDropTarget] = accent;
-    c[ImGuiCol_NavCursor] = accent;
-    c[ImGuiCol_NavWindowingHighlight] = white(0.7f);
-    c[ImGuiCol_NavWindowingDimBg] = ImVec4(0.f, 0.f, 0.f, 0.4f);
-    c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.f, 0.f, 0.f, 0.55f);
+    c[core::col_text] = shade(0.93f);
+    c[core::col_text_disabled] = shade(0.64f);
+    c[core::col_text_link] = accent;
+    c[core::col_text_selected_bg] = fan::vec4(accent.x, accent.y, accent.z, 0.35f);
+    c[core::col_window_bg] = shade(0.115f);
+    c[core::col_child_bg] = fan::vec4(0.f, 0.f, 0.f, 0.f);
+    c[core::col_popup_bg] = shade(0.14f, 0.99f);
+    c[core::col_border] = white(0.05f);
+    c[core::col_border_shadow] = fan::vec4(0.f, 0.f, 0.f, 0.f);
+    c[core::col_frame_bg] = shade(0.19f);
+    c[core::col_frame_bg_hovered] = shade(0.24f);
+    c[core::col_frame_bg_active] = shade(0.27f);
+    c[core::col_title_bg] = shade(0.115f);
+    c[core::col_title_bg_active] = shade(0.15f);
+    c[core::col_title_bg_collapsed] = shade(0.115f);
+    c[core::col_menu_bar_bg] = shade(0.13f);
+    c[core::col_scrollbar_bg] = fan::vec4(0.f, 0.f, 0.f, 0.f);
+    c[core::col_scrollbar_grab] = shade(0.32f);
+    c[core::col_scrollbar_grab_hovered] = shade(0.42f);
+    c[core::col_scrollbar_grab_active] = shade(0.52f);
+    c[core::col_check_mark] = accent;
+    c[core::col_slider_grab] = shade(0.85f);
+    c[core::col_slider_grab_active] = accent;
+    c[core::col_button] = shade(0.23f);
+    c[core::col_button_hovered] = shade(0.31f);
+    c[core::col_button_active] = shade(0.39f);
+    c[core::col_header] = shade(0.24f);
+    c[core::col_header_hovered] = shade(0.29f);
+    c[core::col_header_active] = shade(0.36f);
+    c[core::col_separator] = white(0.05f);
+    c[core::col_separator_hovered] = shade(0.5f);
+    c[core::col_separator_active] = accent;
+    c[core::col_resize_grip] = fan::vec4(0.f, 0.f, 0.f, 0.f);
+    c[core::col_resize_grip_hovered] = shade(0.4f);
+    c[core::col_resize_grip_active] = accent;
+    c[core::col_tab] = shade(0.13f);
+    c[core::col_tab_hovered] = shade(0.27f);
+    c[core::col_tab_selected] = shade(0.23f);
+    c[core::col_tab_selected_overline] = accent;
+    c[core::col_tab_dimmed] = shade(0.12f);
+    c[core::col_tab_dimmed_selected] = shade(0.18f);
+    c[core::col_tab_dimmed_selected_overline] = shade(0.4f);
+    c[core::col_docking_preview] = fan::vec4(accent.x, accent.y, accent.z, 0.5f);
+    c[core::col_plot_lines] = accent;
+    c[core::col_plot_lines_hovered] = shade(1.f);
+    c[core::col_plot_histogram] = accent;
+    c[core::col_plot_histogram_hovered] = shade(1.f);
+    c[core::col_table_header_bg] = shade(0.17f);
+    c[core::col_table_border_strong] = white(0.06f);
+    c[core::col_table_border_light] = white(0.03f);
+    c[core::col_table_row_bg] = fan::vec4(0.f, 0.f, 0.f, 0.f);
+    c[core::col_table_row_bg_alt] = white(0.01f);
+    c[core::col_drag_drop_target] = accent;
+    c[core::col_nav_cursor] = accent;
+    c[core::col_nav_windowing_highlight] = white(0.7f);
+    c[core::col_nav_windowing_dim_bg] = fan::vec4(0.f, 0.f, 0.f, 0.4f);
+    c[core::col_modal_window_dim_bg] = fan::vec4(0.f, 0.f, 0.f, 0.55f);
 
     // the numbers above are for a text size of 1, the first frame scales them
     scaling_style = true;
@@ -1600,7 +990,7 @@ namespace fan::graphics::gui {
     set_slider_value_beside(true);
 
     // graphs: no boxes in boxes, a quiet grid, lines thick enough to see
-    auto plain = [](const ImVec4& v) { return fan::color(v.x, v.y, v.z, v.w); };
+    auto plain = [](const fan::vec4& v) { return fan::color(v.x, v.y, v.z, v.w); };
     plot::set_default_plot_style({
       plain(accent), plain(rgb(1.f, 0.62f, 0.28f)), plain(rgb(0.35f, 0.82f, 0.53f)), plain(rgb(0.95f, 0.42f, 0.48f)),
       plain(rgb(0.72f, 0.54f, 1.f)), plain(rgb(0.95f, 0.82f, 0.36f)), plain(rgb(0.33f, 0.82f, 0.86f)), plain(rgb(0.95f, 0.55f, 0.8f))
@@ -1609,45 +999,45 @@ namespace fan::graphics::gui {
 
   bool checkbox(str_view_t label, bool* v) {
     if (!switch_checkboxes) {
-      return ImGui::Checkbox(label, v);
+      return core::checkbox(label, v);
     }
     // a pill with a round knob, the label after it: the Lantern launcher's switches. Same id and the same answers
     // as ImGui's checkbox (clicked, edited)
     const char* label_c = label;
-    const char* label_end = ImGui::FindRenderedTextEnd(label_c);
-    const ImGuiStyle& style = ImGui::GetStyle();
-    f32_t h = ImGui::GetFrameHeight();
+    const char* label_end = core::find_rendered_text_end(label_c);
+    const core::style_t& style = core::get_style();
+    f32_t h = core::get_frame_height();
     f32_t track_h = h * 0.72f, track_w = track_h * 1.8f;
-    f32_t label_w = label_end != label_c ? style.ItemInnerSpacing.x + ImGui::CalcTextSize(label_c, label_end).x : 0.f;
-    ImVec2 at = ImGui::GetCursorScreenPos();
-    bool pressed = ImGui::InvisibleButton(label_c, ImVec2(track_w + label_w, h));
+    f32_t label_w = label_end != label_c ? style.ItemInnerSpacing.x + core::calc_text_size(label_c, label_end).x : 0.f;
+    fan::vec2 at = core::get_cursor_screen_pos();
+    bool pressed = core::invisible_button(label_c, fan::vec2(track_w + label_w, h));
     // text beside it stands level with the label
-    auto& line = ImGui::GetCurrentWindow()->DC.PrevLineTextBaseOffset;
+    auto& line = core::get_current_window()->dc.prev_line_text_base_offset;
     line = std::max(line, style.FramePadding.y);
     if (pressed) {
       *v = !*v;
-      ImGui::MarkItemEdited(ImGui::GetItemID());
+      core::mark_item_edited(core::get_item_id());
     }
-    bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
-    auto* list = ImGui::GetWindowDrawList();
-    ImVec2 t0(at.x, at.y + (h - track_h) * 0.5f), t1(at.x + track_w, t0.y + track_h);
+    bool hot = core::is_item_hovered() || core::is_item_active();
+    auto* list = core::get_window_draw_list();
+    fan::vec2 t0(at.x, at.y + (h - track_h) * 0.5f), t1(at.x + track_w, t0.y + track_h);
     // the knob slides and the colour fades over a moment instead of jumping
-    f32_t k = ImGui::SoftAnimate(ImGui::GetItemID(), *v ? 1.f : 0.f, 16.f);
-    ImVec4 off_c = ImGui::GetStyleColorVec4(hot ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg);
+    f32_t k = core::soft_animate(core::get_item_id(), *v ? 1.f : 0.f, 16.f);
+    fan::vec4 off_c = core::get_style_color(hot ? core::col_frame_bg_hovered : core::col_frame_bg);
     // on: a light grey made from the text colour, quiet in a grey theme but clearly lit next to the dark track of an
     // off switch, whose knob is dimmer too
-    ImVec4 on_c = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+    fan::vec4 on_c = core::get_style_color(core::col_text);
     on_c.w *= 0.62f;
     if (switch_color.w > 0.f) {
       on_c = switch_color;
     }
-    list->AddRectFilled(t0, t1, ImGui::GetColorU32(ImLerp(off_c, on_c, k)), track_h * 0.5f);
+    list->add_rect_filled(t0, t1, core::get_color_u32(core::lerp_of(off_c, on_c, k)), track_h * 0.5f);
     f32_t r = track_h * 0.5f - 2.f;
-    ImVec2 knob(t0.x + track_h * 0.5f + (track_w - track_h) * k, (t0.y + t1.y) * 0.5f);
-    ImU32 knob_col = ImGui::GetColorU32(ImLerp(ImVec4(0.45f, 0.45f, 0.47f, 1.f), ImVec4(1.f, 1.f, 1.f, 1.f), k));
-    list->AddCircleFilled(knob, r, knob_col, 20);
+    fan::vec2 knob(t0.x + track_h * 0.5f + (track_w - track_h) * k, (t0.y + t1.y) * 0.5f);
+    std::uint32_t knob_col = core::get_color_u32(core::lerp_of(fan::vec4(0.45f, 0.45f, 0.47f, 1.f), fan::vec4(1.f, 1.f, 1.f, 1.f), k));
+    list->add_circle_filled(knob, r, knob_col, 20);
     if (label_end != label_c) {
-      list->AddText(ImVec2(t1.x + style.ItemInnerSpacing.x, at.y + (h - ImGui::GetFontSize()) * 0.5f), ImGui::GetColorU32(ImGuiCol_Text), label_c, label_end);
+      list->add_text(fan::vec2(t1.x + style.ItemInnerSpacing.x, at.y + (h - core::get_font_size()) * 0.5f), core::get_color_u32(core::col_text), label_c, label_end);
     }
     return pressed;
   }
@@ -1657,14 +1047,6 @@ namespace fan::graphics::gui {
     bool ret = checkbox("##", v);
     pop_id();
     return ret;
-  }
-
-  bool list_box(str_view_t label, int* current_item, const char* const items[], int items_count, int height_in_items) {
-    return ImGui::ListBox(label, current_item, items, items_count, height_in_items);
-  }
-
-  bool list_box(str_view_t label, int* current_item, const char* (*getter)(void* user_data, int idx), void* user_data, int items_count, int height_in_items) {
-    return ImGui::ListBox(label, current_item, getter, user_data, items_count, height_in_items);
   }
 
   bool toggle_button(str_view_t str, bool* v) {
@@ -1682,13 +1064,13 @@ namespace fan::graphics::gui {
   }
 
   void send_drag_drop_item(str_view_t id, const std::wstring& path, str_view_t popup) {
-    if (ImGui::BeginDragDropSource()) {
+    if (core::begin_drag_drop_source()) {
       std::string utf8 = fan::wstring_to_utf8(path);
-      ImGui::SetDragDropPayload(fan::ct_string(id), utf8.c_str(), utf8.size() + 1);
+      core::set_drag_drop_payload(fan::ct_string(id), utf8.c_str(), utf8.size() + 1);
       if (!popup.empty()) {
-        ImGui::TextUnformatted(popup.data(), popup.data() + popup.size());
+        core::text_unformatted(popup.data(), popup.data() + popup.size());
       }
-      ImGui::EndDragDropSource();
+      core::end_drag_drop_source();
     }
   }
 
@@ -1711,7 +1093,7 @@ namespace fan::graphics::gui {
   // the default format shows two decimals; the value itself keeps its precision (not rounded to what is shown)
   static slider_flags_t default_format_flags(const char* format, slider_flags_t flags) {
     if (format && std::strcmp(format, "%.2f") == 0) {
-      flags |= ImGuiSliderFlags_NoRoundToFormat;
+      flags |= core::slider_flags_no_round_to_format;
     }
     return flags;
   }
@@ -1719,16 +1101,16 @@ namespace fan::graphics::gui {
   static std::span<const f32_t> next_slider_stops;
   void set_next_slider_stops(std::span<const f32_t> stops) {
     next_slider_stops = stops;
-    ImGui::SetNextSliderStops(stops.data(), (int)stops.size());
+    core::set_next_slider_stops(stops.data(), (int)stops.size());
   }
 
   // a small mark for each value the mouse stops at, from x0 (lo) to x1 (hi)
   static void draw_slider_stops(std::span<const f32_t> stops, double lo, double hi, f32_t x0, f32_t x1, f32_t top, f32_t bottom) {
-    f32_t half = std::max(1.f, std::round(ImGui::GetFontSize() / 16.f)) * 0.5f;
+    f32_t half = std::max(1.f, std::round(core::get_font_size() / 16.f)) * 0.5f;
     for (f32_t stop : stops) {
       if (hi > lo && stop >= lo && stop <= hi) {
         f32_t x = x0 + (x1 - x0) * (f32_t)((stop - lo) / (hi - lo));
-        ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(x - half, top), ImVec2(x + half, bottom), ImGui::GetColorU32(ImGuiCol_Text, 0.45f));
+        core::get_window_draw_list()->add_rect_filled(fan::vec2(x - half, top), fan::vec2(x + half, bottom), core::get_color_u32(core::col_text, 0.45f));
       }
     }
   }
@@ -1738,75 +1120,75 @@ namespace fan::graphics::gui {
     auto stops = std::exchange(next_slider_stops, {});
     const char* label_c = label;
     if (!slider_value_beside || !p_min || !p_max) {
-      f32_t width = ImGui::CalcItemWidth();
-      bool changed = ImGui::SliderScalar(label, data_type, p_data, p_min, p_max, format, flags);
-      bool whole = data_type == ImGuiDataType_S32;
-      if (!stops.empty() && (whole || data_type == ImGuiDataType_Float) && ImGui::IsItemVisible() && !ImGui::TempInputIsActive(ImGui::GetItemID())) {
-        double lo = whole ? *(const ImS32*)p_min : *(const float*)p_min, hi = whole ? *(const ImS32*)p_max : *(const float*)p_max;
+      f32_t width = core::calc_item_width();
+      bool changed = core::slider_scalar(label, data_type, p_data, p_min, p_max, format, flags);
+      bool whole = data_type == core::data_type_s32;
+      if (!stops.empty() && (whole || data_type == core::data_type_float) && core::is_item_visible() && !core::temp_input_is_active(core::get_item_id())) {
+        double lo = whole ? *(const std::int32_t*)p_min : *(const float*)p_min, hi = whole ? *(const std::int32_t*)p_max : *(const float*)p_max;
         // where the middle of ImGui's handle goes
-        f32_t room = width - 4.f, handle = ImGui::GetStyle().GrabMinSize;
+        f32_t room = width - 4.f, handle = core::get_style().GrabMinSize;
         if (whole) {
           handle = std::max(handle, room / (f32_t)(hi - lo + 1));
         }
-        f32_t edge = 2.f + std::min(handle, room) * 0.5f, left = ImGui::GetItemRectMin().x, bottom = ImGui::GetItemRectMin().y + ImGui::GetFrameHeight();
-        draw_slider_stops(stops, lo, hi, left + edge, left + width - edge, bottom - std::max(3.f, ImGui::GetFrameHeight() * 0.16f), bottom - 1.f);
+        f32_t edge = 2.f + std::min(handle, room) * 0.5f, left = core::get_item_rect_min().x, bottom = core::get_item_rect_min().y + core::get_frame_height();
+        draw_slider_stops(stops, lo, hi, left + edge, left + width - edge, bottom - std::max(3.f, core::get_frame_height() * 0.16f), bottom - 1.f);
       }
       return changed;
     }
     // typing a value (Ctrl+click): the ordinary field, so what is typed shows
-    if (ImGui::TempInputIsActive(ImGui::GetCurrentWindow()->GetID(label_c))) {
-      return ImGui::SliderScalar(label, data_type, p_data, p_min, p_max, format, flags);
+    if (core::temp_input_is_active(core::get_current_window()->get_id(label_c))) {
+      return core::slider_scalar(label, data_type, p_data, p_min, p_max, format, flags);
     }
     if (!format) {
-      format = ImGui::DataTypeGetInfo(data_type)->PrintFmt;
+      format = core::data_type_get_info(data_type)->print_fmt;
     }
-    const char* label_end = ImGui::FindRenderedTextEnd(label_c);
+    const char* label_end = core::find_rendered_text_end(label_c);
     bool has_label = label_end != label_c;
     // the value's column as wide as the widest value it can show, so the slider does not jump while dragging
     char buf[64];
     auto width_of = [&](const void* value) {
-      ImGui::DataTypeFormatString(buf, IM_ARRAYSIZE(buf), data_type, value, format);
-      return ImGui::CalcTextSize(buf).x;
+      core::data_type_format_string(buf, core::arraysize(buf), data_type, value, format);
+      return core::calc_text_size(buf).x;
     };
     f32_t value_width = std::max(width_of(p_min), width_of(p_max));
-    const ImGuiStyle& style = ImGui::GetStyle();
+    const core::style_t& style = core::get_style();
     f32_t spacing = style.ItemInnerSpacing.x * 2.f;
-    f32_t width = ImGui::CalcItemWidth();
+    f32_t width = core::calc_item_width();
     f32_t frame_width = std::max(width - value_width - spacing, width * 0.4f);
     if (scaling_style) {
       // a narrow item with large text left no track to drag along
-      frame_width = std::max(frame_width, ImGui::GetFontSize() * 6.f);
+      frame_width = std::max(frame_width, core::get_font_size() * 6.f);
     }
-    ImGui::SetNextItemWidth(frame_width);
+    core::set_next_item_width(frame_width);
     // Lantern's look: no box, a thin rounded track filled up to a round handle, the value beside it and then the
     // label. ImGui's slider still does the work (dragging, keys, Ctrl+click), drawn see-through under ours
-    ImU32 fill = ImGui::GetColorU32(ImGuiCol_SliderGrabActive);
-    ImU32 track = ImGui::GetColorU32(ImGuiCol_FrameBg);
-    ImU32 ink = ImGui::GetColorU32(ImGuiCol_Text);
-    const ImGuiCol hidden[] = { ImGuiCol_Text, ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive, ImGuiCol_SliderGrab, ImGuiCol_SliderGrabActive, ImGuiCol_Border };
-    for (ImGuiCol c : hidden) {
-      ImGui::PushStyleColor(c, IM_COL32(0, 0, 0, 0));
+    std::uint32_t fill = core::get_color_u32(core::col_slider_grab_active);
+    std::uint32_t track = core::get_color_u32(core::col_frame_bg);
+    std::uint32_t ink = core::get_color_u32(core::col_text);
+    const core::col_t hidden[] = { core::col_text, core::col_frame_bg, core::col_frame_bg_hovered, core::col_frame_bg_active, core::col_slider_grab, core::col_slider_grab_active, core::col_border };
+    for (core::col_t c : hidden) {
+      core::push_style_color(c, core::col32(0, 0, 0, 0));
     }
-    bool changed = ImGui::SliderScalar(label, data_type, p_data, p_min, p_max, format, flags);
-    ImGui::PopStyleColor(IM_ARRAYSIZE(hidden));
+    bool changed = core::slider_scalar(label, data_type, p_data, p_min, p_max, format, flags);
+    core::pop_style_color(core::arraysize(hidden));
     // drawn, not items: the caller's is_item_* still ask about the slider
-    bool hot = ImGui::IsItemActive() || ImGui::IsItemHovered();
-    ImVec2 min = ImGui::GetItemRectMin();
-    ImVec2 max(min.x + frame_width, min.y + ImGui::GetFrameHeight());
-    auto* list = ImGui::GetWindowDrawList();
+    bool hot = core::is_item_active() || core::is_item_hovered();
+    fan::vec2 min = core::get_item_rect_min();
+    fan::vec2 max(min.x + frame_width, min.y + core::get_frame_height());
+    auto* list = core::get_window_draw_list();
     {
       auto as_double = [&](const void* v) -> double {
         switch (data_type) {
-          case ImGuiDataType_S8: return *(const ImS8*)v;
-          case ImGuiDataType_U8: return *(const ImU8*)v;
-          case ImGuiDataType_S16: return *(const ImS16*)v;
-          case ImGuiDataType_U16: return *(const ImU16*)v;
-          case ImGuiDataType_S32: return *(const ImS32*)v;
-          case ImGuiDataType_U32: return *(const ImU32*)v;
-          case ImGuiDataType_S64: return (double)*(const ImS64*)v;
-          case ImGuiDataType_U64: return (double)*(const ImU64*)v;
-          case ImGuiDataType_Float: return *(const float*)v;
-          case ImGuiDataType_Double: return *(const double*)v;
+          case core::data_type_s8: return *(const std::int8_t*)v;
+          case core::data_type_u8: return *(const std::uint8_t*)v;
+          case core::data_type_s16: return *(const std::int16_t*)v;
+          case core::data_type_u16: return *(const std::uint16_t*)v;
+          case core::data_type_s32: return *(const std::int32_t*)v;
+          case core::data_type_u32: return *(const std::uint32_t*)v;
+          case core::data_type_s64: return (double)*(const std::int64_t*)v;
+          case core::data_type_u64: return (double)*(const std::uint64_t*)v;
+          case core::data_type_float: return *(const float*)v;
+          case core::data_type_double: return *(const double*)v;
           default: return 0.0;
         }
       };
@@ -1814,11 +1196,11 @@ namespace fan::graphics::gui {
       f32_t t = hi != lo ? (f32_t)std::clamp((as_double(p_data) - lo) / (hi - lo), 0.0, 1.0) : 0.f;
       // a jump (a click on the track, a key, a value set elsewhere) glides there; while dragging it follows the mouse
       {
-        ImGuiID anim_id = ImGui::GetItemID();
-        if (ImGui::IsItemActive() && ImGui::GetIO().MouseDown[0] && ImGui::IsMouseDragging(0, 2.f)) {
-          ImGui::GetCurrentWindow()->StateStorage.SetFloat(ImHashStr("##soft_anim", 0, anim_id), t);
+        core::id_t anim_id = core::get_item_id();
+        if (core::is_item_active() && core::get_io().MouseDown[0] && core::is_mouse_dragging(0, 2.f)) {
+          core::get_current_window()->state_storage.set_float(core::hash_str("##soft_anim", 0, anim_id), t);
         }
-        t = ImGui::SoftAnimate(anim_id, t, 18.f);
+        t = core::soft_animate(anim_id, t, 18.f);
       }
       f32_t h = max.y - min.y;
       f32_t radius = std::max(4.f, h * 0.3f);
@@ -1828,37 +1210,29 @@ namespace fan::graphics::gui {
       f32_t x = x0 + (x1 - x0) * t;
       // with the default look the track starts where the text above it does, not half a handle further in
       f32_t t0 = scaling_style ? min.x : x0, t1 = scaling_style ? max.x : x1;
-      list->AddRectFilled(ImVec2(t0, cy - thickness * 0.5f), ImVec2(t1, cy + thickness * 0.5f), track, thickness * 0.5f);
-      list->AddRectFilled(ImVec2(t0, cy - thickness * 0.5f), ImVec2(x, cy + thickness * 0.5f), fill, thickness * 0.5f);
+      list->add_rect_filled(fan::vec2(t0, cy - thickness * 0.5f), fan::vec2(t1, cy + thickness * 0.5f), track, thickness * 0.5f);
+      list->add_rect_filled(fan::vec2(t0, cy - thickness * 0.5f), fan::vec2(x, cy + thickness * 0.5f), fill, thickness * 0.5f);
       draw_slider_stops(stops, lo, hi, x0, x1, cy + thickness * 0.5f + 1.f, cy + thickness * 0.5f + 1.f + std::max(2.f, h * 0.12f));
-      list->AddCircleFilled(ImVec2(x, cy), radius * (1.f + 0.12f * ImGui::SoftAnimate(ImGui::GetItemID() + 1, hot ? 1.f : 0.f)), ink, 24);
+      list->add_circle_filled(fan::vec2(x, cy), radius * (1.f + 0.12f * core::soft_animate(core::get_item_id() + 1, hot ? 1.f : 0.f)), ink, 24);
     }
-    ImGui::DataTypeFormatString(buf, IM_ARRAYSIZE(buf), data_type, p_data, format);
-    ImVec2 text_size = ImGui::CalcTextSize(buf);
+    core::data_type_format_string(buf, core::arraysize(buf), data_type, p_data, format);
+    fan::vec2 text_size = core::calc_text_size(buf);
     f32_t text_y = min.y + (max.y - min.y - text_size.y) * 0.5f;
-    list->AddText(ImVec2(max.x + spacing + value_width - text_size.x, text_y), ink, buf);
+    list->add_text(fan::vec2(max.x + spacing + value_width - text_size.x, text_y), ink, buf);
     if (has_label) {
       // ImGui laid the label out right of the bar (drawn see-through): here it goes after the value
       f32_t label_x = max.x + spacing + value_width + style.ItemInnerSpacing.x;
-      list->AddText(ImVec2(label_x, text_y), ink, label_c, label_end);
+      list->add_text(fan::vec2(label_x, text_y), ink, label_c, label_end);
     }
     // the value's column counted as the line's content: a window that sizes itself to what is in it (a popup) left
     // it outside, cut off, and what comes after it on the same line would overlap it
-    ImGui::SameLine(0.f, 0.f);
-    ImGui::ItemSize(ImVec2(value_width + spacing, ImGui::GetFrameHeight()));
+    core::same_line(0.f, 0.f);
+    core::item_size(fan::vec2(value_width + spacing, core::get_frame_height()));
     return changed;
   }
 
-  bool slider_scalar_n(str_view_t label, data_type_t data_type, void* p_data, int components, const void* p_min, const void* p_max, const char* format, slider_flags_t flags) {
-    return ImGui::SliderScalarN(label, data_type, p_data, components, p_min, p_max, format, flags);
-  }
-
   bool drag_scalar(str_view_t label, data_type_t data_type, void* p_data, f32_t v_speed, const void* p_min, const void* p_max, const char* format, slider_flags_t flags) {
-    return ImGui::DragScalar(label, data_type, p_data, v_speed, p_min, p_max, format, default_format_flags(format, flags));
-  }
-
-  bool drag_scalar_n(str_view_t label, data_type_t data_type, void* p_data, int components, f32_t v_speed, const void* p_min, const void* p_max, const char* format, slider_flags_t flags) {
-    return ImGui::DragScalarN(label, data_type, p_data, components, v_speed, p_min, p_max, format, flags);
+    return core::drag_scalar(label, data_type, p_data, v_speed, p_min, p_max, format, default_format_flags(format, flags));
   }
 
   font_scope_t::font_scope_t(f32_t size, font::type_t type) {
@@ -1880,10 +1254,10 @@ namespace fan::graphics::gui {
   crisp_font_scope_t::crisp_font_scope_t(f32_t base_size, f32_t ideal_scale, font::type_t type) {
     f32_t target_pixel_size = base_size * ideal_scale;
     font_t* crisp_font = get_font(target_pixel_size, type);
-    
-    actual_scale = crisp_font->FontSize / base_size;
 
-    push_font(crisp_font);
+    actual_scale = crisp_font->font_size / base_size;
+
+    gui::push_font(crisp_font);
     set_window_font_scale(1.0f); 
   }
 
@@ -1917,12 +1291,12 @@ namespace fan::graphics::gui {
     const fan::vec2& uv1,
     const fan::color& tint_col,
     const fan::color& border_col) {
-    ImGui::Image(texture,
-      ImVec2(size.x, size.y),
-      ImVec2(uv0.x, uv0.y),
-      ImVec2(uv1.x, uv1.y),
-      ImVec4(tint_col.r, tint_col.g, tint_col.b, tint_col.a),
-      ImVec4(border_col.r, border_col.g, border_col.b, border_col.a));
+    core::image(texture,
+      fan::vec2(size.x, size.y),
+      fan::vec2(uv0.x, uv0.y),
+      fan::vec2(uv1.x, uv1.y),
+      tint_col,
+      border_col);
   }
 
   void image(
@@ -1961,18 +1335,6 @@ namespace fan::graphics::gui {
     return detail::image_button_img_impl(fan::ct_string("##" + std::to_string(img.NRI)), img, size, uv0, uv1, frame_padding, bg_col, tint_col);
   }
 
-  bool image_text_button(fan::graphics::image_t img,
-    std::string_view text,
-    const fan::color& color,
-    const fan::vec2& size,
-    const fan::vec2& uv0,
-    const fan::vec2& uv1,
-    int frame_padding,
-    const fan::color& bg_col,
-    const fan::color& tint_col) {
-    return detail::image_text_button_impl(img, fan::ct_string(text), color, size, uv0, uv1, frame_padding, bg_col, tint_col);
-  }
-
   bool image_button(str_view_t str_id,
     texture_id_t texture,
     const fan::vec2& size,
@@ -1980,100 +1342,65 @@ namespace fan::graphics::gui {
     const fan::vec2& uv1,
     const fan::color& bg_col,
     const fan::color& tint_col) {
-    ImVec4 bg(bg_col.r, bg_col.g, bg_col.b, bg_col.a);
-    ImVec4 tint(tint_col.r, tint_col.g, tint_col.b, tint_col.a);
-    return ImGui::ImageButton(fan::ct_string(str_id),
+    fan::vec4 bg(bg_col.r, bg_col.g, bg_col.b, bg_col.a);
+    fan::vec4 tint(tint_col.r, tint_col.g, tint_col.b, tint_col.a);
+    return core::image_button(fan::ct_string(str_id),
       texture,
-      ImVec2(size.x, size.y),
-      ImVec2(uv0.x, uv0.y),
-      ImVec2(uv1.x, uv1.y),
+      fan::vec2(size.x, size.y),
+      fan::vec2(uv0.x, uv0.y),
+      fan::vec2(uv1.x, uv1.y),
       bg,
       tint);
   }
 
-  bool item_add(const rect_t& bb, id_t id, const rect_t* nav_bb, item_flags_t extra_flags) {
-    return ImGui::ItemAdd(bb, id, nav_bb, extra_flags);
-  }
-
   int is_key_clicked(key_t key, bool repeat) {
-    return ImGui::IsKeyPressed(key, repeat) ? 1 : 0;
+    return core::is_key_pressed(key, repeat) ? 1 : 0;
   }
 
   int get_pressed_key() {
-    for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k) {
-      if (ImGui::IsKeyPressed(static_cast<ImGuiKey>(k))) {
+    for (int k = core::key_named_key_begin; k < core::key_named_key_end; ++k) {
+      if (core::is_key_pressed(static_cast<core::key_t>(k))) {
         return k;
       }
     }
     return -1;
   }
   wcharacter_t get_char_pressed() {
-    auto& io = ImGui::GetIO();
-    if (io.InputQueueCharacters.Size > 0)
+    auto& io = core::get_io();
+    if (io.InputQueueCharacters.size > 0)
       return io.InputQueueCharacters[0];
     return 0;
   }
-  void set_next_window_class(const class_t* c) {
-    ImGui::SetNextWindowClass(static_cast<const ImGuiWindowClass*>(c));
-  }
-
-  bool begin_drag_drop_source() {
-    return ImGui::BeginDragDropSource();
-  }
 
   bool set_drag_drop_payload(str_view_t type, const void* data, std::size_t sz, cond_t cond) {
-    return ImGui::SetDragDropPayload(fan::ct_string(type), data, sz, cond);
-  }
-
-  void end_drag_drop_source() {
-    ImGui::EndDragDropSource();
-  }
-
-  bool begin_drag_drop_target() {
-    return ImGui::BeginDragDropTarget();
+    return core::set_drag_drop_payload(fan::ct_string(type), data, sz, cond);
   }
 
   const payload_t* accept_drag_drop_payload(str_view_t type) {
-    return ImGui::AcceptDragDropPayload(fan::ct_string(type));
-  }
-
-  void end_drag_drop_target() {
-    ImGui::EndDragDropTarget();
-  }
-
-  const payload_t* get_drag_drop_payload() {
-    return ImGui::GetDragDropPayload();
+    return core::accept_drag_drop_payload(fan::ct_string(type));
   }
 
   bool begin_popup(str_view_t id, window_flags_t flags) {
-    return ImGui::BeginPopup(fan::ct_string(id), flags);
+    return core::begin_popup(fan::ct_string(id), flags);
   }
 
   bool begin_popup_modal(str_view_t id, window_flags_t flags) {
-    return ImGui::BeginPopupModal(fan::ct_string(id), nullptr, flags);
-  }
-
-  void end_popup() {
-    ImGui::EndPopup();
+    return core::begin_popup_modal(fan::ct_string(id), nullptr, flags);
   }
 
   void open_popup(str_view_t id) {
-    ImGui::OpenPopup(fan::ct_string(id));
-  }
-
-  void close_current_popup() {
-    ImGui::CloseCurrentPopup();
+    core::open_popup(fan::ct_string(id));
   }
 
   bool is_popup_open(str_view_t id) {
-    return ImGui::IsPopupOpen(fan::ct_string(id));
+    return core::is_popup_open(fan::ct_string(id));
   }
   bool is_any_popup_open() {
-    return ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+    return core::is_popup_open("", core::popup_flags_any_popup_id | core::popup_flags_any_popup_level);
   }
 
   // how far a dialog that is open has come up, by its id
-  static std::unordered_map<ImGuiID, f32_t> dialogs_shown;
+  static std::unordered_map<core::id_t, f32_t> dialogs_shown;
 
   void open_dialog(str_view_t id) {
     open_popup(id);
@@ -2081,12 +1408,12 @@ namespace fan::graphics::gui {
 
   void draw_icon_patch(gui::draw_list_t* list, icon_e icon, fan::vec2 middle, f32_t size, std::uint32_t ink) {
     middle = icon_center(middle, size * 0.5f);
-    list->AddCircleFilled(middle, size * 0.5f, with_style_alpha(faded(ink, 0.15f)), 0);
+    list->add_circle_filled(middle, size * 0.5f, with_style_alpha(faded(ink, 0.15f)), 0);
     draw_icon(list, icon, middle, size * 0.5f, with_style_alpha(ink));
   }
 
   void draw_soft_shade(gui::draw_list_t* list, fan::vec2 middle, fan::vec2 half, f32_t strength) {
-    list->AddSoftSpot(middle, half, with_style_alpha((std::uint32_t)(std::clamp(strength, 0.f, 1.f) * 255.f + 0.5f) << 24));
+    list->add_soft_spot(middle, half, with_style_alpha((std::uint32_t)(std::clamp(strength, 0.f, 1.f) * 255.f + 0.5f) << 24));
   }
 
   // the icon in a round patch, the title beside its middle
@@ -2102,35 +1429,35 @@ namespace fan::graphics::gui {
     f32_t height = std::max(disc, line_height * (f32_t)lines.size());
     f32_t y = at.y + (height - line_height * (f32_t)lines.size()) * 0.5f;
     for (const auto& line : lines) {
-      list->AddText(fan::vec2(at.x + disc + font * 0.8f, std::round(y)), get_color_u32(col_text), line.c_str());
+      list->add_text(fan::vec2(at.x + disc + font * 0.8f, std::round(y)), get_color_u32(col_text), line.c_str());
       y += line_height;
     }
     dummy(fan::vec2(disc, height));
   }
 
   bool begin_dialog(str_view_t id, icon_e icon, const std::string& title, const std::string& text, bool danger, f32_t width) {
-    ImGuiID key = get_id(id);
+    core::id_t key = get_id(id);
     if (!is_popup_open(id)) {
       dialogs_shown.erase(key);
       return false;
     }
-    ImGuiStyle& style = ImGui::GetStyle();
+    core::style_t& style = core::get_style();
     // read when the frame is drawn, a pushed colour is gone by then
-    style.Colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0.f, 0.f, 0.f, 0.55f);
+    style.Colors[core::col_modal_window_dim_bg] = fan::vec4(0.f, 0.f, 0.f, 0.55f);
     f32_t font = get_font_size();
     fan::vec2 display = get_io().DisplaySize;
     width = std::min(width > 0.f ? width : std::max(380.f, font * 23.f), display.x - font * 2.f);
     f32_t shown = approach(dialogs_shown[key], 1.f, 16.f);
     set_next_window_pos(fan::vec2(display.x * 0.5f, display.y * 0.46f + (1.f - shown) * font * 0.9f), cond_always, fan::vec2(0.5f, 0.5f));
     set_next_window_size(fan::vec2(width, 0.f));
-    ImVec4 back = style.Colors[ImGuiCol_PopupBg];
+    fan::vec4 back = style.Colors[core::col_popup_bg];
     back.w = std::max(back.w, 0.98f);
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, back);
+    core::push_style_color(core::col_popup_bg, back);
     push_style_var(style_var_window_padding, fan::vec2(font * 1.25f, font * 1.15f));
     push_style_var(style_var_window_rounding, std::round(font * 0.75f)); // a modal popup has a window's corners
     bool open = begin_popup_modal(id, window_flags_no_title_bar | window_flags_no_resize | window_flags_no_move | window_flags_no_saved_settings);
     pop_style_var(2);
-    ImGui::PopStyleColor();
+    core::pop_style_color();
     if (!open) {
       return false;
     }
@@ -2182,13 +1509,13 @@ namespace fan::graphics::gui {
       no_button();
     }
     // not the press that opened it, and not one that works the button the keyboard is on
-    ImGuiContext& g = *GImGui;
-    if (!ImGui::IsWindowAppearing() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows | ImGuiFocusedFlags_NoPopupHierarchy)) {
-      bool enter = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
-      if (enter && can_yes && !danger && (!g.NavCursorVisible || g.IO.WantTextInput)) {
+    core::context_t& g = *core::gui_context;
+    if (!core::is_window_appearing() && core::is_window_focused(core::focused_flags_root_and_child_windows | core::focused_flags_no_popup_hierarchy)) {
+      bool enter = core::is_key_pressed(core::key_enter, false) || core::is_key_pressed(core::key_keypad_enter, false);
+      if (enter && can_yes && !danger && (!g.nav_cursor_visible || g.io.WantTextInput)) {
         answer = dialog_answer_e::yes;
       }
-      if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+      if (core::is_key_pressed(core::key_escape, false)) {
         answer = dialog_answer_e::no;
       }
     }
@@ -2202,7 +1529,7 @@ namespace fan::graphics::gui {
     f32_t margin = get_font_size();
     corner_card_font.emplace(0.88f);
     f32_t font = get_font_size();
-    f32_t& shown = dialogs_shown[ImHashStr(id)];
+    f32_t& shown = dialogs_shown[core::hash_str(id)];
     f32_t k = approach(shown, 1.f, 12.f);
     fan::vec2 padding(std::round(font * 0.6f), std::round(font * 0.35f)), button_padding(font * 0.55f, font * 0.2f);
     f32_t gap = std::round(font * 0.35f), sign = std::round(font * 1.1f), height = font + button_padding.y * 2.f;
@@ -2226,9 +1553,9 @@ namespace fan::graphics::gui {
     fan::vec2 size(std::ceil(width), height + padding.y * 2.f);
     set_next_window_pos(fan::vec2(display.x - margin + (1.f - k) * font * 2.f, display.y - margin), cond_always, fan::vec2(1.f, 1.f));
     set_next_window_size(size);
-    ImVec4 back = ImGui::GetStyle().Colors[ImGuiCol_PopupBg];
+    fan::vec4 back = core::get_style().Colors[core::col_popup_bg];
     back.w = std::max(back.w, 0.98f);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, back);
+    core::push_style_color(core::col_window_bg, back);
     push_style_var(style_var_window_padding, padding);
     push_style_var(style_var_window_min_size, fan::vec2(1.f, 1.f));
     push_style_var(style_var_window_rounding, std::round(font * 0.6f));
@@ -2237,13 +1564,13 @@ namespace fan::graphics::gui {
       window_flags_no_saved_settings | window_flags_no_docking | window_flags_no_focus_on_appearing |
       window_flags_no_collapse | window_flags_topmost | window_flags_no_scrollbar);
     pop_style_var(3);
-    ImGui::PopStyleColor();
+    core::pop_style_color();
     if (!open) {
       end();
       corner_card_font.reset();
       return false;
     }
-    if (ImGui::IsWindowAppearing()) {
+    if (core::is_window_appearing()) {
       shown = 0.f;
     }
     auto* list = get_window_draw_list();
@@ -2252,7 +1579,7 @@ namespace fan::graphics::gui {
       f32_t round = std::round(font * 0.6f);
       fan::vec2 at = get_window_pos();
       f32_t from = at.x + round, room = size.x - round * 2.f, y = at.y + size.y - 3.f;
-      list->AddRectFilled(fan::vec2(from, y), fan::vec2(from + room * std::clamp(left, 0.f, 1.f), y + 2.f),
+      list->add_rect_filled(fan::vec2(from, y), fan::vec2(from + room * std::clamp(left, 0.f, 1.f), y + 2.f),
         with_style_alpha(widget_palette.accent_hover), 1.f);
     }
     push_style_var(style_var_item_spacing, fan::vec2(gap, 0.f));
@@ -2262,11 +1589,11 @@ namespace fan::graphics::gui {
     draw_icon(list, icon, icon_center(at + fan::vec2(sign * 0.5f, height * 0.5f), sign * 0.5f), sign * 0.5f, with_style_alpha(widget_palette.accent_text));
     {
       text_scale_t bold(1.f, font::bold);
-      list->AddText(fan::vec2(x, y), get_color_u32(col_text), title.c_str());
+      list->add_text(fan::vec2(x, y), get_color_u32(col_text), title.c_str());
     }
     x += title_width;
     if (with_text) {
-      list->AddText(fan::vec2(x + gap, y), get_color_u32(col_text_disabled), text.c_str());
+      list->add_text(fan::vec2(x + gap, y), get_color_u32(col_text_disabled), text.c_str());
       x += text_width;
     }
     set_cursor_screen_pos(fan::vec2(std::round(x + gap * 2.f), at.y));
@@ -2341,10 +1668,10 @@ namespace fan::graphics::gui {
     for (const auto& key : split_keys(keys)) {
       f32_t width = key_cap_width(key);
       // the lower edge thicker, like a key seen from the front
-      list->AddRectFilled(fan::vec2(x, at.y), fan::vec2(x + width, at.y + size.y), with_style_alpha(0x1affffffu), round);
-      list->AddRectFilled(fan::vec2(x + 1.f, at.y + 1.f), fan::vec2(x + width - 1.f, at.y + size.y - 3.f), with_style_alpha(pack_color(screen_color(0x2c303a))), round);
+      list->add_rect_filled(fan::vec2(x, at.y), fan::vec2(x + width, at.y + size.y), with_style_alpha(0x1affffffu), round);
+      list->add_rect_filled(fan::vec2(x + 1.f, at.y + 1.f), fan::vec2(x + width - 1.f, at.y + size.y - 3.f), with_style_alpha(pack_color(screen_color(0x2c303a))), round);
       fan::vec2 text = calc_text_size(key);
-      list->AddText(fan::vec2(std::round(x + (width - text.x) * 0.5f), std::round(at.y + (size.y - 2.f - text.y) * 0.5f)), get_color_u32(col_text), key.c_str());
+      list->add_text(fan::vec2(std::round(x + (width - text.x) * 0.5f), std::round(at.y + (size.y - 2.f - text.y) * 0.5f)), get_color_u32(col_text), key.c_str());
       x += width + std::round(font * 0.3f);
     }
     dummy(size);
@@ -2352,11 +1679,11 @@ namespace fan::graphics::gui {
 
   void draw_live_dot(gui::draw_list_t* list, fan::vec2 middle, f32_t radius, std::uint32_t color) {
     if (get_animation_speed() > 0.f) {
-      f32_t k = std::min(1.f, (f32_t)std::fmod(ImGui::GetTime(), 2.0) / 1.3f);
+      f32_t k = std::min(1.f, (f32_t)std::fmod(core::get_time(), 2.0) / 1.3f);
       f32_t out = 1.f - (1.f - k) * (1.f - k);
-      list->AddCircleFilled(middle, radius * (1.f + out * 1.4f), with_style_alpha(faded(color, (1.f - k) * 0.5f)), 0);
+      list->add_circle_filled(middle, radius * (1.f + out * 1.4f), with_style_alpha(faded(color, (1.f - k) * 0.5f)), 0);
     }
-    list->AddCircleFilled(middle, radius, with_style_alpha(color), 0);
+    list->add_circle_filled(middle, radius, with_style_alpha(color), 0);
   }
 
   bool jump_down_button(const char* id, const std::string& text, fan::vec2 bottom, bool accent) {
@@ -2375,18 +1702,18 @@ namespace fan::graphics::gui {
     auto* list = get_window_draw_list();
     f32_t round = height * 0.5f;
     for (int i = 3; i > 0; --i) {
-      list->AddRectFilled(at - (f32_t)i + fan::vec2(0.f, 2.f), at + size + (f32_t)i + fan::vec2(0.f, 2.f), with_style_alpha(0x30000000u), round + i);
+      list->add_rect_filled(at - (f32_t)i + fan::vec2(0.f, 2.f), at + size + (f32_t)i + fan::vec2(0.f, 2.f), with_style_alpha(0x30000000u), round + i);
     }
     std::uint32_t fill = accent ? pack_color(accent_fill()) : pack_color(screen_color(0x2a2d36));
-    list->AddRectFilled(at, at + size, with_style_alpha(mix_color(fill, 0xffffffffu, hot * 0.05f)), round);
-    list->AddRect(at, at + size, with_style_alpha(0x26ffffffu), round, 0, 1.f);
+    list->add_rect_filled(at, at + size, with_style_alpha(mix_color(fill, 0xffffffffu, hot * 0.05f)), round);
+    list->add_rect(at, at + size, with_style_alpha(0x26ffffffu), round, 0, 1.f);
     std::uint32_t ink = get_color_u32(col_text);
     fan::vec2 c(at.x + pad + arrow * 0.5f, at.y + height * 0.5f + hot * font * 0.08f);
     f32_t h = arrow * 0.5f, thick = std::max(1.5f, font * 0.1f);
-    ImVec2 head[] = {c + fan::vec2(-h * 0.8f, h * 0.1f), c + fan::vec2(0.f, h * 0.9f), c + fan::vec2(h * 0.8f, h * 0.1f)};
-    list->AddLine(c + fan::vec2(0.f, -h * 0.9f), c + fan::vec2(0.f, h * 0.8f), ink, thick);
-    ((ImDrawList*)list)->AddPolyline(head, 3, ink, 0, thick);
-    list->AddText(fan::vec2(at.x + pad + arrow + font * 0.5f, std::round(at.y + (height - words.y) * 0.5f)), ink, text.c_str());
+    fan::vec2 head[] = {c + fan::vec2(-h * 0.8f, h * 0.1f), c + fan::vec2(0.f, h * 0.9f), c + fan::vec2(h * 0.8f, h * 0.1f)};
+    list->add_line(c + fan::vec2(0.f, -h * 0.9f), c + fan::vec2(0.f, h * 0.8f), ink, thick);
+    ((core::draw_list_t*)list)->add_polyline(head, 3, ink, 0, thick);
+    list->add_text(fan::vec2(at.x + pad + arrow + font * 0.5f, std::round(at.y + (height - words.y) * 0.5f)), ink, text.c_str());
     return clicked;
   }
 
@@ -2460,30 +1787,30 @@ namespace fan::graphics::gui {
         n.kind == notice_e::problem ? pack_color(screen_color(0xff7a7a)) : widget_palette.accent_text;
       // a soft shadow, the card, its edge
       for (int i = 3; i > 0; --i) {
-        list->AddRectFilled(at - (f32_t)i + fan::vec2(0.f, 2.f), at + size + (f32_t)i + fan::vec2(0.f, 2.f), faded(0x30000000u, k), round + i);
+        list->add_rect_filled(at - (f32_t)i + fan::vec2(0.f, 2.f), at + size + (f32_t)i + fan::vec2(0.f, 2.f), faded(0x30000000u, k), round + i);
       }
-      list->AddRectFilled(at, at + size, faded(pack_color(screen_color(0x1d1f25, 0.97f)), k), round);
-      list->AddRect(at, at + size, faded(0x26ffffffu, k), round, 0, 1.f);
+      list->add_rect_filled(at, at + size, faded(pack_color(screen_color(0x1d1f25, 0.97f)), k), round);
+      list->add_rect(at, at + size, faded(0x26ffffffu, k), round, 0, 1.f);
       fan::vec2 c(std::round(at.x + pad + mark * 0.5f), std::round(at.y + size.y * 0.5f));
       f32_t r = mark * 0.5f, thick = std::max(1.6f, font * 0.11f);
-      list->AddCircleFilled(c, r, faded(ink, 0.18f * k), 0);
+      list->add_circle_filled(c, r, faded(ink, 0.18f * k), 0);
       if (n.kind == notice_e::done) {
-        ImVec2 tick[] = {c + fan::vec2(-r * 0.42f, r * 0.02f), c + fan::vec2(-r * 0.1f, r * 0.34f), c + fan::vec2(r * 0.44f, -r * 0.32f)};
-        ((ImDrawList*)list)->AddPolyline(tick, 3, faded(ink, k), 0, thick);
+        fan::vec2 tick[] = {c + fan::vec2(-r * 0.42f, r * 0.02f), c + fan::vec2(-r * 0.1f, r * 0.34f), c + fan::vec2(r * 0.44f, -r * 0.32f)};
+        ((core::draw_list_t*)list)->add_polyline(tick, 3, faded(ink, k), 0, thick);
       }
       else {
         // ! for a problem, i for the rest
         f32_t up = n.kind == notice_e::problem ? -1.f : 1.f;
-        list->AddLine(c + fan::vec2(0.f, r * 0.5f * up), c + fan::vec2(0.f, -r * 0.08f * up), faded(ink, k), thick);
-        list->AddCircleFilled(c + fan::vec2(0.f, -r * 0.44f * up), thick * 0.65f, faded(ink, k), 8);
+        list->add_line(c + fan::vec2(0.f, r * 0.5f * up), c + fan::vec2(0.f, -r * 0.08f * up), faded(ink, k), thick);
+        list->add_circle_filled(c + fan::vec2(0.f, -r * 0.44f * up), thick * 0.65f, faded(ink, k), 8);
       }
       fan::vec2 text_at(at.x + pad + mark + gap, std::round(at.y + (size.y - line_height * (f32_t)(lines.size() + more.size())) * 0.5f + (line_height - get_text_line_height()) * 0.5f));
       for (const auto& line : lines) {
-        list->AddText(text_at, faded(0xffffffffu, k), line.c_str());
+        list->add_text(text_at, faded(0xffffffffu, k), line.c_str());
         text_at.y += line_height;
       }
       for (const auto& line : more) {
-        list->AddText(text_at, faded(pack_color(screen_color(0xa9adb8)), k), line.c_str());
+        list->add_text(text_at, faded(pack_color(screen_color(0xa9adb8)), k), line.c_str());
         text_at.y += line_height;
       }
       y += (size.y + font * 0.45f) * (n.left > 0.0 ? 1.f : k);
@@ -2491,61 +1818,50 @@ namespace fan::graphics::gui {
     std::erase_if(notices, [](const notice_t& n) { return n.left <= 0.0 && n.shown <= 0.f; });
   }
 
-  void begin_disabled(bool disabled) { ImGui::BeginDisabled(disabled); }
-  void end_disabled() { ImGui::EndDisabled(); }
-
   id_t get_id(str_view_t str_id) {
-    return ImGui::GetID(fan::ct_string(str_id));
+    return core::get_id(fan::ct_string(str_id));
   }
 
   id_t get_id(int id) {
-    return ImGui::GetID(id);
-  }
-
-  storage_t* get_state_storage() {
-    return ImGui::GetStateStorage();
+    return core::get_id(id);
   }
 
   f32_t get_line_height_with_spacing() {
-    return ImGui::GetTextLineHeightWithSpacing();
+    return core::get_text_line_height_with_spacing();
   }
 
   void dock_space_over_viewport(id_t dockspace_id, const gui::viewport_t* viewport, int flags, const void* window_class) {
-    ImGui::DockSpaceOverViewport(dockspace_id, viewport, flags, static_cast<const ImGuiWindowClass*>(window_class));
-  }
-
-  bool is_mouse_hovering_rect(const fan::vec2& min, const fan::vec2& max, bool clip) {
-    return ImGui::IsMouseHoveringRect(min, max, clip);
+    core::dock_space_over_viewport(dockspace_id, viewport, flags, static_cast<const core::window_class_t*>(window_class));
   }
 
   context_t* get_context() {
-    return ImGui::GetCurrentContext();
+    return core::get_current_context();
   }
 
   static void init_context() {
-    ImGui::CreateContext();
+    core::create_context();
 
-    ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    core::io_t& io = core::get_io();
+    io.ConfigFlags |= core::config_flags_nav_enable_keyboard;
     //io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
-    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    io.ConfigFlags |= core::config_flags_docking_enable;
     ///    io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
 
-    ImGuiStyle& style = ImGui::GetStyle();
-    if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
+    core::style_t& style = core::get_style();
+    if (io.ConfigFlags & core::config_flags_viewports_enable) {
       style.WindowRounding = 0.;
     }
     style.FrameRounding = 5.f;
-    style.FramePadding = ImVec2(12.f, 5.f);
-    style.Colors[ImGuiCol_WindowBg].w = 1.0f;
+    style.FramePadding = fan::vec2(12.f, 5.f);
+    style.Colors[core::col_window_bg].a = 1.0f;
   }
 
 #if defined(FAN_WASM)
   void init(GLFWwindow* window, WGPUDevice device, WGPUTextureFormat render_target_format) {
-    GuiWgpuCheck(device);
+    core::wgpu_check(device);
     init_context();
-    GuiGlfwInit(window);
-    GuiWgpuInit(device, render_target_format);
+    core::glfw_init(window);
+    core::wgpu_init(device, render_target_format);
     set_dark_style();
     is_gui_initialized() = true;
   }
@@ -2600,22 +1916,21 @@ namespace fan::graphics::gui {
     VkSampleCountFlagBits msaa_samples,
     void (*check_vk_result)(int)
   ) {
-    GuiGlfwInit(window);
+    core::glfw_init(window);
 
-    GuiVulkanInfo info = {};
-    info.PhysicalDevice = physical_device;
-    info.Device = device;
-    info.QueueFamily = queue_family;
-    info.Queue = graphics_queue;
-    info.DescriptorPool = descriptor_pool;
-    info.RenderPass = render_pass;
-    info.ImageCount = image_count;
-    info.Samples = msaa_samples;
-    info.Check = check_vk_result;
-    GuiVulkanInit(info);
+    core::vulkan_info_t info = {};
+    info.physical_device = physical_device;
+    info.device = device;
+    info.queue_family = queue_family;
+    info.queue = graphics_queue;
+    info.descriptor_pool = descriptor_pool;
+    info.render_pass = render_pass;
+    info.image_count = image_count;
+    info.samples = msaa_samples;
+    info.check = check_vk_result;
+    core::vulkan_init(info);
   }
 #endif
-
 
 #if defined(FAN_WEB_ENGINE)
   extern "C" void fan_web_use_ctrl_wheel(int used);
@@ -2627,7 +1942,7 @@ namespace fan::graphics::gui {
   {
     fan::vec2 vp_pos = gui::get_viewport_rect().position;
     fan::vec2 vp_size = gui::get_viewport_rect().size;
-    
+
     gui::set_next_window_pos(fan::vec2(
       vp_pos.x + vp_size.x / 2.f - size.x / 2.f, 
       vp_pos.y + vp_size.y - size.y - bottom_offset
@@ -2678,15 +1993,15 @@ namespace fan::graphics::gui {
 
   std::vector<std::pair<std::string, std::uint32_t>> drawn_letters_by_window() {
     std::vector<std::pair<std::string, std::uint32_t>> windows;
-    const ImDrawData* data = ImGui::GetDrawData();
-    if (!data || !data->Valid) {
+    const core::draw_data_t* data = core::get_draw_data();
+    if (!data || !data->valid) {
       return windows;
     }
-    for (const ImDrawList* list : data->CmdLists) {
+    for (const core::draw_list_t* list : data->cmd_lists) {
       std::uint32_t letters = 0;
-      for (const ImDrawCmd& cmd : list->CmdBuffer) {
-        for (unsigned int i = 0; i < cmd.ElemCount; ++i) {
-          letters += (list->Shapes[(int)(cmd.FirstShape + i)].kind & ImDrawShape_Letter) != 0;
+      for (const core::draw_cmd_t& cmd : list->cmd_buffer) {
+        for (unsigned int i = 0; i < cmd.elem_count; ++i) {
+          letters += (list->shapes[(int)(cmd.first_shape + i)].kind & core::draw_shape_letter) != 0;
         }
       }
       windows.push_back({list->_OwnerName ? list->_OwnerName : "", letters});
@@ -2702,25 +2017,24 @@ namespace fan::graphics::gui {
   }
 
   bool has_glyph(std::uint32_t codepoint) {
-    ImFont* font = ImGui::GetFont();
-    return font && font->FindGlyphNoFallback((ImWchar)codepoint) != nullptr;
+    core::font_t* font = core::get_font();
+    return font && font->find_glyph_no_fallback((core::code_t)codepoint) != nullptr;
   }
-
 
 #if defined(FAN_WASM)
   void shutdown_graphics_context() {
-    GuiWgpuShutdown();
-    GuiGlfwShutdown();
+    core::wgpu_shutdown();
+    core::glfw_shutdown();
   }
 #else
   void shutdown_graphics_context(VkDevice device) {
-    GuiVulkanShutdown();
-    GuiGlfwShutdown();
+    core::vulkan_shutdown();
+    core::glfw_shutdown();
   }
 #endif
 
   void shutdown_window_context() {
-    ImGui::DestroyContext();
+    core::destroy_context();
   }
 
   void destroy() {
@@ -2735,45 +2049,45 @@ namespace fan::graphics::gui {
     update_fonts();
 #if defined(FAN_WEB_ENGINE)
     fan_web_use_ctrl_wheel(ctrl_wheel_used);
-    fan_web_use_typing(ImGui::GetIO().WantTextInput);
+    fan_web_use_typing(core::get_io().WantTextInput);
 #endif
     ctrl_wheel_used = false;
-    GuiGlfwNewFrame();
+    core::glfw_new_frame();
 #if defined(FAN_TEST)
     if (fan::test::active()) {
-      auto& io = ImGui::GetIO();
+      auto& io = core::get_io();
       io.DeltaTime = (float)fan::test::frame_seconds;
       io.IniFilename = nullptr;
-      ImGui::GetCurrentContext()->TestEngineHookItems = true;
+      core::get_current_context()->test_engine_hook_items = true;
     }
 #endif
 #if !defined(FAN_WASM)
-    GuiVulkanNewFrame();
+    core::vulkan_new_frame();
 #endif
     {
-      auto& g = *ImGui::GetCurrentContext();
-      popup_was_open = g.OpenPopupStack.Size > 0;
+      auto& g = *core::get_current_context();
+      popup_was_open = g.open_popup_stack.size > 0;
       // a menu belongs to where its button was: closed when the window changes size, a dialog stays
-      static ImVec2 last_size = g.IO.DisplaySize;
-      if (last_size.x != g.IO.DisplaySize.x || last_size.y != g.IO.DisplaySize.y) {
-        last_size = g.IO.DisplaySize;
-        for (int i = 0; i < g.OpenPopupStack.Size; ++i) {
-          ImGuiWindow* w = g.OpenPopupStack[i].Window;
-          if (w && !(w->Flags & ImGuiWindowFlags_Modal)) {
-            ImGui::ClosePopupToLevel(i, true);
+      static fan::vec2 last_size = g.io.DisplaySize;
+      if (last_size.x != g.io.DisplaySize.x || last_size.y != g.io.DisplaySize.y) {
+        last_size = g.io.DisplaySize;
+        for (int i = 0; i < g.open_popup_stack.size; ++i) {
+          core::window_t* w = g.open_popup_stack[i].window;
+          if (w && !(w->flags & core::window_flags_modal)) {
+            core::close_popup_to_level(i, true);
             break;
           }
         }
       }
     }
-    ImGui::NewFrame();
+    core::new_frame();
     {
       // a dialog whose window or panel is not drawn anymore: nobody sees it, and it kept the mouse from everything else
-      auto& g = *ImGui::GetCurrentContext();
-      for (int i = 0; i < g.OpenPopupStack.Size; ++i) {
-        ImGuiWindow* w = g.OpenPopupStack[i].Window;
-        if (w && (w->Flags & ImGuiWindowFlags_Modal) && w->LastFrameActive + 3 < g.FrameCount && g.OpenPopupStack[i].OpenFrameCount + 3 < g.FrameCount) {
-          ImGui::ClosePopupToLevel(i, false);
+      auto& g = *core::get_current_context();
+      for (int i = 0; i < g.open_popup_stack.size; ++i) {
+        core::window_t* w = g.open_popup_stack[i].window;
+        if (w && (w->flags & core::window_flags_modal) && w->last_frame_active + 3 < g.frame_count && g.open_popup_stack[i].open_frame_count + 3 < g.frame_count) {
+          core::close_popup_to_level(i, false);
           break;
         }
       }
@@ -2784,12 +2098,12 @@ namespace fan::graphics::gui {
 
   void end_frame() {
     draw_notices();
-    ImGui::EndFrame();
+    core::end_frame();
     // two items with the same id (the red "conflicting ID" box): the window they are in goes to the log once per id,
     // so a report says where to fix it
-    ImGuiContext& g = *GImGui;
+    core::context_t& g = *core::gui_context;
     if (g.FanConflictId != 0) {
-      static std::vector<ImGuiID> reported;
+      static std::vector<core::id_t> reported;
       if (std::find(reported.begin(), reported.end(), g.FanConflictId) == reported.end()) {
         reported.push_back(g.FanConflictId);
         // to stdout: the app's log takes it from there
@@ -2804,11 +2118,11 @@ namespace fan::graphics::gui {
 
 #if defined(FAN_WASM)
   void render(WGPURenderPassEncoder pass) {
-    if (GImGui->FrameCountEnded != GImGui->FrameCount) {
+    if (core::gui_context->frame_count_ended != core::gui_context->frame_count) {
       end_frame(); // ImGui::Render ends it too, without the notices
     }
-    ImGui::Render();
-    GuiWgpuRender(ImGui::GetDrawData(), pass);
+    core::render();
+    core::wgpu_render(core::get_draw_data(), pass);
   }
 #else
   void render(
@@ -2819,15 +2133,11 @@ namespace fan::graphics::gui {
     VkCommandBuffer& cmd_buffer,
     ImGuiFrameRenderFunc render_func
   ) {
-    ImGui::Render();
+    core::render();
 
     render_func(context, image_error, clear_color);
   }
 #endif
-
-  void profile_heap(void* (*dynamic_malloc)(std::size_t, void*), void (*dynamic_free)(void*, void*)) {
-    ImGui::SetAllocatorFunctions(dynamic_malloc, dynamic_free);
-  }
 
   window::window(str_view_t title, window_flags_t flags)
     : wnd(title, nullptr, flags) {}
@@ -2843,9 +2153,9 @@ namespace fan::graphics::gui {
   }
 
   child_window::child_window(str_view_t id, const fan::vec2& size, bool border, window_flags_t flags)
-    : visible(ImGui::BeginChild(id, size, border, flags)) {}
+    : visible(core::begin_child(id, size, border, flags)) {}
   child_window::operator bool() const { return visible; }
-  child_window::~child_window() { ImGui::EndChild(); }
+  child_window::~child_window() { core::end_child(); }
 
   hud::hud(str_view_t name, bool* p_open)
     : wnd(
@@ -2927,8 +2237,8 @@ namespace fan::graphics::gui {
   gui::window fullscreen_window(str_view_t id, window_flags_t extra_flags) {
     auto* vp = gui::get_main_viewport();
 
-    gui::set_next_window_pos(vp->Pos);
-    gui::set_next_window_size(vp->Size);
+    gui::set_next_window_pos(vp->pos);
+    gui::set_next_window_size(vp->size);
 
     static constexpr int base_flags =
       gui::window_flags_no_move |
@@ -2948,8 +2258,8 @@ namespace fan::graphics::gui {
     auto* vp = gui::get_main_viewport();
 
     fan::vec2 pos = {
-      vp->Pos.x + (vp->Size.x - size.x) * 0.5f,
-      vp->Pos.y + (vp->Size.y - size.y) * 0.5f
+      vp->pos.x + (vp->size.x - size.x) * 0.5f,
+      vp->pos.y + (vp->size.y - size.y) * 0.5f
     };
 
     gui::set_next_window_pos(pos, gui::cond_appearing);
@@ -3073,28 +2383,14 @@ namespace fan::graphics::gui {
     return (bool)wnd;
   }
 
-  void button_layout(
-    std::initializer_list<std::initializer_list<const char*>> rows,
-    const fan::vec2& size,
-    f32_t font_size,
-    std::function<void(const char*)> on_click) {
-    for (auto& row : rows) {
-      bool first = true;
-      for (const char* l : row) {
-        if (!first) same_line();
-        if (button(l, size, font_size)) on_click(l);
-        first = false;
-      }
-    }
-  }
   void healthbar(int value, int max, fan::vec2 size, const fan::color& fill, const fan::color& bg) {
     fan::vec2 pos = get_cursor_screen_pos();
     draw_list_t* dl = get_window_draw_list();
     f32_t frac = max > 0 ? fan::math::clamp((f32_t)value / (f32_t)max, 0.f, 1.f) : 0.f;
-    ImU32 bg_u32 = ImGui::ColorConvertFloat4ToU32(ImVec4(bg.r, bg.g, bg.b, bg.a));
-    ImU32 fill_u32 = ImGui::ColorConvertFloat4ToU32(ImVec4(fill.r, fill.g, fill.b, fill.a));
-    dl->AddRectFilled(ImVec2(pos.x, pos.y), ImVec2(pos.x + size.x, pos.y + size.y), bg_u32, 3.f);
-    dl->AddRectFilled(ImVec2(pos.x, pos.y), ImVec2(pos.x + size.x * frac, pos.y + size.y), fill_u32, 3.f);
+    std::uint32_t bg_u32 = bg.get_gui_color();
+    std::uint32_t fill_u32 = fill.get_gui_color();
+    dl->add_rect_filled(fan::vec2(pos.x, pos.y), fan::vec2(pos.x + size.x, pos.y + size.y), bg_u32, 3.f);
+    dl->add_rect_filled(fan::vec2(pos.x, pos.y), fan::vec2(pos.x + size.x * frac, pos.y + size.y), fill_u32, 3.f);
     dummy(size);
   }
   void healthbar_labeled(
@@ -3138,61 +2434,17 @@ namespace fan::graphics::gui {
   void window_anchor_top_left(const fan::vec2& offset) {
     set_next_window_pos(offset);
   }
-  void window_anchor_top_center(const fan::vec2& offset) {
-    set_next_window_pos({get_window_size().x * 0.5f + offset.x, offset.y});
-  }
-  void window_anchor_top_right(const fan::vec2& offset) {
-    set_next_window_pos({get_window_size().x + offset.x, offset.y});
-  }
-  void window_anchor_center_left(const fan::vec2& offset) {
-    set_next_window_pos({offset.x, get_window_size().y * 0.5f + offset.y});
-  }
-  void window_anchor_center(const fan::vec2& offset) {
-    set_next_window_pos(get_window_size() * 0.5f + offset);
-  }
-  void window_anchor_center_right(const fan::vec2& offset) {
-    fan::vec2 vs = get_window_size();
-    set_next_window_pos({vs.x + offset.x, vs.y * 0.5f + offset.y});
-  }
-  void window_anchor_bottom_left(const fan::vec2& offset) {
-    set_next_window_pos({offset.x, get_window_size().y + offset.y});
-  }
   void window_anchor_bottom_center(const fan::vec2& offset) {
     fan::vec2 vs = get_window_size();
     set_next_window_pos({vs.x * 0.5f + offset.x, vs.y + offset.y});
   }
-  void window_anchor_bottom_right(const fan::vec2& offset) {
-    set_next_window_pos(get_window_size() + offset);
-  }
 
-  void anchor_top_left(const fan::vec2& offset) {
-    set_cursor_pos(offset);
-  }
-  void anchor_top_center(const fan::vec2& offset) {
-    set_cursor_pos({get_window_size().x * 0.5f + offset.x, offset.y});
-  }
-  void anchor_top_right(const fan::vec2& offset) {
-    set_cursor_pos({get_window_size().x + offset.x, offset.y});
-  }
-  void anchor_center_left(const fan::vec2& offset) {
-    set_cursor_pos({offset.x, get_window_size().y * 0.5f + offset.y});
-  }
-  void anchor_screen_center(const fan::vec2& offset) {
-    set_cursor_pos(get_window_size() * 0.5f + offset);
-  }
-  void anchor_center_right(const fan::vec2& offset) {
-    fan::vec2 vs = get_window_size();
-    set_cursor_pos({vs.x + offset.x, vs.y * 0.5f + offset.y});
-  }
   void anchor_bottom_left(const fan::vec2& offset) {
     set_cursor_pos({offset.x, get_window_size().y + offset.y});
   }
   void anchor_bottom_center(const fan::vec2& offset) {
     fan::vec2 vs = get_window_size();
     set_cursor_pos({vs.x * 0.5f + offset.x, vs.y + offset.y});
-  }
-  void anchor_bottom_right(const fan::vec2& offset) {
-    set_cursor_pos(get_window_size() + offset);
   }
   void anchor_center(const fan::vec2& window_size, const fan::vec2& item_size, int item_count) {
     f32_t width = item_count * item_size.x;
@@ -3205,49 +2457,32 @@ namespace fan::graphics::gui {
   fan::vec2 get_display_size() {
     return get_io().DisplaySize;
   }
-  void align_center_x(f32_t item_width) {
-    f32_t avail = fan::graphics::gui::get_content_region_avail().x;
-    fan::graphics::gui::set_cursor_pos_x((avail - item_width) * 0.5f);
-  }
 
   void window_move_title_bar_only() {
-    ImGuiContext& g = *GImGui;
-    if (!g.MovingWindow || g.MovingWindow != ImGui::GetCurrentWindow()) return;
-    if (g.ActiveIdClickOffset.y > g.MovingWindow->TitleBarHeight) {
-      g.MovingWindow->Pos -= g.IO.MouseDelta;
-      g.MovingWindow = nullptr;
-      g.ActiveId = 0;
+    core::context_t& g = *core::gui_context;
+    if (!g.moving_window || g.moving_window != core::get_current_window()) return;
+    if (g.active_id_click_offset.y > g.moving_window->title_bar_height) {
+      g.moving_window->pos -= g.io.MouseDelta;
+      g.moving_window = nullptr;
+      g.active_id = 0;
     }
-  }
-  fan::vec2 image_fit(fan::graphics::image_t img, fan::vec2 avail) {
-    return img.get_size().fit(avail);
-  }
-  void image_centered_fit(fan::graphics::image_t img, f32_t reserved_height) {
-    fan::vec2 ws = get_window_size();
-    fan::vec2 render_size = img.get_size().fit(fan::vec2(ws.x, ws.y - reserved_height));
-    set_cursor_pos((ws - fan::vec2(render_size.x, render_size.y + reserved_height)) / 2.f);
-    image(img, render_size);
   }
 
   void add_image(draw_list_t* draw_list, texture_id_t tex, const fan::vec2& min, const fan::vec2& max) {
-    draw_list->AddImage(tex, ImVec2(min.x, min.y), ImVec2(max.x, max.y));
+    draw_list->add_image(tex, fan::vec2(min.x, min.y), fan::vec2(max.x, max.y));
   }
 
   void add_rect(draw_list_t* draw_list, const fan::vec2& min, const fan::vec2& max, u32_t col, f32_t rounding, int flags, f32_t thickness) {
-    draw_list->AddRect(ImVec2(min.x, min.y), ImVec2(max.x, max.y), col, rounding, flags, thickness);
+    draw_list->add_rect(fan::vec2(min.x, min.y), fan::vec2(max.x, max.y), col, rounding, flags, thickness);
   }
 
   f32_t get_mouse_wheel() {
-    return ImGui::GetIO().MouseWheel;
+    return core::get_io().MouseWheel;
   }
 } // namespace fan::graphics::gui
 
-
 #if defined(FAN_AUDIO)
 namespace fan::graphics::gui {
-  bool audio_button(str_view_t label, fan::audio::piece_t piece_hover, fan::audio::piece_t piece_click, const fan::vec2& size) {
-    return detail::audio_button_impl(label, piece_hover, piece_click, size);
-  }
 }
 #endif
 
@@ -3295,23 +2530,12 @@ namespace fan::graphics::gui::gizmo {
     );
   }
 
-  bool is_using() {
-    return ImGuizmo::IsUsing();
-  }
-
   bool is_over() {
     return ImGuizmo::IsOver();
   }
 
   bool is_using_any() {
     return ImGuizmo::IsUsingAny();
-  }
-
-  void draw_grid(const fan::mat4& view,
-    const fan::mat4& projection,
-    const fan::mat4& matrix,
-    float size) {
-    ImGuizmo::DrawGrid(view.data(), projection.data(), matrix.data(), size);
   }
 
 } // namespace fan::graphics::gui::gizmo
@@ -3323,8 +2547,8 @@ namespace fan::graphics::gui::slot {
     const fan::vec2& p_max,
     const fan::color& color,
     f32_t rounding) {
-    ImU32 col = ImGui::ColorConvertFloat4ToU32(ImVec4(color.r, color.g, color.b, color.a));
-    dl->AddRectFilled(ImVec2(p_min.x, p_min.y), ImVec2(p_max.x, p_max.y), col, rounding);
+    std::uint32_t col = color.get_gui_color();
+    dl->add_rect_filled(fan::vec2(p_min.x, p_min.y), fan::vec2(p_max.x, p_max.y), col, rounding);
   }
 
   void border(gui::draw_list_t* dl,
@@ -3333,8 +2557,8 @@ namespace fan::graphics::gui::slot {
     const fan::color& color,
     f32_t rounding,
     f32_t thickness) {
-    ImU32 col = ImGui::ColorConvertFloat4ToU32(ImVec4(color.r, color.g, color.b, color.a));
-    dl->AddRect(ImVec2(p_min.x, p_min.y), ImVec2(p_max.x, p_max.y), col, rounding, 0, thickness);
+    std::uint32_t col = color.get_gui_color();
+    dl->add_rect(fan::vec2(p_min.x, p_min.y), fan::vec2(p_max.x, p_max.y), col, rounding, 0, thickness);
   }
 
   void selected_border(gui::draw_list_t* dl,
@@ -3345,8 +2569,8 @@ namespace fan::graphics::gui::slot {
     f32_t expand) {
     fan::vec2 min = p_min - fan::vec2(expand, expand);
     fan::vec2 max = p_max + fan::vec2(expand, expand);
-    ImU32 col = ImGui::ColorConvertFloat4ToU32(ImVec4(color.r, color.g, color.b, color.a));
-    dl->AddRect(ImVec2(min.x, min.y), ImVec2(max.x, max.y), col, 0.f, 0, thickness);
+    std::uint32_t col = color.get_gui_color();
+    dl->add_rect(fan::vec2(min.x, min.y), fan::vec2(max.x, max.y), col, 0.f, 0, thickness);
   }
 
   void icon(const fan::graphics::image_t& img,
@@ -3356,9 +2580,9 @@ namespace fan::graphics::gui::slot {
     texture_id_t tex = static_cast<texture_id_t>(fan::graphics::ctx()->image_get_handle(fan::graphics::ctx(), img));
     fan::vec2 size = p_max - p_min - padding * 2.f;
     fan::vec2 pos = p_min + padding;
-    ImGui::GetWindowDrawList()->AddImage(tex,
-      ImVec2(pos.x, pos.y),
-      ImVec2(pos.x + size.x, pos.y + size.y));
+    core::get_window_draw_list()->add_image(tex,
+      fan::vec2(pos.x, pos.y),
+      fan::vec2(pos.x + size.x, pos.y + size.y));
   }
 
   void stack_count(std::uint32_t count,
@@ -3380,5 +2604,4 @@ namespace fan::graphics::gui::slot {
 #endif
 
 #endif
-
 

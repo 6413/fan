@@ -1300,7 +1300,7 @@ struct engine_demo_t {
           auto* draw_list = gui::get_background_draw_list();
           fan::vec2 rect_end = cursor_start + fan::vec2(window_size.x - gui::get_style().WindowPadding.x * 2, content_height);
           if (rect_end.y - cursor_start.y > 5.f) {
-            draw_list->AddRectFilled(
+            draw_list->add_rect_filled(
               cursor_start,
               rect_end,
               fan::color(0.05f, 0.05f, 0.05f, 0.99f),

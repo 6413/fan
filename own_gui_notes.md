@@ -1,7 +1,8 @@
 # fan's own gui: notes (2026-12-28)
 
-ImGui, ImPlot, ImGuizmo's old copies and the text editor's old copy (`fan/imgui/`) are gone. The names stayed (`ImGui::`, `ImGui*`),
-`gui::` is used as before. Nothing is committed.
+ImGui, ImPlot, ImGuizmo's old copies and the text editor's old copy (`fan/imgui/`) are gone. Since the rewrite later that day the ImGui names
+are gone too: `fan::graphics::gui::core`, snake_case, `fan::vec2`, `fan::color`, drawing calls like `add_text`. `gui::` is used as before.
+How it was done and what is left: `C:\libs\gui_work\HANDOFF.md`. After a gui change build Linux and the browser too, and look at the page once.
 
 ## Where
 - `fan/graphics/gui/core/`: the gui (`gui_core.ixx` is the interface), Vulkan (`gui_vulkan`), browser (`gui_wgpu.cpp`), windows/keys (`gui_glfw.cpp`), shaders (`make_shaders.sh` after changing `gui.vert`/`gui.frag`, and change the WGSL in `gui_wgpu.cpp` too)

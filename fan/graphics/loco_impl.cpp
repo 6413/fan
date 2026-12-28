@@ -43,6 +43,8 @@ import fan.print;
 import fan.event.uv_raw;
 
 import fan.graphics.common_types;
+import fan.graphics.culling;
+import fan.noise;
 
 #if defined(FAN_TEST)
 import fan.test;
@@ -1161,8 +1163,8 @@ void loco_t::init_gui() {
     context.vk.queue_family,
     context.vk.graphics_queue,
     context.vk.descriptor_pool,
-    context.vk.MainWindowData.RenderPass,
-    context.vk.MainWindowData.ImageCount,
+    context.vk.MainWindowData.render_pass,
+    context.vk.MainWindowData.image_count,
     context.vk.MinImageCount,
     VK_SAMPLE_COUNT_1_BIT,
     check_vk_result
@@ -1857,9 +1859,9 @@ void loco_t::process_gui() {
     auto border = ::gui::get_color_u32(::gui::col_border);
     f32_t rounding = ::gui::get_style().FrameRounding;
 
-    dl->AddRectFilled(fan::vec2(p.x, p.y), fan::vec2(p.x + bs.x, p.y + bs.y), bg, rounding);
-    dl->AddRect(fan::vec2(p.x, p.y), fan::vec2(p.x + bs.x, p.y + bs.y), border, rounding);
-    dl->AddText(fan::vec2(tp.x, tp.y), fan::color(0, 1, 0, 1).get_gui_color(), s.c_str());
+    dl->add_rect_filled(fan::vec2(p.x, p.y), fan::vec2(p.x + bs.x, p.y + bs.y), bg, rounding);
+    dl->add_rect(fan::vec2(p.x, p.y), fan::vec2(p.x + bs.x, p.y + bs.y), border, rounding);
+    dl->add_text(fan::vec2(tp.x, tp.y), fan::color(0, 1, 0, 1).get_gui_color(), s.c_str());
 
     ::gui::pop_font();
   }
@@ -3051,7 +3053,7 @@ namespace fan::graphics::gui {
 
         ::gui::plot::push_plot_clip_rect();
         auto draw_list = ::gui::get_window_draw_list();
-        draw_list->AddRectFilled(fan::vec2(tool_l, tool_t), fan::vec2(tool_r, tool_b),
+        draw_list->add_rect_filled(fan::vec2(tool_l, tool_t), fan::vec2(tool_r, tool_b),
           fan::color(128, 128, 128, 64).get_gui_color());
         ::gui::plot::pop_plot_clip_rect();
 
@@ -3092,7 +3094,7 @@ namespace fan::graphics::gui {
         end_tooltip();
       }
 
-      if (begin_popup("view stack", ::gui::window_flags_always_horizontal_scrollbar)) {
+      if (gui::begin_popup("view stack", ::gui::window_flags_always_horizontal_scrollbar)) {
         std::ostringstream oss;
         oss << stack;
         text(oss.str());

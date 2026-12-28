@@ -33,7 +33,7 @@ int main() {
   gloco()->m_post_draw.push_back([&] {
 
     model.draw();
-    ImGui::End();
+    fan::graphics::gui::core::end();
   });
 
   auto& camera = gloco()->camera_get(gloco()->perspective_camera.camera);
@@ -41,7 +41,7 @@ int main() {
   fan::vec2 motion = 0;
   loco.window.add_mouse_motion([&](const auto& d) {
     motion = d.motion;
-    if (ImGui::IsMouseDown(ImGuiMouseButton_Middle)) {
+    if (fan::graphics::gui::core::is_mouse_down(fan::graphics::gui::core::mouse_button_middle)) {
       camera.rotate_camera(d.motion);
     }
   });
@@ -58,58 +58,58 @@ int main() {
 
 
   loco.loop([&] {
-    ImGui::Begin("window");
+    fan::graphics::gui::core::begin("window");
 
     model.m = fan::mat4(1).rotate(orientation);
 
     static fan::vec3 light_pos = 0;
     {
       auto str = gloco()->camera_get_position(gloco()->perspective_camera.camera).to_string();
-      ImGui::Text("%s", str.c_str());
+      fan::graphics::gui::core::text("%s", str.c_str());
     }
-    ImGui::DragFloat3("light position", light_pos.data());
+    fan::graphics::gui::core::drag_float3("light position", light_pos.data());
     fan::vec4 lpt = fan::vec4(light_pos, 1);
     gloco()->shader_set_value(model.m_shader, "light_pos", *(fan::vec3*)&lpt);
 
 
     static f32_t f0 = 0;
-    ImGui::DragFloat("f0", &f0, 0.001, 0, 1);
+    fan::graphics::gui::core::drag_float("f0", &f0, 0.001, 0, 1);
     gloco()->shader_set_value(model.m_shader, "F0", f0);
 
 
     static f32_t metallic = 0;
-    ImGui::DragFloat("metallic", &metallic, 0.001, 0, 1);
+    fan::graphics::gui::core::drag_float("metallic", &metallic, 0.001, 0, 1);
     gloco()->shader_set_value(model.m_shader, "metallic", metallic);
 
     static f32_t roughness = 0;
-    ImGui::DragFloat("rough", &roughness, 0.001, 0, 1);
+    fan::graphics::gui::core::drag_float("rough", &roughness, 0.001, 0, 1);
     gloco()->shader_set_value(model.m_shader, "rough", roughness);
 
     static f32_t light_intensity = 1;
-    ImGui::DragFloat("light_intensity", &light_intensity, 0.1);
+    fan::graphics::gui::core::drag_float("light_intensity", &light_intensity, 0.1);
     gloco()->shader_set_value(model.m_shader, "light_intensity", light_intensity);
 
     camera.move(100);
 
     //m = fan::mat4(1).rotate(orientation);
 
-    ImGui::DragFloat3("orientation", orientation.data(), 0.01);
+    fan::graphics::gui::core::drag_float3("orientation", orientation.data(), 0.01);
 
     //ImGui::DragFloat4("0", (float*)&m[0], 0.01);
     //ImGui::DragFloat4("1", (float*)&m[1], 0.01);
     //ImGui::DragFloat4("2", (float*)&m[2], 0.01);
     //ImGui::DragFloat4("3", (float*)&m[3], 0.01);
 
-    if (ImGui::IsKeyDown(ImGuiKey_LeftArrow)) {
+    if (fan::graphics::gui::core::is_key_down(fan::graphics::gui::core::key_left_arrow)) {
       camera.rotate_camera(fan::vec2(-0.01, 0));
     }
-    if (ImGui::IsKeyDown(ImGuiKey_RightArrow)) {
+    if (fan::graphics::gui::core::is_key_down(fan::graphics::gui::core::key_right_arrow)) {
       camera.rotate_camera(fan::vec2(0.01, 0));
     }
-    if (ImGui::IsKeyDown(ImGuiKey_UpArrow)) {
+    if (fan::graphics::gui::core::is_key_down(fan::graphics::gui::core::key_up_arrow)) {
       camera.rotate_camera(fan::vec2(0, -0.01));
     }
-    if (ImGui::IsKeyDown(ImGuiKey_DownArrow)) {
+    if (fan::graphics::gui::core::is_key_down(fan::graphics::gui::core::key_down_arrow)) {
       camera.rotate_camera(fan::vec2(0, 0.01));
     }
 

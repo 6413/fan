@@ -65,17 +65,14 @@ namespace fan::graphics::gui {
     reload_fonts();
   }
   std::uint32_t fonts_generation() {
-    return ImGui::GetCurrentContext() ? (std::uint32_t)get_io().Fonts->Generation : 0;
+    return core::get_current_context() ? (std::uint32_t)get_io().Fonts->generation : 0;
   }
 
-  f32_t get_font_weight() { return font_weight; }
-  bool get_font_subpixel() { return font_subpixel; }
-  bool get_font_subpixel_bgr() { return font_subpixel_bgr; }
   bool subpixel_supported() {
   #if defined(FAN_WASM)
-    return GuiWgpuHasSubpixelText();
+    return core::wgpu_has_subpixel_text();
   #else
-    return GuiVulkanHasSubpixelText();
+    return core::vulkan_has_subpixel_text();
   #endif
   }
   template <typename T>
@@ -320,7 +317,7 @@ namespace fan::graphics::gui {
     return it->second.get();
   }
 
-  static bool draw_letter(font_face_t* face, ImFont* font, std::uint32_t c, bool own, bool emoji, ImFontGlyph* out) {
+  static bool draw_letter(font_face_t* face, core::font_t* font, std::uint32_t c, bool own, bool emoji, core::font_glyph_t* out) {
     if (!face) {
       return false;
     }
@@ -328,7 +325,7 @@ namespace fan::graphics::gui {
     if (index == 0) {
       return false;
     }
-    face->set_height(font->FontSize * font->Density);
+    face->set_height(font->font_size * font->density);
     FT_Int32 flags = FT_LOAD_NO_BITMAP | (emoji ? FT_LOAD_COLOR : 0) | FT_LOAD_TARGET_LIGHT;
     if (FT_Load_Glyph(face->face, index, flags) != 0) {
       return false;
@@ -339,56 +336,56 @@ namespace fan::graphics::gui {
       return false;
     }
     const FT_Bitmap& bitmap = slot->bitmap;
-    f32_t unit = 1.f / font->Density;
-    out->AdvanceX = slot->advance.x / 64.f * unit;
+    f32_t unit = 1.f / font->density;
+    out->advance_x = slot->advance.x / 64.f * unit;
     f32_t shift = 0;
     if (emoji) {                                 // as wide as the line is high
-      f32_t wide = std::max(out->AdvanceX, font->FontSize);
-      shift = (wide - out->AdvanceX) * 0.5f;
-      out->AdvanceX = wide;
+      f32_t wide = std::max(out->advance_x, font->font_size);
+      shift = (wide - out->advance_x) * 0.5f;
+      out->advance_x = wide;
     }
     else {
-      out->AdvanceX = std::round(out->AdvanceX);
+      out->advance_x = std::round(out->advance_x);
     }
     int width = bitmap.pixel_mode == FT_PIXEL_MODE_LCD ? bitmap.width / 3 : bitmap.width, height = bitmap.rows;
     if (width == 0 || height == 0) {
       return true;
     }
     int x, y;
-    ImU32* to = font->ContainerAtlas->Place(width + 1, height + 1, &x, &y);
+    std::uint32_t* to = font->container_atlas->place(width + 1, height + 1, &x, &y);
     if (!to) {
       return false;
     }
     auto strong = [own](std::uint32_t v) { return own ? std::min<std::uint32_t>((std::uint32_t)(v * font_weight), 255) : v; };
-    for (int row = 0; row < height; ++row, to += ImFontAtlas::Width) {
+    for (int row = 0; row < height; ++row, to += core::font_atlas_t::width) {
       const std::uint8_t* from = bitmap.buffer + row * bitmap.pitch;
       for (int i = 0; i < width; ++i) {
         if (bitmap.pixel_mode == FT_PIXEL_MODE_LCD) {
           // red, green and blue coverage with alpha 0, that is how the shader knows them
           std::uint32_t r = strong(from[i * 3]), g = strong(from[i * 3 + 1]), b = strong(from[i * 3 + 2]);
-          to[i] = font_subpixel_bgr ? IM_COL32(b, g, r, 0) : IM_COL32(r, g, b, 0);
+          to[i] = font_subpixel_bgr ? core::col32(b, g, r, 0) : core::col32(r, g, b, 0);
         }
         else if (bitmap.pixel_mode == FT_PIXEL_MODE_BGRA) {
           const std::uint8_t* p = from + i * 4;
           std::uint32_t a = p[3];
           auto plain = [a](std::uint32_t v) { return std::min((v * 255 + a / 2) / a, 255u); }; // the alpha was multiplied in
-          to[i] = a ? IM_COL32(plain(p[2]), plain(p[1]), plain(p[0]), a) : 0;
-          out->Colored = true;
+          to[i] = a ? core::col32(plain(p[2]), plain(p[1]), plain(p[0]), a) : 0;
+          out->colored = true;
         }
         else if (std::uint32_t a = strong(from[i])) {
-          to[i] = IM_COL32(255, 255, 255, a);
+          to[i] = core::col32(255, 255, 255, a);
         }
       }
     }
-    out->Visible = true;
-    out->X0 = slot->bitmap_left * unit + shift;
-    out->Y0 = std::round(font->Ascent) - slot->bitmap_top * unit;
-    out->X1 = out->X0 + width * unit;
-    out->Y1 = out->Y0 + height * unit;
-    out->U0 = (f32_t)x;
-    out->V0 = (f32_t)y;
-    out->U1 = (f32_t)(x + width);
-    out->V1 = (f32_t)(y + height);
+    out->visible = true;
+    out->x0 = slot->bitmap_left * unit + shift;
+    out->y0 = std::round(font->ascent) - slot->bitmap_top * unit;
+    out->x1 = out->x0 + width * unit;
+    out->y1 = out->y0 + height * unit;
+    out->u0 = (f32_t)x;
+    out->v0 = (f32_t)y;
+    out->u1 = (f32_t)(x + width);
+    out->v1 = (f32_t)(y + height);
     return true;
   }
 
@@ -413,20 +410,20 @@ namespace fan::graphics::gui {
   static const std::string& family_path(int family) { return get_font_paths()[family]; }
 
 #if !defined(FAN_WEB_ENGINE)
-  static bool load_glyph(ImFont* font, ImWchar c, ImFontGlyph* out) {
+  static bool load_glyph(core::font_t* font, core::code_t c, core::font_glyph_t* out) {
     if (is_unseen(c)) {
       return true;
     }
     auto draw = [&](const font_file_t& file, bool own = false, bool emoji = false) { return draw_letter(open_font(file), font, c, own, emoji, out); };
     bool emoji = is_emoji(c);
-    const font_file_t& own = resolved(family_path(font->Family));
+    const font_file_t& own = resolved(family_path(font->family));
     if ((!emoji || is_plain_text(c)) && draw(own, true)) {
       return true;
     }
     if (emojis_enabled && emoji && draw(resolved(emoji_font_path), false, true)) {
       return true;
     }
-    if (draw(resolved(letter_font_path(font->Family == font::bold)))) {
+    if (draw(resolved(letter_font_path(font->family == font::bold)))) {
       return true;
     }
     bool chinese = is_cjk(c);
@@ -440,17 +437,17 @@ namespace fan::graphics::gui {
     }
     return is_hangul(c) && draw(cjk_font());
   }
-  static void measure_font(ImFont* font) {
-    font_face_t* face = open_font(resolved(family_path(font->Family)));
+  static void measure_font(core::font_t* font) {
+    font_face_t* face = open_font(resolved(family_path(font->family)));
     if (!face) {
       face = open_font(resolved(letter_font_path(false)));
     }
-    font->Ascent = font->FontSize * 0.8f;
-    font->Descent = -font->FontSize * 0.2f;
+    font->ascent = font->font_size * 0.8f;
+    font->descent = -font->font_size * 0.2f;
     if (face) {
-      face->set_height(font->FontSize * font->Density);
-      font->Ascent = std::ceil(face->face->size->metrics.ascender / 64.f) / font->Density;
-      font->Descent = std::ceil(face->face->size->metrics.descender / 64.f) / font->Density;
+      face->set_height(font->font_size * font->density);
+      font->ascent = std::ceil(face->face->size->metrics.ascender / 64.f) / font->density;
+      font->descent = std::ceil(face->face->size->metrics.descender / 64.f) / font->density;
     }
   }
 #else
@@ -472,26 +469,26 @@ namespace fan::graphics::gui {
     }
     return *face;
   }
-  static void set_place(ImFontGlyph* out, f32_t x, f32_t y, int at_x, int at_y, int width, int height, f32_t unit) {
-    out->Visible = true;
-    out->X0 = x;
-    out->Y0 = y;
-    out->X1 = x + width * unit;
-    out->Y1 = y + height * unit;
-    out->U0 = (f32_t)at_x;
-    out->V0 = (f32_t)at_y;
-    out->U1 = (f32_t)(at_x + width);
-    out->V1 = (f32_t)(at_y + height);
+  static void set_place(core::font_glyph_t* out, f32_t x, f32_t y, int at_x, int at_y, int width, int height, f32_t unit) {
+    out->visible = true;
+    out->x0 = x;
+    out->y0 = y;
+    out->x1 = x + width * unit;
+    out->y1 = y + height * unit;
+    out->u0 = (f32_t)at_x;
+    out->v0 = (f32_t)at_y;
+    out->u1 = (f32_t)(at_x + width);
+    out->v1 = (f32_t)(at_y + height);
   }
-  static bool draw_own_letter(web_face_t& face, ImFont* font, ImWchar c, ImFontGlyph* out) {
+  static bool draw_own_letter(web_face_t& face, core::font_t* font, core::code_t c, core::font_glyph_t* out) {
     int glyph = face.good ? stbtt_FindGlyphIndex(&face.info, (int)c) : 0;
     if (!glyph) {
       return false;
     }
-    f32_t unit = 1.f / font->Density, scale = stbtt_ScaleForPixelHeight(&face.info, font->FontSize * font->Density);
+    f32_t unit = 1.f / font->density, scale = stbtt_ScaleForPixelHeight(&face.info, font->font_size * font->density);
     int advance, bearing, x0, y0, x1, y1;
     stbtt_GetGlyphHMetrics(&face.info, glyph, &advance, &bearing);
-    out->AdvanceX = std::round(advance * scale * unit);
+    out->advance_x = std::round(advance * scale * unit);
     bool subpixel = font_subpixel && subpixel_supported();
     int fine = subpixel ? 3 : 1;
     stbtt_GetGlyphBitmapBox(&face.info, glyph, scale, scale, &x0, &y0, &x1, &y1);
@@ -501,7 +498,7 @@ namespace fan::graphics::gui {
     x0 -= subpixel;                              // the colours reach a little further
     x1 += subpixel;
     int width = x1 - x0, height = y1 - y0, x, y;
-    ImU32* to = font->ContainerAtlas->Place(width + 1, height + 1, &x, &y);
+    std::uint32_t* to = font->container_atlas->place(width + 1, height + 1, &x, &y);
     if (!to) {
       return false;
     }
@@ -513,12 +510,12 @@ namespace fan::graphics::gui {
     int left = std::max(fine_x0 - x0 * fine, 0);
     stbtt_MakeGlyphBitmap(&face.info, drawn.data() + left, std::min(fine_x1 - fine_x0, wide - left), std::min(fine_y1 - fine_y0, height), wide, scale * fine, scale, glyph);
     auto strong = [](int v) { return std::min<std::uint32_t>((std::uint32_t)(v * font_weight), 255); };
-    for (int row = 0; row < height; ++row, to += ImFontAtlas::Width) {
+    for (int row = 0; row < height; ++row, to += core::font_atlas_t::width) {
       const unsigned char* from = drawn.data() + row * wide;
       for (int i = 0; i < width; ++i) {
         if (!subpixel) {
           std::uint32_t a = strong(from[i]);
-          to[i] = a ? IM_COL32(255, 255, 255, a) : 0;
+          to[i] = a ? core::col32(255, 255, 255, a) : 0;
           continue;
         }
         // each colour from its own third of the pixel and the ones beside it
@@ -528,25 +525,25 @@ namespace fan::graphics::gui {
           return strong(sum / 3);
         };
         std::uint32_t r = stripe(i * 3), g = stripe(i * 3 + 1), b = stripe(i * 3 + 2);
-        to[i] = font_subpixel_bgr ? IM_COL32(b, g, r, 0) : IM_COL32(r, g, b, 0);
+        to[i] = font_subpixel_bgr ? core::col32(b, g, r, 0) : core::col32(r, g, b, 0);
       }
     }
-    set_place(out, x0 * unit, std::round(font->Ascent) + y0 * unit, x, y, width, height, unit);
+    set_place(out, x0 * unit, std::round(font->ascent) + y0 * unit, x, y, width, height, unit);
     return true;
   }
-  static bool load_glyph(ImFont* font, ImWchar c, ImFontGlyph* out) {
+  static bool load_glyph(core::font_t* font, core::code_t c, core::font_glyph_t* out) {
     if (is_unseen(c)) {
       return true;
     }
     bool emoji = is_emoji(c);
-    if ((!emoji || is_plain_text(c)) && draw_own_letter(web_face(family_path(font->Family)), font, c, out)) {
+    if ((!emoji || is_plain_text(c)) && draw_own_letter(web_face(family_path(font->family)), font, c, out)) {
       return true;
     }
-    auto* atlas = font->ContainerAtlas;
+    auto* atlas = font->container_atlas;
     static std::vector<unsigned int> cell_pixels;
     auto copy = [&](int width, int height, int* x, int* y) {
-      ImU32* to = atlas->Place(width + 1, height + 1, x, y);
-      for (int row = 0; to && row < height; ++row, to += ImFontAtlas::Width) {
+      std::uint32_t* to = atlas->place(width + 1, height + 1, x, y);
+      for (int row = 0; to && row < height; ++row, to += core::font_atlas_t::width) {
         for (int i = 0; i < width; ++i) {
           unsigned int v = cell_pixels[(std::size_t)row * width + i];
           to[i] = v >> 24 ? v : 0;
@@ -558,80 +555,80 @@ namespace fan::graphics::gui {
     int x, y;
     if (emojis_enabled && emoji) {
       if (auto& face = web_face(emoji_font_path); !face.data.empty()) {
-        int cell = std::clamp((int)std::ceil(font->FontSize * font->Density) + 2, 16, 162);
+        int cell = std::clamp((int)std::ceil(font->font_size * font->density) + 2, 16, 162);
         cell_pixels.assign((std::size_t)cell * cell, 0);
         fan_web_draw_emojis(face.data.data(), &character, 1, 1, cell, cell_pixels.data(), cell);
         if (character) {
           if (!copy(cell, cell, &x, &y)) {
             return false;
           }
-          f32_t size = font->FontSize, pixel = size / (cell - 2);
+          f32_t size = font->font_size, pixel = size / (cell - 2);
           // the pictures reach from 0.84 above the line to 0.16 under it
-          set_place(out, -pixel, std::round(font->Ascent - size * 0.84f) - pixel, x, y, cell, cell, pixel);
-          out->AdvanceX = size;
-          out->Colored = true;
+          set_place(out, -pixel, std::round(font->ascent - size * 0.84f) - pixel, x, y, cell, cell, pixel);
+          out->advance_x = size;
+          out->colored = true;
           return true;
         }
         character = c;
       }
     }
     constexpr f32_t em_part = 0.78f;             // of the height of a line
-    int em = std::max((int)std::ceil(font->FontSize * em_part * font->Density), 8), width = em + em / 5 + 2, height = em + em * 2 / 5 + 2;
+    int em = std::max((int)std::ceil(font->font_size * em_part * font->density), 8), width = em + em / 5 + 2, height = em + em * 2 / 5 + 2;
     f32_t advance = 0;
     cell_pixels.assign((std::size_t)width * height, 0);
     fan_web_draw_letters(&character, 1, 1, width, height, em, cell_pixels.data(), width, &advance);
     if (advance == 0.f || !copy(width, height, &x, &y)) {
       return false;
     }
-    f32_t pixel = font->FontSize * em_part / em;
+    f32_t pixel = font->font_size * em_part / em;
     // below 0: a mark that goes on the letter before it, its picture begins that far back. The cell's line is 1 + em
     // pixels under its top
-    set_place(out, std::min(advance, 0.f) * pixel - pixel, std::round(font->Ascent) - (1 + em) * pixel, x, y, width, height, pixel);
-    out->AdvanceX = std::max(advance, 0.f) * pixel;
+    set_place(out, std::min(advance, 0.f) * pixel - pixel, std::round(font->ascent) - (1 + em) * pixel, x, y, width, height, pixel);
+    out->advance_x = std::max(advance, 0.f) * pixel;
     return true;
   }
-  static void measure_font(ImFont* font) {
-    auto& face = web_face(family_path(font->Family));
-    font->Ascent = font->FontSize * 0.8f;
-    font->Descent = -font->FontSize * 0.2f;
+  static void measure_font(core::font_t* font) {
+    auto& face = web_face(family_path(font->family));
+    font->ascent = font->font_size * 0.8f;
+    font->descent = -font->font_size * 0.2f;
     if (face.good) {
       int up, down, gap;
       stbtt_GetFontVMetrics(&face.info, &up, &down, &gap);
-      f32_t scale = stbtt_ScaleForPixelHeight(&face.info, font->FontSize);
-      font->Ascent = std::ceil(up * scale);
-      font->Descent = std::floor(down * scale);
+      f32_t scale = stbtt_ScaleForPixelHeight(&face.info, font->font_size);
+      font->ascent = std::ceil(up * scale);
+      font->descent = std::floor(down * scale);
     }
   }
 #endif
 
-  static void prepare_font(ImFont* font) {
+  static void prepare_font(core::font_t* font) {
     // big letters are fine enough as they are
-    font->Density = std::clamp(160.f / font->FontSize, 1.f, font_density);
+    font->density = std::clamp(160.f / font->font_size, 1.f, font_density);
     measure_font(font);
-    font->EllipsisCharCount = 1;
-    font->EllipsisChar = 0x2026;
-    if (!font->FindGlyphNoFallback(0x2026)) {
-      font->EllipsisChar = '.';
-      font->EllipsisCharCount = 3;
+    font->ellipsis_char_count = 1;
+    font->ellipsis_char = 0x2026;
+    if (!font->find_glyph_no_fallback(0x2026)) {
+      font->ellipsis_char = '.';
+      font->ellipsis_char_count = 3;
     }
-    font->EllipsisCharStep = font->GetCharAdvance(font->EllipsisChar);
-    font->EllipsisWidth = font->EllipsisCharStep * font->EllipsisCharCount;
+    font->ellipsis_char_step = font->get_char_advance(font->ellipsis_char);
+    font->ellipsis_width = font->ellipsis_char_step * font->ellipsis_char_count;
   }
 
   // of a family at one of the sizes, made when it is first asked for
   static font_t* font_at(int family, std::size_t size) {
     static std::map<std::pair<int, std::size_t>, font_t*> made;
-    static ImFontAtlas* made_in = nullptr;
+    static core::font_atlas_t* made_in = nullptr;
     auto* atlas = get_io().Fonts;
     if (std::exchange(made_in, atlas) != atlas) {
       made.clear();
     }
     auto& font = made[{family, size}];
     if (!font) {
-      font = IM_NEW<ImFont>();
-      font->FontSize = font_sizes[size] * 2.f;
-      font->Family = family;
-      font->ContainerAtlas = atlas;
+      font = core::new_<core::font_t>();
+      font->font_size = font_sizes[size] * 2.f;
+      font->family = family;
+      font->container_atlas = atlas;
       atlas->Fonts.push_back(font);
       prepare_font(font);
     }
@@ -668,11 +665,11 @@ namespace fan::graphics::gui {
   void init_fonts() {
     auto& io = get_io();
     font_density = wanted_font_density();
-    io.Fonts->LoadGlyph = load_glyph;
+    io.Fonts->load_glyph = load_glyph;
   #if defined(FAN_WASM)
-    ImGui::SetTextSubpixel(subpixel_supported());
+    core::set_text_subpixel(subpixel_supported());
   #else
-    GuiVulkanSetSubpixelAtlas(subpixel_supported());
+    core::vulkan_set_subpixel_atlas(subpixel_supported());
   #endif
     io.FontGlobalScale = 1.f;
     io.FontDefault = font_at(font::regular, text_size_index());
@@ -682,13 +679,13 @@ namespace fan::graphics::gui {
   void update_fonts() {
     auto* atlas = get_io().Fonts;
     f32_t density = wanted_font_density();
-    if (!letters_outdated && !atlas->Full && density == font_density) {
+    if (!letters_outdated && !atlas->full && density == font_density) {
       return;
     }
     letters_outdated = false;
     font_density = density;
-    atlas->ForgetLetters();
-    for (ImFont* font : atlas->Fonts) {
+    atlas->forget_letters();
+    for (core::font_t* font : atlas->Fonts) {
       prepare_font(font);
     }
   }

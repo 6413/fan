@@ -111,7 +111,7 @@ namespace fan::graphics::gui {
     id_str += action_name;
     id_str += "_";
     id_str += std::to_string(listening_index);
-    auto id = window->GetID(id_str.c_str());
+    auto id = window->get_id(id_str.c_str());
     gui::item_add(full_rect, id);
 
     bool hovered = false;
@@ -125,10 +125,10 @@ namespace fan::graphics::gui {
       auto* dl = gui::get_window_draw_list();
       fan::vec2 a = pmin + 3.f, b = pmax - 3.f;
       if (f32_t hot = gui::slide_to(id, hovered || is_listening ? 1.f : 0.f); hot > 0.f) {
-        dl->AddRectFilled(a, b, is_listening ? gui::faded((gui::widget_palette.accent & 0x00ffffffu) | 0x60000000u, hot) : gui::faded(gui::tone::button_hover, hot), 8.f);
+        dl->add_rect_filled(a, b, is_listening ? gui::faded((gui::widget_palette.accent & 0x00ffffffu) | 0x60000000u, hot) : gui::faded(gui::tone::button_hover, hot), 8.f);
       }
       if (is_listening) {
-        dl->AddRect(a, b, gui::widget_palette.accent_hover, 8.f, 0, 1.5f);
+        dl->add_rect(a, b, gui::widget_palette.accent_hover, 8.f, 0, 1.5f);
       }
     }
 

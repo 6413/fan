@@ -577,6 +577,56 @@ namespace fan {
   }
 }
 
+export namespace fan {
+  // an upright rectangle by its corners
+  struct rect_t {
+    constexpr rect_t() = default;
+    constexpr rect_t(const fan::vec2& min, const fan::vec2& max) : min(min), max(max) {}
+    constexpr rect_t(const fan::vec4& v) : min(v.x, v.y), max(v.z, v.w) {}
+    constexpr rect_t(f32_t x1, f32_t y1, f32_t x2, f32_t y2) : min(x1, y1), max(x2, y2) {}
+
+    constexpr fan::vec2 get_center() const { return (min + max) * 0.5f; }
+    constexpr fan::vec2 get_size() const { return max - min; }
+    constexpr f32_t get_width() const { return max.x - min.x; }
+    constexpr f32_t get_height() const { return max.y - min.y; }
+    constexpr f32_t get_area() const { return get_width() * get_height(); }
+    constexpr fan::vec2 get_tl() const { return min; }
+    constexpr fan::vec2 get_tr() const { return { max.x, min.y }; }
+    constexpr fan::vec2 get_bl() const { return { min.x, max.y }; }
+    constexpr fan::vec2 get_br() const { return max; }
+    // the far edges are outside
+    constexpr bool contains(const fan::vec2& p) const { return p.x >= min.x && p.y >= min.y && p.x < max.x && p.y < max.y; }
+    constexpr bool contains(const rect_t& r) const { return r.min >= min && r.max <= max; }
+    constexpr bool overlaps(const rect_t& r) const { return r.min < max && r.max > min; }
+    constexpr void add(const fan::vec2& p) { add({ p, p }); }
+    constexpr void add(const rect_t& r) {
+      min = min.min(r.min);
+      max = max.max(r.max);
+    }
+    constexpr void expand(const fan::vec2& by) {
+      min -= by;
+      max += by;
+    }
+    constexpr void translate(const fan::vec2& by) {
+      min += by;
+      max += by;
+    }
+    // can turn inside out when they don't overlap
+    constexpr void clip_with(const rect_t& r) {
+      min = min.max(r.min);
+      max = max.min(r.max);
+    }
+    constexpr void clip_with_full(const rect_t& r) {
+      min = min.clamp(r.min, r.max);
+      max = max.clamp(r.min, r.max);
+    }
+    constexpr bool is_inverted() const { return min.x > max.x || min.y > max.y; }
+    constexpr fan::vec4 to_vec4() const { return { min.x, min.y, max.x, max.y }; }
+
+    fan::vec2 min = 0, max = 0;
+  };
+}
+
 export namespace std {
   template <fan::is_vector V>
   struct hash<V> {

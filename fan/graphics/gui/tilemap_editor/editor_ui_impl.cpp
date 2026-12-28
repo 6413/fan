@@ -43,7 +43,7 @@ namespace fan::graphics::gui::tilemap_editor::ui {
     screen_pos.y -= text_size.y * 0.5f;
     screen_pos = screen_pos.floor();
 
-    draw_list->AddText(fan::vec2(screen_pos.x, screen_pos.y), fan::color(255, 255, 255, 200).get_gui_color(), display_id.c_str());
+    draw_list->add_text(fan::vec2(screen_pos.x, screen_pos.y), fan::color(255, 255, 255, 200).get_gui_color(), display_id.c_str());
     fan::graphics::gui::pop_font();
   }
 
@@ -52,7 +52,7 @@ namespace fan::graphics::gui::tilemap_editor::ui {
     auto v = fan::graphics::ctx()->viewport_get(fan::graphics::ctx(), editor.render_view->viewport);
     fan::vec2 clip_min(v.position.x, v.position.y);
     fan::vec2 clip_max(v.position.x + v.size.x, v.position.y + v.size.y);
-    draw_list->PushClipRect(fan::vec2(clip_min.x, clip_min.y), fan::vec2(clip_max.x, clip_max.y), true);
+    draw_list->push_clip_rect(fan::vec2(clip_min.x, clip_min.y), fan::vec2(clip_max.x, clip_max.y), true);
 
     f32_t base_font_size = 14.0f;
     f32_t zoom = fan::graphics::camera_get_zoom(editor.render_view->camera);
@@ -63,7 +63,7 @@ namespace fan::graphics::gui::tilemap_editor::ui {
     for (auto& depth_pair : editor.physics_shapes) {
       for (auto& shape : depth_pair.second) draw_id_label(shape.id, shape.visual.get_position(), base_font_size, zoom, editor.render_view, draw_list);
     }
-    draw_list->PopClipRect();
+    draw_list->pop_clip_rect();
   }
 
   bool handle_editor_window(fte_t& editor, fan::vec2& editor_size) {
@@ -444,14 +444,14 @@ namespace fan::graphics::gui::tilemap_editor::ui {
           image_size = node_size / max_node_size * cell_size;
         }
         fan::vec2 image_pos = cursor_pos_global + (sprite_size - image_size) / 2.f;
-        draw_list->AddImage((fan::graphics::gui::texture_id_t)fan::graphics::image_get_handle(node.ti.image), fan::vec2(image_pos.x, image_pos.y), fan::vec2(image_pos.x + image_size.x, image_pos.y + image_size.y), fan::vec2(uv0.x, uv0.y), fan::vec2(uv1.x, uv1.y));
+        draw_list->add_image((fan::graphics::gui::texture_id_t)fan::graphics::image_get_handle(node.ti.image), fan::vec2(image_pos.x, image_pos.y), fan::vec2(image_pos.x + image_size.x, image_pos.y + image_size.y), fan::vec2(uv0.x, uv0.y), fan::vec2(uv1.x, uv1.y));
 
         if (editor.current_image_indices.find(grid_index) != editor.current_image_indices.end()) {
-          draw_list->AddRect(fan::vec2(cursor_pos_global.x, cursor_pos_global.y), fan::vec2(cursor_pos_global.x + sprite_size.x, cursor_pos_global.y + sprite_size.y), 0xff0077ff, 0, 0, 1);
+          draw_list->add_rect(fan::vec2(cursor_pos_global.x, cursor_pos_global.y), fan::vec2(cursor_pos_global.x + sprite_size.x, cursor_pos_global.y + sprite_size.y), 0xff0077ff, 0, 0, 1);
         }
 
         if (!is_selecting && fan::math::d2::aabb_point_inside(cursor_pos_global, fan::graphics::gui::get_mouse_pos() - sprite_size / 2, sprite_size / 2)) {
-          draw_list->AddRect(fan::vec2(cursor_pos_global.x, cursor_pos_global.y), fan::vec2(cursor_pos_global.x + sprite_size.x, cursor_pos_global.y + sprite_size.y), 0xff0077ff, 0, 0, 3);
+          draw_list->add_rect(fan::vec2(cursor_pos_global.x, cursor_pos_global.y), fan::vec2(cursor_pos_global.x + sprite_size.x, cursor_pos_global.y + sprite_size.y), 0xff0077ff, 0, 0, 3);
         }
 
         bool is_mouse_hovered = fan::graphics::gui::is_item_hovered(fan::graphics::gui::hovered_flags_rect_only);
@@ -488,7 +488,7 @@ namespace fan::graphics::gui::tilemap_editor::ui {
         selection_end = fan::graphics::gui::get_mouse_pos();
         fan::vec2 max_rect_draw_adjusted = max_rect_draw + sprite_size;
         max_rect_draw_adjusted = max_rect_draw_adjusted.min(initial_pos + cursor_grid * sprite_size + sprite_size);
-        if (min_rect != (std::uint32_t)~0 && max_rect != -1) draw_list->AddRect(fan::vec2(min_rect_draw.x, min_rect_draw.y), fan::vec2(max_rect_draw_adjusted.x, max_rect_draw_adjusted.y), 0xff0077ff);
+        if (min_rect != (std::uint32_t)~0 && max_rect != -1) draw_list->add_rect(fan::vec2(min_rect_draw.x, min_rect_draw.y), fan::vec2(max_rect_draw_adjusted.x, max_rect_draw_adjusted.y), 0xff0077ff);
         if (is_left_mouse_button_released) {
           is_selecting = false;
           min_rect = (std::uint32_t)~0;

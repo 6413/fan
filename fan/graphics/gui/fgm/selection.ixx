@@ -59,7 +59,7 @@ export namespace fan::graphics::editor {
       }
 
       if (!all_segments) {
-        draw_list->AddRect(rect_min, rect_max, fan::color(1.f, 0.5f, 0.f, 1.f).get_gui_color(), 0.0f, 0, 2.0f);
+        draw_list->add_rect(rect_min, rect_max, fan::color(1.f, 0.5f, 0.f, 1.f).get_gui_color(), 0.0f, 0, 2.0f);
       }
 
       gui::push_id("shape_drag");
@@ -164,8 +164,8 @@ export namespace fan::graphics::editor {
           bool is_active = gui::is_item_active();
 
           auto handle_color = is_active ? fan::color(1.f, 0.f, 0.f, 1.f) : (is_hovered ? fan::color(1.f, 0.8f, 0.f, 1.f) : fan::color(1.f, 1.f, 1.f, 1.f));
-          draw_list->AddRectFilled(screen_hp - handle_size, screen_hp + handle_size, handle_color.get_gui_color());
-          draw_list->AddRect(screen_hp - handle_size, screen_hp + handle_size, fan::colors::black.get_gui_color());
+          draw_list->add_rect_filled(screen_hp - handle_size, screen_hp + handle_size, handle_color.get_gui_color());
+          draw_list->add_rect(screen_hp - handle_size, screen_hp + handle_size, fan::colors::black.get_gui_color());
 
           if (is_active) {
             if (active_handle != i) {

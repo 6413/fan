@@ -16,16 +16,20 @@ module;
 
 module fan.graphics.gui.core;
 
+import std;
+
+namespace fan::graphics::gui::core {
+
 #if defined(__EMSCRIPTEN__)
 
-// gui.vert and gui.frag in WebGPU's language: change them together
-static const char shader[] = R"(
-struct Screen { scale: vec2f, offset: vec2f };
-@group(0) @binding(0) var<uniform> screen: Screen;
+  // gui.vert and gui.frag in WebGPU's language: change them together
+  static const char shader[] = R"(
+struct screen_t { scale: vec2f, offset: vec2f };
+@group(0) @binding(0) var<uniform> screen: screen_t;
 @group(0) @binding(1) var smooth_: sampler;
 @group(1) @binding(0) var picture: texture_2d<f32>;
 
-struct Corner {
+struct corner_t {
   @builtin(position) position: vec4f,
   @location(0) color: vec4f,
   @location(1) uv: vec2f,
@@ -35,11 +39,11 @@ struct Corner {
 };
 
 @vertex
-fn vertex(@builtin(vertex_index) i: u32, @location(0) a: vec4f, @location(1) b: vec4f, @location(2) u: vec4f, @location(3) c: vec4u) -> Corner {
+fn vertex(@builtin(vertex_index) i: u32, @location(0) a: vec4f, @location(1) b: vec4f, @location(2) u: vec4f, @location(3) c: vec4u) -> corner_t {
   let right = (i & 1u) != 0u;
   let low = (i & 2u) != 0u;
   var pos: vec2f;
-  var o: Corner;
+  var o: corner_t;
   o.color = unpack4x8unorm(c.x);
   o.uv = vec2f(0.0);
   o.local = vec2f(0.0);
@@ -82,17 +86,17 @@ fn correct(a: vec3f, color: vec3f) -> vec3f {
   let light = clamp(dot(color, vec3f(0.30, 0.59, 0.11)), 0.0, 1.0);
   return mix(1.0 - pow(1.0 - a, g), pow(a, g), light);
 }
-fn box_edge(o: Corner) -> f32 {
+fn box_edge(o: corner_t) -> f32 {
   let corner = select(0u, 1u, o.local.x > 0.0) + select(0u, 2u, o.local.y > 0.0);
   let radius = select(0.0, o.data.z, ((o.kind >> (8u + corner)) & 1u) != 0u);
   let q = abs(o.local) - o.data.xy + radius;
   return select(length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - radius, max(q.x, q.y), radius == 0.0);
 }
-fn texel(o: Corner) -> vec4f {
+fn texel(o: corner_t) -> vec4f {
   let letter = (o.kind & 32u) != 0u;
   return textureSample(picture, smooth_, select(o.uv, o.uv / vec2f(textureDimensions(picture)), letter));
 }
-fn covered(o: Corner) -> vec4f {
+fn covered(o: corner_t) -> vec4f {
   var c = o.color;
   let shape = o.kind & 15u;
   if (shape == 1u) {
@@ -110,20 +114,20 @@ fn textured(kind: u32, c: vec4f, t: vec4f) -> vec4f {
   return c;
 }
 )";
-static const char shader_plain[] = R"(
+  static const char shader_plain[] = R"(
 @fragment
-fn fragment(o: Corner) -> @location(0) vec4f {
+fn fragment(o: corner_t) -> @location(0) vec4f {
   let t = texel(o);
   return textured(o.kind, covered(o), t);
 }
 )";
-static const char shader_subpixel[] = R"(
-struct Out { @location(0) @blend_src(0) color: vec4f, @location(0) @blend_src(1) blend: vec4f };
+  static const char shader_subpixel[] = R"(
+struct out_t { @location(0) @blend_src(0) color: vec4f, @location(0) @blend_src(1) blend: vec4f };
 @fragment
-fn fragment(o: Corner) -> Out {
+fn fragment(o: corner_t) -> out_t {
   let t = texel(o);
   let c = covered(o);
-  var out: Out;
+  var out: out_t;
   if ((o.kind & 160u) == 32u && t.a <= 0.5 / 255.0) {
     var cover = clamp(t.rgb, vec3f(0.0), vec3f(1.0));
     if ((o.kind & 64u) != 0u) { cover = vec3f((cover.r + cover.g + cover.b) / 3.0); }
@@ -139,119 +143,132 @@ fn fragment(o: Corner) -> Out {
 }
 )";
 
-EM_JS(int, fan_wgpu_dual_source, (WGPUDevice device), {
-    return WebGPU.mgrDevice.get(device).features.has('dual-source-blending') ? 1 : 0;
-});
-// by hand: emscripten's webgpu.h has no name for the blend factors of a second colour
-EM_JS(WGPURenderPipeline, fan_wgpu_gui_pipeline, (WGPUDevice id, WGPUPipelineLayout layout, const char* code, int format, int subpixel), {
-    const device = WebGPU.mgrDevice.get(id);
-    const module = device.createShaderModule({ code: UTF8ToString(code) });
-    return WebGPU.mgrRenderPipeline.create(device.createRenderPipeline({
-        layout: WebGPU.mgrPipelineLayout.get(layout),
-        vertex: { module, entryPoint: 'vertex', buffers: [{ arrayStride: 64, stepMode: 'instance', attributes: [
-            { format: 'float32x4', offset: 0, shaderLocation: 0 }, { format: 'float32x4', offset: 16, shaderLocation: 1 },
-            { format: 'float32x4', offset: 32, shaderLocation: 2 }, { format: 'uint32x4', offset: 48, shaderLocation: 3 }] }] },
-        primitive: { topology: 'triangle-strip' },
-        fragment: { module, entryPoint: 'fragment', targets: [{ format: WebGPU.TextureFormat[format], blend: {
-            color: { operation: 'add', srcFactor: subpixel ? 'src1' : 'src-alpha', dstFactor: subpixel ? 'one-minus-src1' : 'one-minus-src-alpha' },
-            alpha: { operation: 'add', srcFactor: 'one', dstFactor: subpixel ? 'one-minus-src1-alpha' : 'one-minus-src-alpha' } } }] }
-    }));
-});
-static_assert(sizeof(ImDrawShape) == 64, "the layout in fan_wgpu_gui_pipeline");
+  EM_JS(int, fan_wgpu_dual_source, (WGPUDevice device),
+    { return WebGPU.mgrDevice.get(device).features.has('dual-source-blending') ? 1 : 0; });
+  // by hand: emscripten's webgpu.h has no name for the blend factors of a second colour
+  EM_JS(WGPURenderPipeline, fan_wgpu_gui_pipeline,
+    (WGPUDevice id, WGPUPipelineLayout layout, const char* code, int format, int subpixel), {
+      const device = WebGPU.mgrDevice.get(id);
+      const module = device.createShaderModule({code : UTF8ToString(code)});
+      return WebGPU.mgrRenderPipeline.create(device.createRenderPipeline({
+        layout : WebGPU.mgrPipelineLayout.get(layout),
+        vertex : {
+          module,
+          entryPoint : 'vertex',
+          buffers : [ {
+            arrayStride : 64,
+            stepMode : 'instance',
+            attributes : [
+              {format : 'float32x4', offset : 0, shaderLocation : 0}, {format : 'float32x4', offset : 16, shaderLocation : 1},
+              {format : 'float32x4', offset : 32, shaderLocation : 2}, {format : 'uint32x4', offset : 48, shaderLocation : 3}
+            ]
+          } ]
+        },
+        primitive : {topology : 'triangle-strip'},
+        fragment : {
+          module,
+          entryPoint : 'fragment',
+          targets : [ {
+            format : WebGPU.TextureFormat[format],
+            blend : {
+              color : {
+                operation : 'add',
+                srcFactor : subpixel ? 'src1' : 'src-alpha',
+                dstFactor : subpixel ? 'one-minus-src1' : 'one-minus-src-alpha'
+              },
+              alpha :
+                {operation : 'add', srcFactor : 'one', dstFactor : subpixel ? 'one-minus-src1-alpha' : 'one-minus-src-alpha'}
+            }
+          } ]
+        }
+      }));
+    });
+  static_assert(sizeof(draw_shape_t) == 64, "the layout in fan_wgpu_gui_pipeline");
 
-static struct WgpuState
-{
-    WGPUDevice          Device;
-    WGPUQueue           Queue;
-    WGPURenderPipeline  Pipeline;
-    WGPUBindGroupLayout PictureLayout;
-    WGPUBuffer          Screen, Shapes;
-    int                 ShapesMost;
-    WGPUBindGroup       Common, Letters;
-    WGPUTexture         Atlas;
-    WGPUTextureView     AtlasView;
-    int                 AtlasHeight;
-    ImGuiStorage        Pictures;           // bind groups by texture view
-    ImVector<ImDrawShape> All;
-} w;
+  static struct wgpu_state_t {
+    WGPUDevice device;
+    WGPUQueue queue;
+    WGPURenderPipeline pipeline;
+    WGPUBindGroupLayout picture_layout;
+    WGPUBuffer screen, shapes;
+    int shapes_most;
+    WGPUBindGroup common, letters;
+    WGPUTexture atlas;
+    WGPUTextureView atlas_view;
+    int atlas_height;
+    storage_t pictures; // bind groups by texture view
+    vector_t<draw_shape_t> all;
+  } w;
 
-static const ImTextureID letters_id = (ImTextureID)1;       // stays when the atlas grows: shapes of this frame name it already
+  static const texture_id_t letters_id = (texture_id_t)1; // stays when the atlas grows: shapes of this frame name it already
 
-static bool dual_source = false;
-void GuiWgpuCheck(WGPUDevice device) { dual_source = fan_wgpu_dual_source(device) != 0; }
-bool GuiWgpuHasSubpixelText() { return dual_source; }
+  static bool dual_source = false;
+  void wgpu_check(WGPUDevice device) { dual_source = fan_wgpu_dual_source(device) != 0; }
+  bool wgpu_has_subpixel_text() { return dual_source; }
 
-static WGPUBindGroup bind_picture(WGPUTextureView view)
-{
+  static WGPUBindGroup bind_picture(WGPUTextureView view) {
     WGPUBindGroupEntry entry = {};
     entry.textureView = view;
     WGPUBindGroupDescriptor desc = {};
-    desc.layout = w.PictureLayout;
+    desc.layout = w.picture_layout;
     desc.entryCount = 1;
     desc.entries = &entry;
-    return wgpuDeviceCreateBindGroup(w.Device, &desc);
-}
+    return wgpuDeviceCreateBindGroup(w.device, &desc);
+  }
 
-static void make_atlas(int width, int height)
-{
-    if (w.Atlas)
-    {
-        wgpuBindGroupRelease(w.Letters);
-        wgpuTextureViewRelease(w.AtlasView);
-        wgpuTextureRelease(w.Atlas);
+  static void make_atlas(int width, int height) {
+    if (w.atlas) {
+      wgpuBindGroupRelease(w.letters);
+      wgpuTextureViewRelease(w.atlas_view);
+      wgpuTextureRelease(w.atlas);
     }
     WGPUTextureDescriptor desc = {};
     desc.dimension = WGPUTextureDimension_2D;
-    desc.size = { (uint32_t)width, (uint32_t)height, 1 };
+    desc.size = {(uint32_t)width, (uint32_t)height, 1};
     desc.sampleCount = desc.mipLevelCount = 1;
     desc.format = WGPUTextureFormat_RGBA8Unorm;
     desc.usage = WGPUTextureUsage_CopyDst | WGPUTextureUsage_TextureBinding;
-    w.Atlas = wgpuDeviceCreateTexture(w.Device, &desc);
-    w.AtlasView = wgpuTextureCreateView(w.Atlas, NULL);
-    w.Letters = bind_picture(w.AtlasView);
-}
+    w.atlas = wgpuDeviceCreateTexture(w.device, &desc);
+    w.atlas_view = wgpuTextureCreateView(w.atlas, NULL);
+    w.letters = bind_picture(w.atlas_view);
+  }
 
-static void update_atlas()      // what is new in it
-{
-    ImFontAtlas* atlas = ImGui::GetIO().Fonts;
-    if (atlas->Height == 0)
-        return;
-    if (atlas->Height != w.AtlasHeight)
-    {
-        make_atlas(ImFontAtlas::Width, atlas->Height);
-        w.AtlasHeight = atlas->Height;
-        atlas->DirtyMinX = atlas->DirtyMinY = 0;
-        atlas->DirtyMaxX = ImFontAtlas::Width;
-        atlas->DirtyMaxY = atlas->Height;
+  static void update_atlas() // what is new in it
+  {
+    font_atlas_t* atlas = get_io().Fonts;
+    if (atlas->height == 0) { return; }
+    if (atlas->height != w.atlas_height) {
+      make_atlas(font_atlas_t::width, atlas->height);
+      w.atlas_height = atlas->height;
+      atlas->dirty_min_x = atlas->dirty_min_y = 0;
+      atlas->dirty_max_x = font_atlas_t::width;
+      atlas->dirty_max_y = atlas->height;
     }
-    const int x = atlas->DirtyMinX, y = atlas->DirtyMinY, width = atlas->DirtyMaxX - x, height = atlas->DirtyMaxY - y;
-    if (width <= 0 || height <= 0)
-        return;
+    const int x = atlas->dirty_min_x, y = atlas->dirty_min_y, width = atlas->dirty_max_x - x, height = atlas->dirty_max_y - y;
+    if (width <= 0 || height <= 0) { return; }
     WGPUImageCopyTexture to = {};
-    to.texture = w.Atlas;
-    to.origin = { (uint32_t)x, (uint32_t)y, 0 };
+    to.texture = w.atlas;
+    to.origin = {(uint32_t)x, (uint32_t)y, 0};
     to.aspect = WGPUTextureAspect_All;
     WGPUTextureDataLayout layout = {};
-    layout.bytesPerRow = ImFontAtlas::Width * 4;
+    layout.bytesPerRow = font_atlas_t::width * 4;
     layout.rowsPerImage = height;
-    const WGPUExtent3D size = { (uint32_t)width, (uint32_t)height, 1 };
-    const size_t bytes = ((size_t)(height - 1) * ImFontAtlas::Width + width) * 4;
-    wgpuQueueWriteTexture(w.Queue, &to, atlas->Pixels + (size_t)y * ImFontAtlas::Width + x, bytes, &layout, &size);
-    atlas->DirtyMinX = atlas->DirtyMinY = atlas->DirtyMaxX = atlas->DirtyMaxY = 0;
-}
+    const WGPUExtent3D size = {(uint32_t)width, (uint32_t)height, 1};
+    const size_t bytes = ((size_t)(height - 1) * font_atlas_t::width + width) * 4;
+    wgpuQueueWriteTexture(w.queue, &to, atlas->pixels + (size_t)y * font_atlas_t::width + x, bytes, &layout, &size);
+    atlas->dirty_min_x = atlas->dirty_min_y = atlas->dirty_max_x = atlas->dirty_max_y = 0;
+  }
 
-static WGPUBuffer make_buffer(int size, WGPUBufferUsageFlags usage)
-{
+  static WGPUBuffer make_buffer(int size, WGPUBufferUsageFlags usage) {
     WGPUBufferDescriptor desc = {};
     desc.size = size;
     desc.usage = usage | WGPUBufferUsage_CopyDst;
-    return wgpuDeviceCreateBuffer(w.Device, &desc);
-}
+    return wgpuDeviceCreateBuffer(w.device, &desc);
+  }
 
-void GuiWgpuInit(WGPUDevice device, WGPUTextureFormat target)
-{
-    w.Device = device;
-    w.Queue = wgpuDeviceGetQueue(device);
+  void wgpu_init(WGPUDevice device, WGPUTextureFormat target) {
+    w.device = device;
+    w.queue = wgpuDeviceGetQueue(device);
 
     WGPUBindGroupLayoutEntry common[2] = {};
     common[0].visibility = WGPUShaderStage_Vertex;
@@ -270,17 +287,18 @@ void GuiWgpuInit(WGPUDevice device, WGPUTextureFormat target)
     layouts[0] = wgpuDeviceCreateBindGroupLayout(device, &desc);
     desc.entryCount = 1;
     desc.entries = &picture;
-    layouts[1] = w.PictureLayout = wgpuDeviceCreateBindGroupLayout(device, &desc);
+    layouts[1] = w.picture_layout = wgpuDeviceCreateBindGroupLayout(device, &desc);
     WGPUPipelineLayoutDescriptor layout_desc = {};
     layout_desc.bindGroupLayoutCount = 2;
     layout_desc.bindGroupLayouts = layouts;
     WGPUPipelineLayout layout = wgpuDeviceCreatePipelineLayout(device, &layout_desc);
 
     const bool subpixel = dual_source;
-    ImVector<char> code;
-    ImGui::AppendF(&code, "%s%s%s", subpixel ? "enable dual_source_blending;\n" : "", shader, subpixel ? shader_subpixel : shader_plain);
+    vector_t<char> code;
+    append_f(
+      &code, "%s%s%s", subpixel ? "enable dual_source_blending;\n" : "", shader, subpixel ? shader_subpixel : shader_plain);
     code.push_back(0);
-    w.Pipeline = fan_wgpu_gui_pipeline(device, layout, code.Data, (int)target, subpixel);
+    w.pipeline = fan_wgpu_gui_pipeline(device, layout, code.data, (int)target, subpixel);
     wgpuPipelineLayoutRelease(layout);
 
     WGPUSamplerDescriptor sampler_desc = {};
@@ -290,9 +308,9 @@ void GuiWgpuInit(WGPUDevice device, WGPUTextureFormat target)
     sampler_desc.lodMaxClamp = 32.0f;
     sampler_desc.maxAnisotropy = 1;
     WGPUSampler sampler = wgpuDeviceCreateSampler(device, &sampler_desc);
-    w.Screen = make_buffer(16, WGPUBufferUsage_Uniform);
+    w.screen = make_buffer(16, WGPUBufferUsage_Uniform);
     WGPUBindGroupEntry entries[2] = {};
-    entries[0].buffer = w.Screen;
+    entries[0].buffer = w.screen;
     entries[0].size = 16;
     entries[1].binding = 1;
     entries[1].sampler = sampler;
@@ -300,102 +318,91 @@ void GuiWgpuInit(WGPUDevice device, WGPUTextureFormat target)
     group.layout = layouts[0];
     group.entryCount = 2;
     group.entries = entries;
-    w.Common = wgpuDeviceCreateBindGroup(device, &group);
+    w.common = wgpuDeviceCreateBindGroup(device, &group);
     wgpuSamplerRelease(sampler);
     wgpuBindGroupLayoutRelease(layouts[0]);
 
     make_atlas(1, 1);
-    ImGui::GetIO().Fonts->SetTexID(letters_id);
-    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
-}
+    get_io().Fonts->set_tex_id(letters_id);
+    get_io().BackendFlags |= backend_flags_renderer_has_vtx_offset;
+  }
 
-void GuiWgpuShutdown()
-{
-    for (auto& p : w.Pictures.Data)
-        wgpuBindGroupRelease((WGPUBindGroup)p.P);
-    wgpuBindGroupRelease(w.Letters);
-    wgpuTextureViewRelease(w.AtlasView);
-    wgpuTextureRelease(w.Atlas);
-    wgpuBindGroupRelease(w.Common);
-    wgpuBufferRelease(w.Screen);
-    if (w.Shapes)
-        wgpuBufferRelease(w.Shapes);
-    wgpuRenderPipelineRelease(w.Pipeline);
-    wgpuBindGroupLayoutRelease(w.PictureLayout);
-    wgpuQueueRelease(w.Queue);
-    w.~WgpuState();
-    new (ImNewWrapper(), &w) WgpuState();
-}
+  void wgpu_shutdown() {
+    for (auto& p : w.pictures.data) { wgpuBindGroupRelease((WGPUBindGroup)p.P); }
+    wgpuBindGroupRelease(w.letters);
+    wgpuTextureViewRelease(w.atlas_view);
+    wgpuTextureRelease(w.atlas);
+    wgpuBindGroupRelease(w.common);
+    wgpuBufferRelease(w.screen);
+    if (w.shapes) { wgpuBufferRelease(w.shapes); }
+    wgpuRenderPipelineRelease(w.pipeline);
+    wgpuBindGroupLayoutRelease(w.picture_layout);
+    wgpuQueueRelease(w.queue);
+    w.~wgpu_state_t();
+    std::construct_at(&w);
+  }
 
-void GuiWgpuRender(ImDrawData* data, WGPURenderPassEncoder pass)
-{
-    const ImVec2 scale = data->FramebufferScale, off = data->DisplayPos;
+  void wgpu_render(draw_data_t* data, WGPURenderPassEncoder pass) {
+    const fan::vec2 scale = data->framebuffer_scale, off = data->display_pos;
     const float width = data->DisplaySize.x * scale.x, height = data->DisplaySize.y * scale.y;
-    if (width < 1.0f || height < 1.0f || data->TotalShapes == 0)
-        return;
+    if (width < 1.0f || height < 1.0f || data->total_shapes == 0) { return; }
     update_atlas();
-    if (w.ShapesMost < data->TotalShapes)
-    {
-        if (w.Shapes)
-            wgpuBufferRelease(w.Shapes);        // the browser keeps it until the frames before are done
-        w.ShapesMost = data->TotalShapes + data->TotalShapes / 2 + 1024;
-        w.Shapes = make_buffer(w.ShapesMost * (int)sizeof(ImDrawShape), WGPUBufferUsage_Vertex);
+    if (w.shapes_most < data->total_shapes) {
+      if (w.shapes) {
+        wgpuBufferRelease(w.shapes); // the browser keeps it until the frames before are done
+      }
+      w.shapes_most = data->total_shapes + data->total_shapes / 2 + 1024;
+      w.shapes = make_buffer(w.shapes_most * (int)sizeof(draw_shape_t), WGPUBufferUsage_Vertex);
     }
-    w.All.resize(0);
-    w.All.reserve(data->TotalShapes);
-    for (ImDrawList* list : data->CmdLists)
-    {
-        const int at = w.All.Size;
-        w.All.resize(at + list->Shapes.Size);
-        if (list->Shapes.Size)
-            memcpy((void*)(w.All.Data + at), list->Shapes.Data, (size_t)list->Shapes.size_in_bytes());
+    w.all.resize(0);
+    w.all.reserve(data->total_shapes);
+    for (draw_list_t* list : data->cmd_lists) {
+      const int at = w.all.size;
+      w.all.resize(at + list->shapes.size);
+      if (list->shapes.size) { memcpy((void*)(w.all.data + at), list->shapes.data, (size_t)list->shapes.size_in_bytes()); }
     }
-    wgpuQueueWriteBuffer(w.Queue, w.Shapes, 0, w.All.Data, (size_t)w.All.Size * sizeof(ImDrawShape));
-    const float screen[4] = { 2.0f / data->DisplaySize.x, -2.0f / data->DisplaySize.y, -1.0f - off.x * 2.0f / data->DisplaySize.x, 1.0f + off.y * 2.0f / data->DisplaySize.y };
-    wgpuQueueWriteBuffer(w.Queue, w.Screen, 0, screen, sizeof(screen));
+    wgpuQueueWriteBuffer(w.queue, w.shapes, 0, w.all.data, (size_t)w.all.size * sizeof(draw_shape_t));
+    const float screen[4] = {2.0f / data->DisplaySize.x, -2.0f / data->DisplaySize.y, -1.0f - off.x * 2.0f / data->DisplaySize.x,
+      1.0f + off.y * 2.0f / data->DisplaySize.y};
+    wgpuQueueWriteBuffer(w.queue, w.screen, 0, screen, sizeof(screen));
 
     WGPUBindGroup bound = NULL;
     auto begin = [&] {
-        wgpuRenderPassEncoderSetViewport(pass, 0, 0, width, height, 0, 1);
-        wgpuRenderPassEncoderSetPipeline(pass, w.Pipeline);
-        wgpuRenderPassEncoderSetVertexBuffer(pass, 0, w.Shapes, 0, (uint64_t)w.All.Size * sizeof(ImDrawShape));
-        wgpuRenderPassEncoderSetBindGroup(pass, 0, w.Common, 0, NULL);
-        bound = NULL;
+      wgpuRenderPassEncoderSetViewport(pass, 0, 0, width, height, 0, 1);
+      wgpuRenderPassEncoderSetPipeline(pass, w.pipeline);
+      wgpuRenderPassEncoderSetVertexBuffer(pass, 0, w.shapes, 0, (uint64_t)w.all.size * sizeof(draw_shape_t));
+      wgpuRenderPassEncoderSetBindGroup(pass, 0, w.common, 0, NULL);
+      bound = NULL;
     };
     begin();
     int first = 0;
-    for (ImDrawList* list : data->CmdLists)
-    {
-        for (const ImDrawCmd& cmd : list->CmdBuffer)
-        {
-            if (cmd.UserCallback)
-            {
-                if (cmd.UserCallback != ImDrawCallback_ResetRenderState)
-                    cmd.UserCallback(list, &cmd);
-                begin();
-                continue;
-            }
-            // edges are rounded, not sizes: on a zoomed page a clip ended a row before the next began, a line through the window
-            const uint32_t x0 = (uint32_t)(ImClamp((cmd.ClipRect.x - off.x) * scale.x, 0.0f, width) + 0.5f), y0 = (uint32_t)(ImClamp((cmd.ClipRect.y - off.y) * scale.y, 0.0f, height) + 0.5f);
-            const uint32_t x1 = (uint32_t)ImMin(ImClamp((cmd.ClipRect.z - off.x) * scale.x, 0.0f, width) + 0.5f, ImFloor(width)), y1 = (uint32_t)ImMin(ImClamp((cmd.ClipRect.w - off.y) * scale.y, 0.0f, height) + 0.5f, ImFloor(height));
-            if (x1 <= x0 || y1 <= y0)
-                continue;
-            WGPUBindGroup picture = w.Letters;
-            const ImTextureID id = cmd.GetTexID();
-            if (id != letters_id && id != 0)
-            {
-                void** known = w.Pictures.GetVoidPtrRef(ImHashData(&id, sizeof(id)), NULL);
-                if (!*known)
-                    *known = bind_picture((WGPUTextureView)id);
-                picture = (WGPUBindGroup)*known;
-            }
-            if (picture != bound)
-                wgpuRenderPassEncoderSetBindGroup(pass, 1, picture, 0, NULL);
-            bound = picture;
-            wgpuRenderPassEncoderSetScissorRect(pass, x0, y0, x1 - x0, y1 - y0);
-            wgpuRenderPassEncoderDraw(pass, 4, cmd.ElemCount, 0, first + cmd.FirstShape);
+    for (draw_list_t* list : data->cmd_lists) {
+      for (const draw_cmd_t& cmd : list->cmd_buffer) {
+        if (cmd.user_callback) {
+          if (cmd.user_callback != draw_callback_reset_render_state) { cmd.user_callback(list, &cmd); }
+          begin();
+          continue;
         }
-        first += list->Shapes.Size;
+        // edges are rounded, not sizes: on a zoomed page a clip ended a row before the next began, a line through the window
+        const uint32_t x0 = (uint32_t)(clamp_of((cmd.clip_rect.x - off.x) * scale.x, 0.0f, width) + 0.5f),
+                       y0 = (uint32_t)(clamp_of((cmd.clip_rect.y - off.y) * scale.y, 0.0f, height) + 0.5f);
+        const uint32_t x1 = (uint32_t)min_of(clamp_of((cmd.clip_rect.z - off.x) * scale.x, 0.0f, width) + 0.5f, floor(width)),
+                       y1 = (uint32_t)min_of(clamp_of((cmd.clip_rect.w - off.y) * scale.y, 0.0f, height) + 0.5f, floor(height));
+        if (x1 <= x0 || y1 <= y0) { continue; }
+        WGPUBindGroup picture = w.letters;
+        const texture_id_t id = cmd.get_tex_id();
+        if (id != letters_id && id != 0) {
+          void** known = w.pictures.get_void_ptr_ref(hash_data(&id, sizeof(id)), NULL);
+          if (!*known) { *known = bind_picture((WGPUTextureView)id); }
+          picture = (WGPUBindGroup)*known;
+        }
+        if (picture != bound) { wgpuRenderPassEncoderSetBindGroup(pass, 1, picture, 0, NULL); }
+        bound = picture;
+        wgpuRenderPassEncoderSetScissorRect(pass, x0, y0, x1 - x0, y1 - y0);
+        wgpuRenderPassEncoderDraw(pass, 4, cmd.elem_count, 0, first + cmd.first_shape);
+      }
+      first += list->shapes.size;
     }
-}
+  }
 #endif
+}

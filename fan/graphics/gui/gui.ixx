@@ -17,7 +17,7 @@ import std;
   import fan.time;
   import fan.types.vector;
   import fan.types.color;
-  
+
   import fan.types.compile_time_string;
   import fan.event;
 
@@ -29,7 +29,7 @@ import std;
   import fan.graphics.gui.base;
   import fan.graphics.loco;
   import fan.console;
-  
+
   import fan.formatter; // todo REMOVE
   import fan.graphics.common_types;
   import fan.log_dispatcher;
@@ -43,7 +43,6 @@ import std;
   import fan.graphics.voxel;
 #endif
 
-
 #if defined(FAN_GUI)
 
 export namespace fan {
@@ -53,16 +52,8 @@ export namespace fan {
     return *(fan::console_t*)fan::graphics::ctx().console;
   }
 
-  void printclnn(auto&&... values) {
-    g_console().print(fan::format_args(values...) + " ", 0);
-  }
-
   void printcl(auto&&... values) {
     g_console().print(fan::format_args(values...) + "\n", 0);
-  }
-
-  void printclnnh(int highlight, auto&&... values) {
-    g_console().print(fan::format_args(values...) + " ", highlight);
   }
 
   void printclh(int highlight, auto&&... values) {
@@ -82,7 +73,6 @@ export namespace fan::graphics::gui {
   fan::log_dispatcher_t default_logger();
 }
 
-
 export namespace fan::graphics::gui {
 
 #if !defined(__INTELLISENSE__)
@@ -92,7 +82,6 @@ export namespace fan::graphics::gui {
 
 #define fan_imgui_dragfloat(variable, speed, m_min, m_max) \
       fan_imgui_dragfloat_named(STRINGIFY(variable), variable, speed, m_min, m_max)
-
 
 #define fan_imgui_dragfloat1(variable, speed) \
       fan_imgui_dragfloat_named(STRINGIFY(variable), variable, speed, 0, 0)
@@ -128,8 +117,6 @@ export namespace fan::graphics::gui {
     imgui_element_t() = default;
     imgui_element_t(const std::function<void()>& lambda);
   };
-
-  const char* item_getter1(const std::vector<std::string>& items, int index);
 
   bool toggle_image_button(fan::str_view_t char_id, fan::graphics::image_t image, const fan::vec2& size, bool* toggle);
   bool toggle_image_button(image_t* images, std::uint32_t count, const fan::vec2& size, int* selectedIndex);
@@ -240,7 +227,6 @@ export namespace fan::graphics::gui {
     void init(const std::string& path);
 
     void clear_selection();
-    bool is_point_in_rect(const fan::vec2& point, const fan::vec2& rect_min, const fan::vec2& rect_max);
     void handle_rectangular_selection();
     void update_directory_cache();
 
@@ -310,8 +296,6 @@ export namespace fan::graphics::gui {
 
     particle_editor_t();
 
-    fan::graphics::shapes::particles_t::ri_t& get_ri();
-
     void render_menu();
     void render_settings();
     void render();
@@ -360,7 +344,6 @@ export namespace fan::graphics::gui {
 
 #endif
 
-
   struct dialogue_box_t {
     struct render_type_t {
       virtual void render(dialogue_box_t* This, std::uint16_t nr, const fan::vec2& window_size, f32_t wrap_width, f32_t line_spacing) = 0;
@@ -405,8 +388,6 @@ export namespace fan::graphics::gui {
 
     dialogue_box_t();
 
-    // 0-1
-    void set_cursor_position(const fan::vec2& pos);
     void set_indent(f32_t indent);
 
     fan::event::runv_t<drawable_nr_t> text_delayed(
@@ -420,7 +401,6 @@ export namespace fan::graphics::gui {
 
     // default width 80% of the window
     fan::event::runv_t<drawable_nr_t> separator(f32_t width = 0.8);
-
 
     int get_button_choice();
 
@@ -449,17 +429,6 @@ export namespace fan::graphics::gui {
 
     f32_t font_size = 24;
   };
-  // called inside window begin end
-  void animated_popup_window(
-    std::string_view popup_id,
-    const fan::vec2& popup_size,
-    const fan::vec2& start_pos,
-    const fan::vec2& target_pos,
-    bool trigger_popup,
-    std::function<void()> content_cb,
-    const f32_t anim_duration = 0.25f,
-    const f32_t hide_delay = 0.5f
-  );
 
   void text_partial_render(const std::string& text, std::size_t render_pos, f32_t wrap_width, f32_t line_spacing = 0);
 
@@ -475,8 +444,6 @@ export namespace fan::graphics::gui {
     fan::graphics::shape_t& shape,
     fan::str_view_t label
   );
-
-
 
   struct hex_editor_t {
     struct config_t {
@@ -575,14 +542,7 @@ export namespace fan::graphics::gui {
     gui::hex_editor<FAN_UNIQUE_CALL_PASS>("", p);
   }
 
-
 #if defined(FAN_3D)
-  bool terrain_noise_debug(
-    fan::graphics::terrain_noise_t& noise,
-    f32_t& block_size,
-    int& view_dist,
-    f32_t& move_speed
-  );
 #endif
 
   struct camera_controls_ranges_t {
@@ -604,7 +564,7 @@ export namespace fan::graphics::gui {
     f32_t friction_min = 0.f;
     f32_t friction_max = 30.f;
   };
-  
+
   template <FAN_UNIQUE_CALL>
   void camera_controls(
     const camera_controls_ranges_t& ranges = {},

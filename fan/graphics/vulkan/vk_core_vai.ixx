@@ -28,7 +28,6 @@ import std;
 import fan.types.matrix;
 import fan.types.fstring;
 import fan.types.color;
-import fan.types.compile_time_string;
 
 import fan.window;
 
@@ -37,7 +36,6 @@ import fan.memory;
 import fan.utility;
 import fan.print;
 import fan.print.error;
-import fan.graphics.image_load;
 import fan.graphics.common_context;
 
 export namespace fan {

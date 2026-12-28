@@ -508,7 +508,7 @@ export namespace fan {
 
       bool                     SwapChainRebuild = false;
       #if defined(FAN_GUI)
-      GuiVulkanWindow MainWindowData;
+      fan::graphics::gui::core::vulkan_window_t MainWindowData;
       std::uint32_t                 MinImageCount = 2;
       void ImGuiSetupVulkanWindow();
 

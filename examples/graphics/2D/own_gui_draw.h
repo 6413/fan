@@ -308,7 +308,7 @@ namespace own_gui {
       auto* list = gui::get_background_draw_list();
       auto picture = (gui::texture_id_t)fan::graphics::image_get_handle(atlas);
       for (auto& l : layers) for (const auto& q : l.quads) {
-        list->AddImage(picture, q.pos / density, (q.pos + q.size) / density, q.cut_at, q.cut_at + q.cut_size, q.color.get_gui_color());
+        list->add_image(picture, q.pos / density, (q.pos + q.size) / density, q.cut_at, q.cut_at + q.cut_size, q.color.get_gui_color());
         ++drawn;
       }
       touched = drawn;
