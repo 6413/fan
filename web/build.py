@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # web build of fan's gui layer: em++ build of the module closure of the given roots
 # usage: python3 web/build.py [app.cpp ...] [--release] [--fast] [--out=dir] [--shell=page.html] [--network] [--audio] [--threads] [--engine]
-#   [--title=name] [--args="what main gets"] [--modules=dir,dir] [--include=dir,dir] [--define=A,B=1] [--data=folder@/data,...] [--jobs=n] [--ldflags="..."]
+#   [--title=name] [--args="what main gets"] [--modules=dir,dir] [--include=dir,dir] [--define=A,B=1] [--data=folder@/data,...] [--fonts=Inter/a.ttf,...] [--jobs=n] [--ldflags="..."]
+# --fonts: more font files from fan's fonts folder that the page brings, for set_font_path
 # --fast: with --release, made to run fast instead of to be small
 # --network: fan.event and fan.network, needs web/openssl.sh once and fan's web_relay (fan.network.web_relay) to serve the page
 # --threads: std::thread, needs the page served with the headers for shared memory (web_relay sends them)
@@ -172,7 +173,7 @@ json.dump({p: [stamp(p), i] for p, i in imports.items()}, open(cache_path, 'w'))
 print(f'compiled after {time.time() - began:.0f} s')
 
 # link
-fonts = ['Rosehand/Rosehand-Regular.ttf', 'Rosehand/Rosehand-Bold.ttf', 'JetBrainsMono/JetBrainsMono-Regular.ttf'] + (['twemoji/twemoji.ttf'] if engine else [])
+fonts = ['Rosehand/Rosehand-Regular.ttf', 'Rosehand/Rosehand-Bold.ttf', 'JetBrainsMono/JetBrainsMono-Regular.ttf'] + (['twemoji/twemoji.ttf'] if engine else []) + [f for f in opts.get('fonts', '').split(',') if f]
 link = ['em++'] + common + objs + ['-o', os.path.join(out, 'index.js'), '-sALLOW_MEMORY_GROWTH=1', '-sENVIRONMENT=web',
   '-sEXIT_RUNTIME=0', '-lembind'] + sum((['--preload-file', f'{root}/fonts/{f}@/fonts/{f}'] for f in fonts), [])
 if network: link += [os.path.join(web_libs, 'lib/libcrypto.a'), '-lwebsocket.js', '-sEXPORTED_RUNTIME_METHODS=stringToNewUTF8']

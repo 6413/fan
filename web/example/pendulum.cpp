@@ -1,6 +1,7 @@
 // The live demo of the readme: a cart learns, while you watch, to swing two hanging rods up and keep them balanced.
 // examples/graphics/2D/double_pendulum.cpp is the desktop's, with its network drawn too. The learning is the same code.
 //   python3 web/build.py web/example/pendulum.cpp --release --fast --title="fan live demo" --out=build/pendulum
+//     --fonts=Inter/Inter_18pt-Regular.ttf,Inter/Inter_18pt-Bold.ttf
 #include <stddef.h>
 #include <stdint.h>
 
@@ -158,6 +159,10 @@ namespace {
 }
 
 int main() {
+  // small text in a page: a plain font, and grey letter edges as the browser's own text has
+  gui::set_font_path(gui::font::regular, "fonts/Inter/Inter_18pt-Regular.ttf");
+  gui::set_font_path(gui::font::bold, "fonts/Inter/Inter_18pt-Bold.ttf");
+  gui::set_font_subpixel(false);
   fan::graphics::engine_t engine;
   engine.get_clear_color() = fan::color::from_rgb(0x12161f);
   demo_t demo;
