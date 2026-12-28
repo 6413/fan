@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # web build of fan's gui layer: em++ build of the module closure of the given roots
-# usage: python3 web/build.py [app.cpp ...] [--release] [--fast] [--out=dir] [--shell=page.html] [--network] [--audio] [--threads] [--engine]
+# usage: python3 web/build.py [app.cpp ...] [--release] [--fast] [--out=dir] [--shell=page.html] [--network] [--audio] [--threads] [--engine] [--physics]
 #   [--title=name] [--args="what main gets"] [--modules=dir,dir] [--include=dir,dir] [--define=A,B=1] [--data=folder@/data,...] [--fonts=Inter/a.ttf,...] [--jobs=n] [--ldflags="..."]
 # --fonts: more font files from fan's fonts folder that the page brings, for set_font_path
 # --fast: with --release, made to run fast instead of to be small
@@ -10,6 +10,7 @@
 # --engine: a desktop program as it is: `import fan;`, all of it, drawn with the desktop's Vulkan code (fan/web/vulkan). Needs
 #   the Vulkan SDK, which translates the shaders (web/shaders.py), and shaders/compile.sh to have run,
 #   main and the threads it starts are real threads that may wait. C++ exceptions work. Includes --network and --audio
+# --physics: with --engine, fan's 2D physics (FAN_PHYSICS_2D on the desktop), needs web/box2d.sh once
 # --modules: folders with the program's own modules (.ixx). --data: files it finds at that path. What it saves in /data stays
 # --static: for a plain file server (GitHub Pages): web/isolate.js beside the page adds the headers threads need
 # --args: main's arguments, for --engine. What follows a # in the page's address is one more, at the end
@@ -29,11 +30,12 @@ roots = ['fan', 'fan.web.page'] if engine else ['fan.web'] # page: Vulkan on Web
 network = 'network' in opts or engine
 audio = 'audio' in opts or engine
 threads = 'threads' in opts or audio
+physics = 'physics' in opts
 jobs = int(opts.get('jobs', len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count() or 2))
 
 defines = ['FAN_WEB', 'FAN_WASM', 'FAN_WINDOW', 'FAN_GUI', 'FAN_JSON', 'STBI_NO_SIMD',
   'FAN_SOURCE_DIR="/"'] + (['NDEBUG', '_DEBUG=0'] if release else ['_DEBUG=3']) + (['FAN_NETWORK'] if network else []) + (['FAN_AUDIO_STREAM'] if audio else []) + \
-  (['FAN_WEB_ENGINE', 'FAN_VIDEO', 'FAN_FMT', 'FAN_2D', 'VK_USE_64_BIT_PTR_DEFINES=1'] if engine else ['FAN_GUI_WGPU']) + listed('define')
+  (['FAN_WEB_ENGINE', 'FAN_VIDEO', 'FAN_FMT', 'FAN_2D', 'VK_USE_64_BIT_PTR_DEFINES=1'] if engine else ['FAN_GUI_WGPU']) + (['FAN_PHYSICS_2D'] if physics else []) + listed('define')
 inc = [root, os.path.join(root, 'third_party/fan/include'), os.path.join(root, 'web/include')]
 if engine:
   import shaders
@@ -42,6 +44,8 @@ web_libs = os.path.join(root, 'third_party/fan/web')
 if network:
   if not os.path.exists(os.path.join(web_libs, 'lib/libcrypto.a')): sys.exit('--network needs OpenSSL: run web/openssl.sh')
 if audio and not os.path.exists(os.path.join(web_libs, 'lib/libopus.a')): sys.exit('--audio needs opus: run web/opus.sh')
+if physics and not engine: sys.exit('--physics needs --engine')
+if physics and not os.path.exists(os.path.join(web_libs, 'lib/libbox2d.a')): sys.exit('--physics needs Box2D: run web/box2d.sh')
 if network or audio: inc.append(os.path.join(web_libs, 'include'))
 inc += [os.path.abspath(d) for d in listed('include')]
 common = ['-std=c++23', '-Wno-reserved-module-identifier', '-Wno-include-angled-in-module-purview',
@@ -196,6 +200,7 @@ link += ['-sSTACK_SIZE=1MB'] + (['-sDEFAULT_PTHREAD_STACK_SIZE=1MB'] if threads 
 # a few made with the page: a thread started later only runs once the page is idle
 if threads: link += [] if engine else ['-sPTHREAD_POOL_SIZE=4']
 if threads: link += ['-Wno-pthreads-mem-growth', '-sENVIRONMENT=web,worker']
+if physics: link.append(os.path.join(web_libs, 'lib/libbox2d.a'))
 if audio: link += [os.path.join(web_libs, 'lib/libopus.a'), '-sAUDIO_WORKLET=1', '-sWASM_WORKERS=1']
 if engine:
   data = [d.rsplit('@', 1) for d in listed('data')]

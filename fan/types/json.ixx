@@ -279,6 +279,9 @@ export {
     template <> int json::_get_impl<int>() const;
     template <> std::uint32_t json::_get_impl<std::uint32_t>() const;
     template <> std::int64_t json::_get_impl<std::int64_t>() const;
+#if defined(__EMSCRIPTEN__)
+    template <> unsigned long json::_get_impl<unsigned long>() const; // size_t there, neither of the others
+#endif
     template <> std::uint64_t json::_get_impl<std::uint64_t>() const;
     template <> std::uint16_t json::_get_impl<std::uint16_t>() const;
     template <> std::int16_t json::_get_impl<std::int16_t>() const;

@@ -397,6 +397,9 @@ namespace fan {
   EXPLICIT_GET(std::uint32_t)
   EXPLICIT_GET(std::int64_t)
   EXPLICIT_GET(std::uint64_t)
+#if defined(__EMSCRIPTEN__)
+  EXPLICIT_GET(unsigned long)
+#endif
   EXPLICIT_GET(std::uint16_t)
   EXPLICIT_GET(std::int16_t)
   EXPLICIT_GET(std::uint8_t)

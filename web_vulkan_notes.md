@@ -23,5 +23,5 @@ A page is the desktop program, with the same code. State of 28 December 2026.
 
 ## Not done
 - Not tried: Firefox and Safari (may lack `texture-formats-tier2`, then no bloom), a phone, blur, a real long share.
-- Pages have no physics (`FAN_PHYSICS_2D`), no 3D. Reading pictures back from the graphics card was not tried.
+- Pages have no 3D. Physics works (`--physics`), whether it moves exactly as on the desktop was not compared. Reading pictures back from the graphics card was not tried.
 - `build.py` does not notice changed compiler flags: delete the build folder then.

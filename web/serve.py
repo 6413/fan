@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+# shows a built page in the browser: web/serve.py folder [port]. Its headers let the page have threads
+import http.server, os, shutil, subprocess, sys
+
+class handler_t(http.server.SimpleHTTPRequestHandler):
+  def end_headers(self):
+    for name, value in [('Cross-Origin-Opener-Policy', 'same-origin'), ('Cross-Origin-Embedder-Policy', 'require-corp'), ('Cache-Control', 'no-store')]:
+      self.send_header(name, value)
+    super().end_headers()
+  def log_message(self, *_): pass
+
+os.chdir(sys.argv[1])
+port = int(sys.argv[2]) if len(sys.argv) > 2 else 8123
+address = f'http://localhost:{port}/'
+try: server = http.server.ThreadingHTTPServer(('127.0.0.1', port), handler_t)
+except OSError: server = None # an earlier run still serves this folder, the new page is in it
+if 'FAN_WEB_NO_OPEN' not in os.environ:
+  windows = '/mnt/c/Windows/explorer.exe'
+  opener = windows if os.path.exists(windows) else shutil.which('xdg-open')
+  if opener: subprocess.run([opener, address], stderr=subprocess.DEVNULL)
+print(f'{address}  ' + ('close this window to stop' if server else 'served by the window of an earlier run'), flush=True)
+if server:
+  try: server.serve_forever()
+  except KeyboardInterrupt: pass

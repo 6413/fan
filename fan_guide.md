@@ -1483,6 +1483,8 @@ co_await t.screenshot("shop");                 // look(), and saved as fan_tests
 ## Pages in the browser
 
 - `web/build.py --engine` builds a desktop program as a page with the desktop's own engine (see `web/README.md`). Write no second version of anything for the browser.
+- `web\run.bat program.cpp` builds a program as a page and opens it, also from Visual Studio (`web/README.md`, "Build and run in one step").
+- 2D physics: `--physics`, after `web/box2d.sh` has run once. It is `FAN_PHYSICS_2D` of the desktop.
 - A Vulkan call fan did not use before has to be added to `fan/web/vulkan/vulkan_web.cpp`, else the page does not link.
 - Tell Vulkan what was written to mapped memory (`vmaFlushAllocation`), or ask for coherent memory. The page sends exactly that.
 - A shader may pick `textures[...]` only by a push constant or by `instance_texture_ids`, and may not use subgroups: a browser has neither.

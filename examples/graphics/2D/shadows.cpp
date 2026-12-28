@@ -1,3 +1,4 @@
+// web: --data=images@/data/images,examples/graphics/2D/playground.json@/data/playground.json
 #include <cmath>
 #include <vector>
 import fan;

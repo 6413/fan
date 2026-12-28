@@ -69,6 +69,19 @@ web_relay build/audio 8080
 - `--audio` builds with threads (`--threads` alone does as well: `std::thread` works then). Browsers allow those only when
   the page is served with the headers for shared memory, `web_relay` sends them.
 
+## Build and run in one step
+
+`web\run.bat program.cpp` (Linux: `web/run.sh`) builds the program as a page with the whole engine and physics, serves it at
+http://localhost:8123 and opens the browser. The first time compiles the engine, after that only what changed.
+On Windows it builds in WSL, in a copy of fan at `~/webbuild/fan`, where the scripts in `web` (`setup.sh`, `openssl.sh`,
+`opus.sh`, `box2d.sh`) have to have run once.
+
+- Visual Studio: Tools > External Tools > Add. Title `Run in browser`, Command `C:\libs\fan\web\run.bat`, Arguments
+  `"$(ItemPath)"`. It runs the .cpp that is open. The desktop program is built as always.
+- Pictures and other files the program reads go into a line in its .cpp: `// web: --data=images@/data/images --release --fast`.
+  The working folder is `/data`. Without `--release --fast` it builds sooner, with them it runs faster.
+- After changing a shader run `shaders/compile.sh` first.
+
 ## A whole program (--engine)
 
 `--engine` builds a program written for the desktop: `engine_t` with its threads, shapes, screen capture, video encoding
@@ -79,6 +92,8 @@ the window are the browser's, in `fan/web/engine`. The program itself needs no c
 It needs the Vulkan SDK (`VULKAN_SDK`, or in `C:\VulkanSDK`), and `shaders/compile.sh` to have run: `web/shaders.py` makes the
 browser's shaders from the same sources with the SDK's own tools, only what changed is made again. Bloom and blur need the
 browser's `texture-formats-tier2`, without it leave them off.
+
+2D physics is on with `--physics`: run `web/box2d.sh` once, it builds the desktop's version of Box2D for the browser.
 
 ```
 python3 web/build.py app/*.cpp --engine --modules=app --include=app --title=app --out=build/app \
