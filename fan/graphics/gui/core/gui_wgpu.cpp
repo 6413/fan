@@ -360,6 +360,26 @@ fn fragment(o: corner_t) -> out_t {
       const int at = w.all.size;
       w.all.resize(at + list->shapes.size);
       if (list->shapes.size) { memcpy((void*)(w.all.data + at), list->shapes.data, (size_t)list->shapes.size_in_bytes()); }
+      // On a zoomed page a letter's place falls between the screen's pixels and it would be blurred over them: one made
+      // for this zoom is moved to whole pixels, resized ones stay
+      if (scale.x != 1.0f || scale.y != 1.0f) {
+        for (int i = at; i < w.all.size; ++i) {
+          draw_shape_t& shape = w.all[i];
+          if ((shape.kind & (draw_shape_kind_mask | draw_shape_letter)) != (draw_shape_image | draw_shape_letter)) { continue; }
+          if (shape.p[1].y != shape.p[0].y || shape.p[2].x != shape.p[0].x) { continue; } // turned
+          const fan::vec2 size(shape.uv.z - shape.uv.x, shape.uv.w - shape.uv.y);
+          const fan::vec2 from((shape.p[0].x - off.x) * scale.x, (shape.p[0].y - off.y) * scale.y);
+          const fan::vec2 to((shape.p[3].x - off.x) * scale.x, (shape.p[3].y - off.y) * scale.y);
+          if (std::fabs(to.x - from.x - size.x) > 0.1f || std::fabs(to.y - from.y - size.y) > 0.1f) { continue; }
+          const fan::vec2 pixel(std::floor(from.x + 0.5f), std::floor(from.y + 0.5f));
+          const float x0 = pixel.x / scale.x + off.x, x1 = (pixel.x + size.x) / scale.x + off.x;
+          const float y0 = pixel.y / scale.y + off.y, y1 = (pixel.y + size.y) / scale.y + off.y;
+          shape.p[0] = fan::vec2(x0, y0);
+          shape.p[1] = fan::vec2(x1, y0);
+          shape.p[2] = fan::vec2(x0, y1);
+          shape.p[3] = fan::vec2(x1, y1);
+        }
+      }
     }
     wgpuQueueWriteBuffer(w.queue, w.shapes, 0, w.all.data, (size_t)w.all.size * sizeof(draw_shape_t));
     const float screen[4] = {2.0f / data->DisplaySize.x, -2.0f / data->DisplaySize.y, -1.0f - off.x * 2.0f / data->DisplaySize.x,

@@ -104,7 +104,8 @@ namespace fan::graphics::gui {
     unsigned int* to, int pitch);
   extern "C" void fan_web_draw_letters(const unsigned int* characters, int count, int columns, int width, int height, int em,
     unsigned int* to, int pitch, float* advances);
-  static f32_t wanted_font_density() { return std::clamp(std::ceil(fan_web_content_scale() * 4.f) / 4.f, 1.f, 6.f); }
+  // the page's zoom as it is: letters made for another one are resized on their way to the screen and blur
+  static f32_t wanted_font_density() { return std::clamp(fan_web_content_scale(), 0.5f, 6.f); }
 #else
   static f32_t wanted_font_density() { return 1.f; }
 #endif
@@ -494,7 +495,7 @@ namespace fan::graphics::gui {
     int advance, bearing, x0, y0, x1, y1;
     stbtt_GetGlyphHMetrics(&face.info, glyph, &advance, &bearing);
     out->advance_x = std::round(advance * scale * unit);
-    bool subpixel = font_subpixel && subpixel_supported();
+    bool striped = subpixel_supported(), subpixel = font_subpixel && striped;
     int fine = subpixel ? 3 : 1;
     stbtt_GetGlyphBitmapBox(&face.info, glyph, scale, scale, &x0, &y0, &x1, &y1);
     if (x1 <= x0 || y1 <= y0) {
@@ -519,8 +520,10 @@ namespace fan::graphics::gui {
       const unsigned char* from = drawn.data() + row * wide;
       for (int i = 0; i < width; ++i) {
         if (!subpixel) {
+          // where the shader knows colour stripes, grey letters are three equal ones: white with a faint alpha beside
+          // an empty pixel was taken for a full one, bright specks along the edges of a resized letter
           std::uint32_t a = strong(from[i]);
-          to[i] = a ? core::col32(255, 255, 255, a) : 0;
+          to[i] = !a ? 0 : striped ? core::col32(a, a, a, 0) : core::col32(255, 255, 255, a);
           continue;
         }
         // each colour from its own third of the pixel and the ones beside it
@@ -608,7 +611,7 @@ namespace fan::graphics::gui {
 
   static void prepare_font(core::font_t* font) {
     // big letters are fine enough as they are
-    font->density = std::clamp(160.f / font->font_size, 1.f, font_density);
+    font->density = std::min(std::max(160.f / font->font_size, 1.f), font_density);
     measure_font(font);
     font->ellipsis_char_count = 1;
     font->ellipsis_char = 0x2026;
