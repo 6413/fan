@@ -11,6 +11,13 @@ module;
 
 EM_JS(int, fan_web_parent_width, (const char* sel), { return document.querySelector(UTF8ToString(sel)).parentElement.clientWidth; });
 EM_JS(int, fan_web_parent_height, (const char* sel), { return document.querySelector(UTF8ToString(sel)).parentElement.clientHeight; });
+// As large on the page as it has pixels: GLFW gives it whole page units, on a zoomed page its picture was then stretched
+// by a part of a pixel and everything in it a little soft
+EM_JS(void, fan_web_fit_canvas, (const char* sel), {
+  const canvas = document.querySelector(UTF8ToString(sel));
+  canvas.style.setProperty('width', canvas.width / devicePixelRatio + 'px', 'important');
+  canvas.style.setProperty('height', canvas.height / devicePixelRatio + 'px', 'important');
+});
 // Ctrl + wheel is the browser's zoom. GLFW's handler on the canvas takes every wheel, this one comes before it
 EM_JS(void, fan_web_leave_zoom, (const char* sel), {
   const canvas = document.querySelector(UTF8ToString(sel));
@@ -136,12 +143,16 @@ export namespace fan::web {
     }
     void resize() {
       fan::vec2i size(fan_web_parent_width(canvas), fan_web_parent_height(canvas));
-      if (size != window_size) {
+      bool changed = size != window_size;
+      if (changed) {
         window_size = size;
         glfwSetWindowSize(window, size.x, size.y);
       }
       fan::vec2i fb;
       glfwGetFramebufferSize(window, &fb.x, &fb.y);
+      if (changed || fb != swap_chain_size) {
+        fan_web_fit_canvas(canvas);
+      }
       if (fb == swap_chain_size && swap_chain) {
         return;
       }

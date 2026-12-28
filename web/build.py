@@ -11,7 +11,7 @@
 #   main and the threads it starts are real threads that may wait. C++ exceptions work. Includes --network and --audio
 # --modules: folders with the program's own modules (.ixx). --data: files it finds at that path. What it saves in /data stays
 # --args: main's arguments, for --engine. What follows a # in the page's address is one more, at the end
-import os, re, sys, time, shlex, shutil, subprocess, json, concurrent.futures as cf
+import os, re, sys, time, shlex, hashlib, shutil, subprocess, json, concurrent.futures as cf
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
@@ -197,6 +197,15 @@ print('link'); run(link)
 print(f'linked after {time.time() - began:.0f} s')
 page = open(os.path.abspath(opts.get('shell', os.path.join(root, 'web/shell.html'))), encoding='utf8').read()
 if 'title' in opts: page = re.sub(r'<title>.*?</title>', lambda _: f'<title>{opts["title"]}</title>', page)
+# A plain web server lets the browser keep the files for a while, so a new version showed up late, or its page got the old
+# program. With the version in their addresses new files are new to it. Pages with threads come from web_relay, not kept
+if not threads:
+  came = hashlib.sha256()
+  for f in ['index.js', 'index.wasm', 'index.data']:
+    if os.path.exists(os.path.join(out, f)): came.update(open(os.path.join(out, f), 'rb').read())
+  version = came.hexdigest()[:12]
+  page = re.sub(r"(['\"])index\.js\1", lambda m: f'{m[1]}index.js?v={version}{m[1]}', page)
+  page = page.replace('var Module = {', f"var Module = {{ locateFile: (name, folder) => folder + name + '?v={version}',", 1)
 open(os.path.join(out, 'index.html'), 'w', encoding='utf8').write(page)
 for f in ['index.wasm', 'index.js', 'index.data']:
   p = os.path.join(out, f)
