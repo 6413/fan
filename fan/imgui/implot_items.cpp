@@ -1569,6 +1569,30 @@ void RenderMarkers(const _Getter& getter, ImPlotMarker marker, float size, bool 
 // [SECTION] PlotLine
 //-----------------------------------------------------------------------------
 
+// fan: a line with smooth edges and round joints. ImPlot's own is a loose rectangle per piece: stepped edges, and a
+// notch at every corner. More work per point, so very long lines keep ImPlot's
+template <typename _Getter>
+static void RenderSmoothLine(const _Getter& getter, ImU32 col, float weight) {
+    ImDrawList& list = *GetPlotDrawList();
+    const ImDrawListFlags before = list.Flags;
+    list.Flags = (before | ImDrawListFlags_AntiAliasedLines | ImDrawListFlags_AntiAliasedFill) & ~ImDrawListFlags_AntiAliasedLinesUseTex;
+    ImPlotPlot& plot = *GetCurrentPlot();
+    Transformer2 to_pixels(plot.Axes[plot.CurrentX], plot.Axes[plot.CurrentY]);
+    ImRect visible = plot.PlotRect;
+    visible.Expand(weight);
+    ImVec2 last = to_pixels(getter(0));
+    for (int i = 1; i < getter.Count; ++i) {
+        ImVec2 p = to_pixels(getter(i));
+        if (visible.Overlaps(ImRect(ImMin(last, p), ImMax(last, p)))) {
+            list.AddLine(last - ImVec2(0.5f, 0.5f), p - ImVec2(0.5f, 0.5f), col, weight);   // AddLine adds half a pixel
+            if (i + 1 < getter.Count && weight > 1.5f)
+                list.AddCircleFilled(p, weight * 0.5f, col, 8);
+        }
+        last = p;
+    }
+    list.Flags = before;
+}
+
 template <typename _Getter>
 void PlotLineEx(const char* label_id, const _Getter& getter, ImPlotLineFlags flags) {
     if (BeginItemEx(label_id, Fitter1<_Getter>(getter), flags, ImPlotCol_Line)) {
@@ -1597,6 +1621,8 @@ void PlotLineEx(const char* label_id, const _Getter& getter, ImPlotLineFlags fla
                 else {
                     if (ImHasFlag(flags, ImPlotLineFlags_SkipNaN))
                         RenderPrimitives1<RendererLineStripSkip>(getter,col_line,s.LineWeight);
+                    else if (getter.Count <= 4000)
+                        RenderSmoothLine(getter,col_line,s.LineWeight);
                     else
                         RenderPrimitives1<RendererLineStrip>(getter,col_line,s.LineWeight);
                 }

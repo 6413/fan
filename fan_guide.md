@@ -641,6 +641,12 @@ gui (fan::graphics::gui:: or via using):
   gui::fill_width() / gui::fill_width_except("btn_label")
   gui::set_next_item_width(f32_t)
   gui::get_style().WindowPadding / .ItemSpacing / .CellPadding / .FramePadding  // camelCase members
+  gui::set_default_style()                  // the look every program starts with (called by the engine): change get_style() after engine_t
+    // gui colors are linear light: a gray that should look like v on screen is pow(v, 2.2f). Shapes and the clear color too:
+    // fan::color::to_linear(fan::color::from_rgb(0x12161f)), without it they come out pale
+    // Ctrl + / - / 0 changes the text size in every program (settings_menu_t); spacing grows with it (gui::set_scaling_style). Give items a width in
+    // gui::get_font_size() * n, not pixels, or their text gets cut off
+    // windows with window_flags_no_title_bar stay square unless you push style_var_window_rounding yourself
   gui::col_window_bg / gui::style_var_cell_padding                               // enums snake_case
 
   // text:
@@ -1361,6 +1367,41 @@ BCOL with current fan vectors:
   #undef tangential_reflect
   #undef normalized
 
+## Good gui practices
+
+`examples/graphics/gui/good_gui.cpp` is a whole small program that does all of this. Start a new window from it.
+
+Look:
+- Keep the default style. Change single values of `gui::get_style()` after `engine_t`, not the whole look, so all programs stay alike.
+- Colours are linear light: `gui::screen_color(0xrrggbb)` for gui colours as they look on screen, `fan::color::to_linear(...)` for shapes.
+- Use a widget fan has before drawing one: `primary_button`, `danger_button`, `begin_dialog` + `dialog_buttons`, `notify`, `empty_state`, `search_field`, `settings_heading`, `settings_line`, `key_caps`, `fit_title`, `title`.
+
+Sizes:
+- Give widths as `gui::get_font_size() * n`, never as pixels: Ctrl + and - change the text size, and text is cut off in a fixed box. Measure words with `calc_text_size` / `calc_button_width`.
+- Everything in a small window ends at the same right edge: one `width` for the dropdown and the slider, two buttons share it as `(width - ItemSpacing.x) / 2`.
+- With `window_flags_always_auto_resize` the widest item sets the width. If that is a changing number the window jiggles: make an item of fixed width the widest.
+- Check it in a small window and with large text. Put panels under each other when there is no room beside each other.
+
+Words and numbers:
+- Names dim at the left (`text_disabled`), values in one column (`same_line(font * n)`). Numbers in a table end at the right.
+- Show a unit and only the digits that matter: `"%d min"`, not `45.00`. Round or slow down numbers that change every frame.
+- Say it in plain words. Buttons name what they do: "Add task", "Delete", not "OK".
+- `fit_title` for names that can be long, and the whole name in a tooltip.
+
+What it does:
+- One filled button (`primary_button`) for the main thing, the others plain. Red only for what can't be taken back, and ask first with a dialog that names what will be lost.
+- What can't be used now stays in its place, `begin_disabled`, with the reason in a tooltip (`is_item_hovered(hovered_flags_allow_when_disabled)`).
+- An empty list says why and what to do about it (`empty_state`). After an action say that it worked (`notify`).
+- Show what matters. A picture with everything in it (every wire of a network, every ghost) is a smudge: draw the strongest few and fade changes in.
+
+Code:
+- Data apart from drawing: the gui reads and changes a plain struct that knows nothing about it.
+- `push_id(id)` around the rows of a list, with an id that stays when the list changes. Two items with the same label in one window otherwise share clicks. `"##name"` is an id that isn't shown.
+- Don't remove from a list while drawing it: remember the wish, do it after.
+- `open_dialog` and `begin_dialog` must be called in the same window. From a child window only set a bool.
+- `end_child()` always, `end_table()` / `end_dialog()` only when the begin was true.
+- Keys and mouse for the world only when the gui does not use them: `gui::want_io()`, `gui::is_any_popup_open()`.
+
 ## Pitfalls found while porting a game
 
 - Replacing a built-in shader (`shader_set_vertex/fragment`, `shader_compile`) is not enough on Vulkan: the shape's pipeline keeps the old one. Close and reopen `g_shapes->shaper.GetShapeTypes(type).renderer.vk.pipeline` with its own `properties`.
@@ -1370,7 +1411,7 @@ BCOL with current fan vectors:
 
 ## Tests (`FAN_TEST`)
 
-Header `fan/test/test.h`, example `examples/tests/fan_tests.cpp`. Everything is behind the define `FAN_TEST`; without it the tests are still compiled but make no code. `main()` needs no change.
+A test plays the program like a person would, in a hidden window: it presses keys, clicks gui items by their text, looks at the picture and checks the program's own variables. Header `fan/test/test.h`, example `examples/tests/fan_tests.cpp`. Everything is behind the define `FAN_TEST`; without it the tests are still compiled but make no code. `main()` needs no change.
 
 ```cpp
 import fan;
@@ -1386,6 +1427,51 @@ FAN_TEST_CASE("drive and refuel") {
 }
 ```
 
+What `t` can do. Everything marked `co_await` lets frames pass, the others act at once. Positions are parts of the window: 0,0 top left, 1,1 bottom right.
+
+```cpp
+// time
+co_await t.frames(30);                         // let 30 frames pass
+co_await t.until([] { return done; }, 600);    // until it is true, the test ends as failed after 600 frames (the default)
+
+// keys and mouse buttons
+co_await t.press(fan::key_e);                  // down for 2 frames
+co_await t.hold(fan::key_d, 60);
+t.key_down(fan::key_left_control);             // stays down until key_up, for Ctrl + N
+co_await t.press(fan::key_n);
+t.key_up(fan::key_left_control);
+co_await t.text("hello");                      // typed into the field that was clicked, UTF-8
+
+// mouse
+t.mouse_move({0.5f, 0.5f});                    // comes with the next frame
+t.mouse_move_by({40, 0});                      // pixels, also for a game that holds the mouse
+co_await t.click(fan::vec2(0.5f, 0.5f));
+co_await t.hold_mouse(fan::vec2(0.5f, 0.5f), 60);
+co_await t.scroll(-1);                         // notches
+
+// gui items by the text on them
+co_await t.click("Purchase");                  // waits up to 300 frames for it. Not there: the failure lists what is
+co_await t.hold_mouse("Charge", 60);
+t.check(!t.sees("Purchase"));                  // drawn in the last frames
+
+// checks
+t.check(fuel == 1, std::to_string(fuel));      // failed: reported, the test goes on. The text is shown with it
+t.require(ship != nullptr, "no ship");         // failed: the test ends here
+
+// the picture
+co_await t.look();                             // takes the next frame, pixel() and the counts below read it
+fan::color c = t.pixel({0.5f, 0.5f});
+t.check(t.pixels_unlike(c) > 100, "nothing is drawn");
+t.pixels_where([](const fan::color& p) { return p.g > 0.2f && p.r < 0.1f; });
+co_await t.screenshot("shop");                 // look(), and saved as fan_tests/shop.webp
+```
+
+- The test reaches the program through globals: give it a pointer to the program's state (`g_demo` in `double_pendulum.cpp`), set in `main()`.
+- Gui items are found by their label, with or without its `##` part. `click("name")` finds `"name##1"` too. With several of the same text it takes the highest one, then the leftmost. An item without visible text is found by its whole id: `t.click("##search")`. Plain `gui::text` is not an item: neither `click` nor `sees` finds it, check the variable instead.
+- An item outside the window (in a list that has to be scrolled) can't be clicked, the test says so.
+- What takes time after a click (an animation, a file, the network) is waited for with `t.until`, not with a guessed number of frames.
+- A test is stopped after 180 s of real time. A crash is reported with its exit code, the stack is in `fan_log.txt` if the crash handler is on.
+- Steps of `--play`, with `;` between them: `wait 60`, `press e`, `hold d 60`, `down e`, `up e`, `text hello`, `move 0.5 0.5`, `click 0.5 0.5`, `click Purchase`, `scroll -1`, `shot name`.
 - Run: `game.exe --test [part of a name]`, `--test-list`, `--show` to watch at normal speed, `--play "hold d 60; press e; click Purchase; shot fuel"` to try something without rebuilding. Exit code 0 = all passed.
 - Every test runs in its own process with a hidden, silent window, so each starts fresh and a crash fails only that test.
 - Build: xmake `--FAN_TEST=y`, `./compile_main.sh --test`. Visual Studio: put `<Import Project="C:\libs\fan\fan\test\fan_test.props" Condition="'$(FanTest)'=='true'" />` right before the import of `Microsoft.Cpp.targets`, then build with the environment variable `FanTest=true`. It goes to `x64\<Configuration>Test`, the normal build is untouched.

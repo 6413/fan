@@ -935,10 +935,28 @@ bool ImGui::CollapseButton(ImGuiID id, const ImVec2& pos, ImGuiDockNode* dock_no
     ImU32 bg_col = GetColorU32((held && hovered) ? ImGuiCol_ButtonActive : hovered ? ImGuiCol_ButtonHovered : ImGuiCol_Button);
     ImU32 text_col = GetColorU32(ImGuiCol_Text);
     if (hovered || held)
-        window->DrawList->AddRectFilled(bb.Min, bb.Max, bg_col);
+        window->DrawList->AddRectFilled(bb.Min, bb.Max, bg_col, GSoftWidgets ? g.FontSize * 0.3f : 0.0f);
     RenderNavCursor(bb, id, ImGuiNavRenderCursorFlags_Compact);
 
-    if (dock_node)
+    if (GSoftWidgets && !dock_node)
+    {
+        // fan: a thin chevron as on the dropdowns, pointing right while the window is folded. An open window shows it
+        // only while the mouse is on its title bar
+        bool wanted = window->Collapsed || held || (g.HoveredWindow == window && window->TitleBarRect().Contains(g.IO.MousePos));
+        text_col = GetColorU32(ImGuiCol_Text, SoftAnimate(id, wanted ? 1.0f : 0.0f));
+        ImVec2 c = bb.GetCenter();
+        float s = g.FontSize * 0.22f, t = ImMax(1.5f, g.FontSize * 0.09f);
+        ImVec2 a(c.x - s, c.y - s * 0.5f), m(c.x, c.y + s * 0.5f), b(c.x + s, c.y - s * 0.5f);
+        if (window->Collapsed)
+        {
+            a = ImVec2(c.x - s * 0.5f, c.y - s);
+            m = ImVec2(c.x + s * 0.5f, c.y);
+            b = ImVec2(c.x - s * 0.5f, c.y + s);
+        }
+        const ImVec2 points[] = { a, m, b }; // one line: two left a notch where they met
+        window->DrawList->AddPolyline(points, 3, text_col, ImDrawFlags_None, t);
+    }
+    else if (dock_node)
         RenderArrowDockMenu(window->DrawList, bb.Min, g.FontSize, text_col);
     else
         RenderArrow(window->DrawList, bb.Min, text_col, window->Collapsed ? ImGuiDir_Right : ImGuiDir_Down, 1.0f);
@@ -1938,8 +1956,8 @@ bool ImGui::BeginCombo(const char* label, const char* preview_value, ImGuiComboF
             float dir = popup_open ? -1.0f : 1.0f;
             ImU32 text_col = GetColorU32(ImGuiCol_Text);
             float t = ImMax(1.5f, g.FontSize * 0.09f);
-            window->DrawList->AddLine(ImVec2(c.x - s, c.y - s * 0.5f * dir), ImVec2(c.x, c.y + s * 0.5f * dir), text_col, t);
-            window->DrawList->AddLine(ImVec2(c.x, c.y + s * 0.5f * dir), ImVec2(c.x + s, c.y - s * 0.5f * dir), text_col, t);
+            const ImVec2 points[] = { ImVec2(c.x - s, c.y - s * 0.5f * dir), ImVec2(c.x, c.y + s * 0.5f * dir), ImVec2(c.x + s, c.y - s * 0.5f * dir) };
+            window->DrawList->AddPolyline(points, 3, text_col, ImDrawFlags_None, t);
         }
         if (style.FrameBorderSize > 0.0f)
             window->DrawList->AddRect(bb.Min, bb.Max, GetColorU32(ImGuiCol_Border), rounding, 0, style.FrameBorderSize);

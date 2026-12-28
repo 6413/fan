@@ -268,7 +268,7 @@ namespace fan::graphics::gui {
   }
 
   void settings_menu_t::init_runtime() {
-    set_settings_theme();
+    gui::set_default_style();
     keybind_menu.sync_from_input_action();
     query_current_resolution();
 
@@ -751,7 +751,43 @@ namespace fan::graphics::gui {
     is_dirty = true;
     save_timer.start_millis(save_delay_ms);
   }
+  void settings_menu_t::handle_text_size_keys() {
+    auto& window = gloco()->window;
+    int keys = 0;
+    if (window.is_key_down(fan::key_left_control) || window.is_key_down(fan::key_right_control)) {
+      keys |= window.is_key_down(fan::key_numpad_add) ? 1 : 0;
+      keys |= window.is_key_down(fan::key_numpad_subtract) ? 2 : 0;
+      keys |= window.is_key_down(fan::key_0) || window.is_key_down(fan::key_numpad_0) ? 4 : 0;
+      // key codes are places on a US keyboard, a Finnish + is where its - is: ask for the symbol
+      for (int key = fan::key_space; key <= fan::key_grave_accent; ++key) {
+        if (!window.is_key_down(key)) {
+          continue;
+        }
+        const char* symbol = fan::get_key_symbol(key);
+        if (!symbol || symbol[0] == '\0' || symbol[1] != '\0') {
+          continue;
+        }
+        keys |= symbol[0] == '+' || symbol[0] == '=' ? 1 : 0;
+        keys |= symbol[0] == '-' || symbol[0] == '_' ? 2 : 0;
+      }
+    }
+    int pressed = keys & ~text_size_keys_held;
+    text_size_keys_held = keys;
+    if (!pressed) {
+      return;
+    }
+    f32_t scale = gui::get_font_scale() + (pressed & 1 ? 0.1f : 0.f) - (pressed & 2 ? 0.1f : 0.f);
+    if (pressed & 4) {
+      scale = 1.f;
+    }
+    // the range of the Text size slider
+    config.interface_.font_scale = std::clamp(std::round(scale * 10.f) / 10.f, 0.5f, 3.f);
+    gui::set_font_scale(config.interface_.font_scale);
+    mark_dirty();
+  }
+
   void settings_menu_t::update() {
+    handle_text_size_keys();
     if (is_dirty && save_timer.finished()) {
       save();
       is_dirty = false;
@@ -1018,6 +1054,8 @@ namespace fan::graphics::gui {
   }
 
   void settings_menu_t::set_settings_theme() {
+    gui::set_scaling_style(false);
+    gui::set_switch_color(fan::color(0.f, 0.f, 0.f, 0.f));
     auto& style = gui::get_style();
     style.Alpha = 1.0f;
     style.DisabledAlpha = 0.5f;

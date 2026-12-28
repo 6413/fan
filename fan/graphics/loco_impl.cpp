@@ -1846,7 +1846,9 @@ void loco_t::process_gui() {
     ::gui::push_font(::gui::get_font(15.f));
 
     fan::vec2 ts = ::gui::calc_text_size(s);
-    fan::vec2 bs = fan::vec2(34, ts.y * 1.4f);
+    // as wide as its number at any text size, and steady while the digits change
+    f32_t digits_width = ::gui::calc_text_size(std::string(std::max<std::size_t>(s.size(), 3), '0')).x;
+    fan::vec2 bs = fan::vec2(std::max(ts.x, digits_width) + ts.y * 0.9f, ts.y * 1.4f);
     fan::vec2 p = fan::vec2(window.get_size().x - bs.x, 0);
     fan::vec2 tp = fan::vec2(p.x + (bs.x - ts.x) * 0.5f, p.y + (bs.y - ts.y) * 0.5f);
 

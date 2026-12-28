@@ -361,9 +361,18 @@ export namespace fan::graphics::gui {
   bool get_slider_value_beside();
   // checkboxes drawn as on/off switches with a round knob (a look, as in the Lantern launcher)
   void set_switch_checkboxes(bool switches);
+  // a switch that is on; alpha 0: a grey made from the text colour
+  void set_switch_color(const fan::color& color);
   // pill buttons, one-piece dropdowns with a chevron, underlined text fields, hover that fades (the Lantern look)
   void set_soft_widgets(bool soft);
   bool get_soft_widgets();
+  // the look every program starts with: flat charcoal windows with round corners, pill buttons, switches. Change
+  // get_style() afterwards for another one
+  void set_default_style();
+  // spacing and round corners grow with the text size (set_font_scale). On with set_default_style, off for a program
+  // that brings its own look
+  void set_scaling_style(bool scaling);
+  bool get_scaling_style();
   int get_frame_count(); // gui frames drawn so far
   // right after begin, every frame: the window fades in when it appears. false: only what is in it does
   void fade_in_window(bool with_background = true);

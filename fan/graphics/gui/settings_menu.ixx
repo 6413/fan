@@ -122,6 +122,7 @@ export namespace fan::graphics::gui {
     void apply_config(bool construct, bool runtime);
     void mark_dirty();
     void update();
+    void handle_text_size_keys(); // Ctrl + and Ctrl - make the text bigger and smaller, Ctrl 0 back to normal: every program, saved as Text size
     void change_target_fps(int dir);
     void render_display_mode();
     void render_target_fps();
@@ -136,6 +137,8 @@ export namespace fan::graphics::gui {
     static f32_t top_height(); // the title and the pages' names
     void render();
     void reset_page_selection();
+    int text_size_keys_held = 0;
+    // the old default look, for programs whose own theme was made on top of its spacing
     static void set_settings_theme();
     bool load();
     void save();

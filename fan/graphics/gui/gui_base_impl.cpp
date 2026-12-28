@@ -298,7 +298,21 @@ namespace fan::graphics::gui {
     }
   }
 
+  // the corner radius set_default_style gave windows, -1 while it wasn't used
+  static f32_t default_window_rounding = -1.f;
+
   bool begin(str_view_t window_name, bool* p_open, window_flags_t flags) {
+    // bars, overlays and full-window menus have no title bar and reach the edges of the screen: square, unless the
+    // program picked a rounding itself
+    f32_t& rounding = ImGui::GetStyle().WindowRounding;
+    struct restore_t {
+      f32_t& value;
+      f32_t before;
+      ~restore_t() { value = before; }
+    } restore{rounding, rounding};
+    if ((flags & ImGuiWindowFlags_NoTitleBar) && rounding == default_window_rounding) {
+      rounding = 0.f;
+    }
     bool is_topmost = flags & window_flags_topmost;
     flags &= ~window_flags_topmost;
 
@@ -1486,6 +1500,8 @@ namespace fan::graphics::gui {
   // checkboxes drawn as on/off switches (set_switch_checkboxes)
   static bool switch_checkboxes = false;
   void set_switch_checkboxes(bool switches) { switch_checkboxes = switches; }
+  static ImVec4 switch_color(0.f, 0.f, 0.f, 0.f);
+  void set_switch_color(const fan::color& color) { switch_color = ImVec4(color.r, color.g, color.b, color.a); }
   void set_soft_widgets(bool soft) { ImGui::SetSoftWidgets(soft); }
   int get_frame_count() { return ImGui::GetFrameCount(); }
   bool get_soft_widgets() { return ImGui::GetSoftWidgets(); }
@@ -1495,6 +1511,179 @@ namespace fan::graphics::gui {
   ImGuiID tab_line_id() {
     auto* bar = ImGui::GetCurrentContext()->CurrentTabBar;
     return bar ? bar->ID ^ 0x7ab11e5u : ImGui::GetID("##tab_line");
+  }
+
+  static bool scaling_style = false;
+  // the text size the spacing in the style is made for now
+  static f32_t style_made_for = 1.f;
+  void set_scaling_style(bool scaling) {
+    scaling_style = scaling;
+    style_made_for = get_font_scale();
+  }
+  bool get_scaling_style() { return scaling_style; }
+
+  // between frames, when nothing is pushed: a program's own changes to the style are kept and scaled too
+  static void scale_style_with_font() {
+    f32_t scale = get_font_scale();
+    if (!scaling_style || scale == style_made_for) {
+      return;
+    }
+    f32_t times = scale / style_made_for;
+    style_made_for = scale;
+    auto& s = ImGui::GetStyle();
+    bool same_rounding = s.WindowRounding == default_window_rounding;
+    f32_t* values[] = {
+      &s.WindowPadding.x, &s.WindowPadding.y, &s.FramePadding.x, &s.FramePadding.y, &s.ItemSpacing.x, &s.ItemSpacing.y,
+      &s.ItemInnerSpacing.x, &s.ItemInnerSpacing.y, &s.CellPadding.x, &s.CellPadding.y,
+      &s.IndentSpacing, &s.ScrollbarSize, &s.GrabMinSize, &s.WindowRounding, &s.ChildRounding, &s.PopupRounding,
+      &s.FrameRounding, &s.GrabRounding, &s.TabRounding, &s.ScrollbarRounding
+    };
+    // whole pixels: with a fraction the title bar and the window under it left a gap between them. The exact value is
+    // kept, else going up and down again and again would drift
+    static f32_t exact[std::size(values)], shown[std::size(values)];
+    for (std::size_t i = 0; i < std::size(values); ++i) {
+      if (*values[i] != shown[i]) {
+        exact[i] = *values[i];
+      }
+      exact[i] *= times;
+      *values[i] = shown[i] = std::round(exact[i]);
+    }
+    if (same_rounding) {
+      default_window_rounding = s.WindowRounding;
+    }
+    ImPlot::GetStyle().LineWeight *= times;
+  }
+
+  void set_default_style() {
+    // numbers as they look on screen, taken into the linear space the gui is drawn in
+    auto linear = [](f32_t v) { return std::pow(v, 2.2f); };
+    auto shade = [&](f32_t v, f32_t a = 1.f) { return ImVec4(linear(v), linear(v), linear(v), a); };
+    auto white = [](f32_t a) { return ImVec4(1.f, 1.f, 1.f, a); };
+    auto rgb = [&](f32_t r, f32_t g, f32_t b, f32_t a = 1.f) { return ImVec4(linear(r), linear(g), linear(b), a); };
+    const ImVec4 accent = rgb(0.36f, 0.62f, 1.f);
+
+    auto& s = ImGui::GetStyle();
+    s.Alpha = 1.f;
+    s.DisabledAlpha = 0.5f;
+    s.WindowPadding = ImVec2(16.f, 14.f);
+    s.WindowBorderSize = 1.f;
+    s.WindowMinSize = ImVec2(32.f, 32.f);
+    s.WindowTitleAlign = ImVec2(0.f, 0.5f);
+    s.WindowMenuButtonPosition = ImGuiDir_Right;
+    s.ChildBorderSize = 1.f;
+    s.PopupBorderSize = 1.f;
+    s.FrameBorderSize = 1.f;
+    s.FramePadding = ImVec2(14.f, 7.f);
+    s.ItemSpacing = ImVec2(8.f, 8.f);
+    s.ItemInnerSpacing = ImVec2(8.f, 8.f);
+    s.CellPadding = ImVec2(8.f, 6.f);
+    s.IndentSpacing = 18.f;
+    s.ScrollbarSize = 12.f;
+    s.GrabMinSize = 18.f;
+    s.TabBorderSize = 0.f;
+    s.ColorButtonPosition = ImGuiDir_Right;
+    s.ButtonTextAlign = ImVec2(0.5f, 0.5f);
+    s.SelectableTextAlign = ImVec2(0.f, 0.f);
+    s.AntiAliasedLinesUseTex = false;   // the textured way looks jagged
+    s.WindowRounding = default_window_rounding = 12.f;
+    s.ChildRounding = 10.f;
+    s.PopupRounding = 12.f;
+    s.FrameRounding = 9.f;
+    s.GrabRounding = 9.f;
+    s.TabRounding = 8.f;
+    s.ScrollbarRounding = 9.f;
+    if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
+      s.WindowRounding = default_window_rounding = 0.f;
+    }
+
+    auto& c = s.Colors;
+    c[ImGuiCol_Text] = shade(0.93f);
+    c[ImGuiCol_TextDisabled] = shade(0.64f);
+    c[ImGuiCol_TextLink] = accent;
+    c[ImGuiCol_TextSelectedBg] = ImVec4(accent.x, accent.y, accent.z, 0.35f);
+    c[ImGuiCol_WindowBg] = shade(0.115f);
+    c[ImGuiCol_ChildBg] = ImVec4(0.f, 0.f, 0.f, 0.f);
+    c[ImGuiCol_PopupBg] = shade(0.14f, 0.99f);
+    c[ImGuiCol_Border] = white(0.05f);
+    c[ImGuiCol_BorderShadow] = ImVec4(0.f, 0.f, 0.f, 0.f);
+    c[ImGuiCol_FrameBg] = shade(0.19f);
+    c[ImGuiCol_FrameBgHovered] = shade(0.24f);
+    c[ImGuiCol_FrameBgActive] = shade(0.27f);
+    c[ImGuiCol_TitleBg] = shade(0.115f);
+    c[ImGuiCol_TitleBgActive] = shade(0.15f);
+    c[ImGuiCol_TitleBgCollapsed] = shade(0.115f);
+    c[ImGuiCol_MenuBarBg] = shade(0.13f);
+    c[ImGuiCol_ScrollbarBg] = ImVec4(0.f, 0.f, 0.f, 0.f);
+    c[ImGuiCol_ScrollbarGrab] = shade(0.32f);
+    c[ImGuiCol_ScrollbarGrabHovered] = shade(0.42f);
+    c[ImGuiCol_ScrollbarGrabActive] = shade(0.52f);
+    c[ImGuiCol_CheckMark] = accent;
+    c[ImGuiCol_SliderGrab] = shade(0.85f);
+    c[ImGuiCol_SliderGrabActive] = accent;
+    c[ImGuiCol_Button] = shade(0.23f);
+    c[ImGuiCol_ButtonHovered] = shade(0.31f);
+    c[ImGuiCol_ButtonActive] = shade(0.39f);
+    c[ImGuiCol_Header] = shade(0.24f);
+    c[ImGuiCol_HeaderHovered] = shade(0.29f);
+    c[ImGuiCol_HeaderActive] = shade(0.36f);
+    c[ImGuiCol_Separator] = white(0.05f);
+    c[ImGuiCol_SeparatorHovered] = shade(0.5f);
+    c[ImGuiCol_SeparatorActive] = accent;
+    c[ImGuiCol_ResizeGrip] = ImVec4(0.f, 0.f, 0.f, 0.f);
+    c[ImGuiCol_ResizeGripHovered] = shade(0.4f);
+    c[ImGuiCol_ResizeGripActive] = accent;
+    c[ImGuiCol_Tab] = shade(0.13f);
+    c[ImGuiCol_TabHovered] = shade(0.27f);
+    c[ImGuiCol_TabSelected] = shade(0.23f);
+    c[ImGuiCol_TabSelectedOverline] = accent;
+    c[ImGuiCol_TabDimmed] = shade(0.12f);
+    c[ImGuiCol_TabDimmedSelected] = shade(0.18f);
+    c[ImGuiCol_TabDimmedSelectedOverline] = shade(0.4f);
+    c[ImGuiCol_DockingPreview] = ImVec4(accent.x, accent.y, accent.z, 0.5f);
+    c[ImGuiCol_PlotLines] = accent;
+    c[ImGuiCol_PlotLinesHovered] = shade(1.f);
+    c[ImGuiCol_PlotHistogram] = accent;
+    c[ImGuiCol_PlotHistogramHovered] = shade(1.f);
+    c[ImGuiCol_TableHeaderBg] = shade(0.17f);
+    c[ImGuiCol_TableBorderStrong] = white(0.06f);
+    c[ImGuiCol_TableBorderLight] = white(0.03f);
+    c[ImGuiCol_TableRowBg] = ImVec4(0.f, 0.f, 0.f, 0.f);
+    c[ImGuiCol_TableRowBgAlt] = white(0.01f);
+    c[ImGuiCol_DragDropTarget] = accent;
+    c[ImGuiCol_NavCursor] = accent;
+    c[ImGuiCol_NavWindowingHighlight] = white(0.7f);
+    c[ImGuiCol_NavWindowingDimBg] = ImVec4(0.f, 0.f, 0.f, 0.4f);
+    c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.f, 0.f, 0.f, 0.55f);
+
+    // the numbers above are for a text size of 1, the first frame scales them
+    scaling_style = true;
+    style_made_for = 1.f;
+    set_soft_widgets(true);
+    set_switch_checkboxes(true);
+    switch_color = accent;
+    set_slider_value_beside(true);
+
+    // graphs: no boxes in boxes, a quiet grid, lines thick enough to see
+    auto& p = ImPlot::GetStyle();
+    p.LineWeight = 2.f;
+    p.PlotBorderSize = 0.f;
+    p.MinorAlpha = 0.3f;
+    p.PlotPadding = ImVec2(6.f, 6.f);
+    p.Colors[ImPlotCol_FrameBg] = ImVec4(0.f, 0.f, 0.f, 0.f);
+    p.Colors[ImPlotCol_PlotBg] = shade(0.085f);
+    p.Colors[ImPlotCol_LegendBg] = shade(0.15f, 0.85f);
+    p.Colors[ImPlotCol_LegendBorder] = ImVec4(0.f, 0.f, 0.f, 0.f);
+    p.Colors[ImPlotCol_AxisText] = shade(0.68f);
+    p.Colors[ImPlotCol_AxisGrid] = white(0.06f);
+    ImPlotColormap map = ImPlot::GetColormapIndex("fan");
+    if (map == -1) {
+      const ImVec4 lines[] = {
+        accent, rgb(1.f, 0.62f, 0.28f), rgb(0.35f, 0.82f, 0.53f), rgb(0.95f, 0.42f, 0.48f),
+        rgb(0.72f, 0.54f, 1.f), rgb(0.95f, 0.82f, 0.36f), rgb(0.33f, 0.82f, 0.86f), rgb(0.95f, 0.55f, 0.8f)
+      };
+      map = ImPlot::AddColormap("fan", lines, (int)std::size(lines));
+    }
+    p.Colormap = map;
   }
 
   bool checkbox(str_view_t label, bool* v) {
@@ -1525,6 +1714,9 @@ namespace fan::graphics::gui {
     // off switch, whose knob is dimmer too
     ImVec4 on_c = ImGui::GetStyleColorVec4(ImGuiCol_Text);
     on_c.w *= 0.62f;
+    if (switch_color.w > 0.f) {
+      on_c = switch_color;
+    }
     list->AddRectFilled(t0, t1, ImGui::GetColorU32(ImLerp(off_c, on_c, k)), track_h * 0.5f);
     f32_t r = track_h * 0.5f - 2.f;
     ImVec2 knob(t0.x + track_h * 0.5f + (track_w - track_h) * k, (t0.y + t1.y) * 0.5f);
@@ -1661,6 +1853,10 @@ namespace fan::graphics::gui {
     f32_t spacing = style.ItemInnerSpacing.x * 2.f;
     f32_t width = ImGui::CalcItemWidth();
     f32_t frame_width = std::max(width - value_width - spacing, width * 0.4f);
+    if (scaling_style) {
+      // a narrow item with large text left no track to drag along
+      frame_width = std::max(frame_width, ImGui::GetFontSize() * 6.f);
+    }
     ImGui::SetNextItemWidth(frame_width);
     // Lantern's look: no box, a thin rounded track filled up to a round handle, the value beside it and then the
     // label. ImGui's slider still does the work (dragging, keys, Ctrl+click), drawn see-through under ours
@@ -1710,8 +1906,10 @@ namespace fan::graphics::gui {
       f32_t cy = (min.y + max.y) * 0.5f;
       f32_t x0 = min.x + radius, x1 = max.x - radius;
       f32_t x = x0 + (x1 - x0) * t;
-      list->AddRectFilled(ImVec2(x0, cy - thickness * 0.5f), ImVec2(x1, cy + thickness * 0.5f), track, thickness * 0.5f);
-      list->AddRectFilled(ImVec2(x0, cy - thickness * 0.5f), ImVec2(x, cy + thickness * 0.5f), fill, thickness * 0.5f);
+      // with the default look the track starts where the text above it does, not half a handle further in
+      f32_t t0 = scaling_style ? min.x : x0, t1 = scaling_style ? max.x : x1;
+      list->AddRectFilled(ImVec2(t0, cy - thickness * 0.5f), ImVec2(t1, cy + thickness * 0.5f), track, thickness * 0.5f);
+      list->AddRectFilled(ImVec2(t0, cy - thickness * 0.5f), ImVec2(x, cy + thickness * 0.5f), fill, thickness * 0.5f);
       draw_slider_stops(stops, lo, hi, x0, x1, cy + thickness * 0.5f + 1.f, cy + thickness * 0.5f + 1.f + std::max(2.f, h * 0.12f));
       list->AddCircleFilled(ImVec2(x, cy), radius * (1.f + 0.12f * ImGui::SoftAnimate(ImGui::GetItemID() + 1, hot ? 1.f : 0.f)), ink, 24);
     }
@@ -3939,6 +4137,7 @@ namespace fan::graphics::gui {
   bool escape_used_by_popup() { return popup_was_open; }
 
   void new_frame() {
+    scale_style_with_font();
     // a font picked in the settings: the atlas is made again between frames (it can't change during one), and the
     // Vulkan texture with it (that waits for the GPU to finish the frames still using the old one)
     // a language change: the fonts get the glyphs the new language's text needs (or drop them)
@@ -4499,11 +4698,18 @@ namespace fan::graphics::gui {
 namespace fan::graphics::gui::plot {
 
   bool begin_plot(str_view_t title, const fan::vec2& size, flags_t flags) {
-    return ImPlot::BeginPlot(fan::ct_string(title), ImVec2(size.x, size.y), flags);
+    // no box around it in the default look, it is in a window already. ImPlot draws the frame later, at the first line
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, scaling_style ? 0.f : ImGui::GetStyle().FrameBorderSize);
+    bool open = ImPlot::BeginPlot(fan::ct_string(title), ImVec2(size.x, size.y), flags);
+    if (!open) {
+      ImGui::PopStyleVar();
+    }
+    return open;
   }
 
   void end_plot() {
     ImPlot::EndPlot();
+    ImGui::PopStyleVar();
   }
 
   void setup_axes(str_view_t x_label, str_view_t y_label, axis_flags_t x_flags, axis_flags_t y_flags) {
