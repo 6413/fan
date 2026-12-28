@@ -11,6 +11,13 @@ module;
 
 EM_JS(int, fan_web_parent_width, (const char* sel), { return document.querySelector(UTF8ToString(sel)).parentElement.clientWidth; });
 EM_JS(int, fan_web_parent_height, (const char* sel), { return document.querySelector(UTF8ToString(sel)).parentElement.clientHeight; });
+// Ctrl + wheel is the browser's zoom. GLFW's handler on the canvas takes every wheel, this one comes before it
+EM_JS(void, fan_web_leave_zoom, (const char* sel), {
+  const canvas = document.querySelector(UTF8ToString(sel));
+  for (const name of ['wheel', 'mousewheel']) {
+    addEventListener(name, e => { if (e.ctrlKey && e.target == canvas) e.stopPropagation(); }, { capture: true, passive: true });
+  }
+});
 
 #if defined(FAN_NETWORK)
   extern "C" void fan_web_set_relay(const char* address); // uv_web.cpp
@@ -61,6 +68,7 @@ export namespace fan::web {
       }
       glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
       glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+      fan_web_leave_zoom(canvas);
       window = glfwCreateWindow(p.window_size.x, p.window_size.y, "fan", nullptr, nullptr);
       device = emscripten_webgpu_get_device();
       if (!window || !device) {

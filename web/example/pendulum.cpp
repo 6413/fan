@@ -50,6 +50,9 @@ namespace {
     std::deque<fan::vec2> trail; // in meters
     float left = 0, best = 0;
     bool pulling = false;
+    // the settings, Esc
+    bool settings = false, show_tries = true, show_trail = true;
+    float speed = 1;
     float scale = 1; // pixels a meter
     fan::vec2 rail = 0;
 
@@ -114,7 +117,7 @@ namespace {
       // most of each frame it practices, 64 carts at once
       auto begin = std::chrono::steady_clock::now();
       do { brain.work(); } while (std::chrono::steady_clock::now() - begin < std::chrono::duration<float>(dt * 0.65f));
-      play(dt, pull);
+      play(dt * speed, pull);
 
       auto* list = gui::get_background_draw_list();
       float reach = dp::RAIL + 0.2f;
@@ -123,8 +126,8 @@ namespace {
         list->add_line(at(fan::vec2(side, -0.14f)), at(fan::vec2(side, 0.14f)), red, scale * 0.05f);
       }
       float part = left / dp::STEP;
-      for (auto& t : tries) draw_cart(list, t.between(part), false);
-      for (std::size_t i = 1; i < trail.size(); ++i) {
+      if (show_tries) for (auto& t : tries) draw_cart(list, t.between(part), false);
+      for (std::size_t i = 1; show_trail && i < trail.size(); ++i) {
         list->add_line(at(trail[i - 1]), at(trail[i]), faint(orange, std::uint32_t(i * 160 / trail.size())), scale * 0.02f);
       }
       dp::state_t s = hero.between(part);
@@ -153,6 +156,24 @@ namespace {
         place_all();
       }
       gui::text_disabled("Hold the mouse to pull the tip");
+      gui::text_disabled("Esc opens the settings");
+      gui::end();
+      if (gui::is_key_clicked(gui::key_t::key_escape, false)) settings = !settings;
+      if (settings) draw_settings(window);
+    }
+
+    void draw_settings(fan::vec2 window) {
+      gui::set_next_window_pos(window * 0.5f, gui::cond_always, fan::vec2(0.5f, 0.5f));
+      gui::begin("Settings", &settings, gui::window_flags_always_auto_resize | gui::window_flags_no_collapse);
+      gui::text("Text size");
+      gui::same_line();
+      if (gui::button("Smaller")) gui::set_font_scale(gui::get_font_scale() - 0.15f);
+      gui::same_line();
+      if (gui::button("Larger")) gui::set_font_scale(gui::get_font_scale() + 0.15f);
+      gui::slider("Speed", &speed, 0.1f, 2.f);
+      gui::checkbox("Practice tries", &show_tries);
+      gui::checkbox("Trail of the tip", &show_trail);
+      if (gui::button("Close")) settings = false;
       gui::end();
     }
   };
