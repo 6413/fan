@@ -18,6 +18,7 @@ export namespace fan::graphics::gui {
   using enum core::window_flags_e;
   using enum core::child_flags_e;
   using enum core::tab_item_flags_e;
+  using enum core::focused_flags_e;
   using enum core::hovered_flags_e;
   using enum core::hovered_flags_private_e;
   using enum core::selectable_flags_e;
