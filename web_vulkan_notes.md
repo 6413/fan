@@ -1,6 +1,6 @@
 # The page runs fan's own desktop engine (Vulkan on WebGPU)
 
-A page is the desktop program, with the same code. State of 28 December 2026.
+A page is the desktop program, with the same code. State of 29 December 2026.
 
 ## How it works
 - `fan/web/vulkan/vulkan_web.cpp`: the Vulkan calls fan uses, on top of the browser's WebGPU. Also shows the frames.
@@ -13,8 +13,27 @@ A page is the desktop program, with the same code. State of 28 December 2026.
 - Shapes, pictures, lights, shadows, bloom, gui, coloured letter edges, settings menu: no errors, 165 fps (the demo's own limit).
 - ECPS: connects, makes a channel, shares and watches a stream between two browsers, same colours as the released page.
 - The browser accepts every translated shader. The small gui-only page builds and draws.
-- Desktop: fan tests 22 of 22, Windows and Linux ECPS build.
+- Desktop: fan tests 25 of 25, Windows and Linux ECPS build.
 - The browser's own engine copies and `web/example/pendulum.cpp` are deleted, the live demo is `double_pendulum.cpp`.
+
+## The ECPS page (29 December 2026)
+- Online on the Raspberry Pi since 29 December, from the sources of v1.3.33 and today's fan. No release was needed.
+- Tested before that on a server of its own, two hidden Chromes: make a channel, share, join, watch. No errors, right colours.
+  The same without the browser features the engine can use (`dual-source-blending`, `texture-formats-tier1/2`).
+- Text was blurry with the display scaled to 125 or 150 %: letters fell between the screen's pixels. `copy_shapes`
+  (`gui_draw.cpp`) moves them to whole ones, for both ways the gui is drawn. As sharp as the old page now, on the Pi too.
+- The page flickered while its window was resized: the canvas was emptied before the next frame was ready. `open_canvas`
+  (`vulkan_web.cpp`) changes its size right before a frame is drawn. 60 resizes: 59 empty moments before, 0 now. A stream
+  that is watched plays on while resizing. On the Pi.
+- The Pi has the page from before in `/opt/ecps/server/web_old_engine`. Back to it:
+  `cd /opt/ecps/server && sudo mv web web_new_engine && sudo mv web_old_engine web`
+- The Oracle server still has the old page. `ecps_gui/web` in git too: the next release builds and brings the new one.
+- Next: a real share with sound from a normal browser window, Firefox, a phone.
+
+## Pages in general (29 December 2026)
+- `web/run.bat` copies and links only what changed: 1 s for an unchanged program, about 2 s after an edit. The browser
+  opens when the page answers.
+- A page can't draw faster than the browser asks for frames (the screen's refresh rate). `set_vsync(false)` does nothing there.
 
 ## Changed on the desktop too
 - `luminance.comp` (bloom's brightness) works without subgroups. How bloom looks there was not looked at.

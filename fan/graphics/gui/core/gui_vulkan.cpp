@@ -390,7 +390,7 @@ namespace fan::graphics::gui::core {
       draw_shape_t* to = (draw_shape_t*)open_buffer(
         frame.shapes, (VkDeviceSize)data->total_shapes * sizeof(draw_shape_t), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
       for (const draw_list_t* list : data->cmd_lists) {
-        if (list->shapes.size > 0) { memcpy((void*)to, list->shapes.data, list->shapes.size_in_bytes()); }
+        copy_shapes(to, list, data);
         to += list->shapes.size;
       }
       close_buffer(frame.shapes);
@@ -407,10 +407,14 @@ namespace fan::graphics::gui::core {
           bound = VK_NULL_HANDLE;
           continue;
         }
-        const float x1 = max_of((cmd.clip_rect.x - data->display_pos.x) * data->framebuffer_scale.x, 0.0f);
-        const float y1 = max_of((cmd.clip_rect.y - data->display_pos.y) * data->framebuffer_scale.y, 0.0f);
-        const float x2 = min_of((cmd.clip_rect.z - data->display_pos.x) * data->framebuffer_scale.x, width);
-        const float y2 = min_of((cmd.clip_rect.w - data->display_pos.y) * data->framebuffer_scale.y, height);
+        float x1 = max_of((cmd.clip_rect.x - data->display_pos.x) * data->framebuffer_scale.x, 0.0f);
+        float y1 = max_of((cmd.clip_rect.y - data->display_pos.y) * data->framebuffer_scale.y, 0.0f);
+        float x2 = min_of((cmd.clip_rect.z - data->display_pos.x) * data->framebuffer_scale.x, width);
+        float y2 = min_of((cmd.clip_rect.w - data->display_pos.y) * data->framebuffer_scale.y, height);
+        if (data->framebuffer_scale.x != 1.0f || data->framebuffer_scale.y != 1.0f) {
+          // edges are rounded, not sizes: on a zoomed page a clip ended a row before the next began, a line through the window
+          for (float* edge : {&x1, &y1, &x2, &y2}) { *edge = floor(*edge + 0.5f); }
+        }
         if (x2 <= x1 || y2 <= y1) { continue; }
         const VkRect2D clip = {{(int32_t)x1, (int32_t)y1}, {(uint32_t)(x2 - x1), (uint32_t)(y2 - y1)}};
         vkCmdSetScissor(commands, 0, 1, &clip);

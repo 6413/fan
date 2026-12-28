@@ -888,6 +888,29 @@ namespace {
 
   //------------------------------------------------------- showing a frame
 
+  // The canvas in the chain's size. That empties it: only right before a frame is drawn, or it is seen empty while the
+  // window changes size. Until then the browser stretches the last picture
+  void open_canvas(VkSwapchainKHR chain) {
+    if (chain->web) { return; }
+    emscripten_set_canvas_element_size("#canvas", chain->size.x, chain->size.y);
+    static WGPUSurface canvas = [] {
+      WGPUSurfaceDescriptorFromCanvasHTMLSelector from = {};
+      from.chain.sType = WGPUSType_SurfaceDescriptorFromCanvasHTMLSelector;
+      from.selector = "#canvas";
+      WGPUSurfaceDescriptor d = {};
+      d.nextInChain = &from.chain;
+      return wgpuInstanceCreateSurface(wgpuCreateInstance(nullptr), &d);
+    }();
+    WGPUSwapChainDescriptor d = {};
+    d.usage = WGPUTextureUsage_RenderAttachment;
+    d.format = chain->image.info.format == VK_FORMAT_B8G8R8A8_SRGB ? WGPUTextureFormat_BGRA8Unorm : WGPUTextureFormat_RGBA8Unorm;
+    d.width = chain->size.x;
+    d.height = chain->size.y;
+    d.presentMode = WGPUPresentMode_Fifo;
+    chain->web = wgpuDeviceCreateSwapChain(device, canvas, &d);
+    fan_web_js_canvas_srgb(chain->web, device);
+  }
+
   // Frames are drawn when the browser comes for one. The canvas is the page's, all of this but show() on its thread
   struct screen_t {
     double asked_at = 0;  // when the browser came for the last frame and when it was drawn, for the drawing thread once done
@@ -934,6 +957,7 @@ namespace {
       // one frame that failed is skipped. Not answered, the drawing thread waited for it for good
       fan::graphics::page_try("drawing a frame", [](void* p) {
         auto& s = *(screen_t*)p;
+        open_canvas(s.chain);
         run_commands(s.commands, s.chain);
         fan_web_js_canvas_watch(s.chain->web, device);
       }, this);
@@ -1150,30 +1174,11 @@ VkResult vkCreateSwapchainKHR(VkDevice, const VkSwapchainCreateInfoKHR* info, co
   chain->image.canvas = true;
   chain->image.info.format = info->imageFormat;
   chain->image.info.extent = {info->imageExtent.width, info->imageExtent.height, 1};
-  on_page([&] {
-    emscripten_set_canvas_element_size("#canvas", chain->size.x, chain->size.y);
-    static WGPUSurface canvas = [] {
-      WGPUSurfaceDescriptorFromCanvasHTMLSelector from = {};
-      from.chain.sType = WGPUSType_SurfaceDescriptorFromCanvasHTMLSelector;
-      from.selector = "#canvas";
-      WGPUSurfaceDescriptor d = {};
-      d.nextInChain = &from.chain;
-      return wgpuInstanceCreateSurface(wgpuCreateInstance(nullptr), &d);
-    }();
-    WGPUSwapChainDescriptor d = {};
-    d.usage = WGPUTextureUsage_RenderAttachment;
-    d.format = info->imageFormat == VK_FORMAT_B8G8R8A8_SRGB ? WGPUTextureFormat_BGRA8Unorm : WGPUTextureFormat_RGBA8Unorm;
-    d.width = chain->size.x;
-    d.height = chain->size.y;
-    d.presentMode = WGPUPresentMode_Fifo;
-    chain->web = wgpuDeviceCreateSwapChain(device, canvas, &d);
-    fan_web_js_canvas_srgb(chain->web, device);
-  });
   *out = chain;
   return VK_SUCCESS;
 }
 void vkDestroySwapchainKHR(VkDevice, VkSwapchainKHR chain, const VkAllocationCallbacks*) {
-  if (chain) { later([chain] { wgpuSwapChainRelease(chain->web); delete chain; }); }
+  if (chain) { later([chain] { if (chain->web) { wgpuSwapChainRelease(chain->web); } delete chain; }); }
 }
 VkResult vkGetSwapchainImagesKHR(VkDevice, VkSwapchainKHR chain, uint32_t* n, VkImage* out) { return list_out<VkImage>({&chain->image}, n, out); }
 VkResult vkAcquireNextImageKHR(VkDevice, VkSwapchainKHR chain, uint64_t, VkSemaphore, VkFence, uint32_t* out) {

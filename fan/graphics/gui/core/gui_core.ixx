@@ -2357,6 +2357,8 @@ export namespace fan::graphics::gui::core {
   void set_clipboard_text(const char* text);
   void set_text_outline(float thickness, std::uint32_t color);
   void set_text_subpixel(bool enabled);
+  // a list's shapes for the graphics card, with the letters on whole pixels
+  void copy_shapes(draw_shape_t* to, const draw_list_t* list, const draw_data_t* data);
   void set_text_outline_shadow(bool shadow);
   void set_soft_widgets(bool soft);
   bool get_soft_widgets();

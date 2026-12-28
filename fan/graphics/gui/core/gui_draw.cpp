@@ -573,6 +573,33 @@ namespace fan::graphics::gui::core {
   // backend's subpixel shader takes as "grey coverage", so the outline has no colour fringes
   static bool g_text_subpixel = false;
   void set_text_subpixel(bool enabled) { g_text_subpixel = enabled; }
+
+  void copy_shapes(draw_shape_t* to, const draw_list_t* list, const draw_data_t* data) {
+    if (list->shapes.size == 0) { return; }
+    const fan::vec2 scale = data->framebuffer_scale, off = data->display_pos;
+    if (scale.x == 1.0f && scale.y == 1.0f) {
+      memcpy((void*)to, list->shapes.data, (size_t)list->shapes.size_in_bytes());
+      return;
+    }
+    // On a zoomed page a letter's place falls between the screen's pixels and it would be blurred over them: one made
+    // for this zoom is moved to whole pixels, resized ones stay
+    for (draw_shape_t shape : list->shapes) {
+      if ((shape.kind & (draw_shape_kind_mask | draw_shape_letter)) == (draw_shape_image | draw_shape_letter) &&
+          shape.p[1].y == shape.p[0].y && shape.p[2].x == shape.p[0].x) { // not turned
+        const fan::vec2 size(shape.uv.z - shape.uv.x, shape.uv.w - shape.uv.y);
+        const fan::vec2 from = (shape.p[0] - off) * scale, end = (shape.p[3] - off) * scale;
+        if (std::fabs(end.x - from.x - size.x) <= 0.1f && std::fabs(end.y - from.y - size.y) <= 0.1f) {
+          const fan::vec2 pixel(std::floor(from.x + 0.5f), std::floor(from.y + 0.5f));
+          const fan::vec2 a = pixel / scale + off, b = (pixel + size) / scale + off;
+          shape.p[0] = a;
+          shape.p[1] = fan::vec2(b.x, a.y);
+          shape.p[2] = fan::vec2(a.x, b.y);
+          shape.p[3] = b;
+        }
+      }
+      *to++ = shape;
+    }
+  }
   // fan: a shadow (one soft copy down right) instead of the ring around the letters
   static bool g_text_outline_shadow = false;
   void set_text_outline_shadow(bool shadow) { g_text_outline_shadow = shadow; }
