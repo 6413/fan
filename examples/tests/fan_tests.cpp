@@ -61,6 +61,22 @@ void draw_small_button() {
   gui::end();
 }
 
+// keys in rows
+struct key_grid_t {
+  bool shown = false;
+  std::string clicked;
+  std::vector<f32_t> ends; // where the grid ended in each frame
+
+  void draw() {
+    if (!shown) { return; }
+    gui::set_next_window_pos(fan::vec2(100, 100));
+    gui::begin("Keys", nullptr, gui::window_flags_always_auto_resize);
+    if (auto key = gui::button_grid({"k1", "k2", "k3", "k4", "k5", "k6"}, 2, fan::vec2(60, 60), 24.f)) { clicked += *key; }
+    ends.push_back(gui::get_cursor_pos().y);
+    gui::end();
+  }
+} key_grid;
+
 // one window with four graphs
 struct graphs_t {
   static constexpr int count = 200;
@@ -142,6 +158,7 @@ int main() {
     widgets.draw();
     pad_menu.draw();
     draw_small_button();
+    key_grid.draw();
   });
 }
 
@@ -442,4 +459,15 @@ FAN_TEST_CASE("a button's text stays in its middle with large text") {
   t.check(std::abs(middle.x - 30) < 6 && std::abs(middle.y - 30) < 8, "the text is at " + middle.to_string());
   gui::set_font_scale(scale);
   small_button = false;
+}
+FAN_TEST_CASE("a grid of buttons draws all of them when one is clicked") {
+  key_grid.shown = true;
+  co_await t.frames(5);
+  key_grid.ends.clear();
+  co_await t.click("k3");
+  co_await t.frames(3);
+  t.check(key_grid.clicked == "k3", "clicked: " + key_grid.clicked);
+  auto [low, high] = std::ranges::minmax(key_grid.ends);
+  t.check(low == high, "the grid ended at " + std::to_string(low) + " and " + std::to_string(high));
+  key_grid.shown = false;
 }

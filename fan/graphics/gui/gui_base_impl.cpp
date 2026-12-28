@@ -1973,17 +1973,16 @@ namespace fan::graphics::gui {
     font::type_t font_type
   ) {
     font_scope_t fs(font_size, font_type);
+    std::optional<fan::str_view_t> clicked;
     int i = 0;
     for (fan::str_view_t label : labels) {
-      if (button(label, size)) {
-        return label;
-      }
+      if (button(label, size)) { clicked = label; } // the rest are still drawn
       if (i != (int)labels.size() - 1 && (i + 1) % columns != 0)
         same_line();
 
       ++i;
     }
-    return std::nullopt;
+    return clicked;
   }
 
   fan::vec2 calc_grid_bounds(int total_items, int columns, f32_t base_cell_size, fan::vec2 item_spacing, f32_t zoom) {
