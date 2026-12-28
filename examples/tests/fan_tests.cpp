@@ -27,6 +27,28 @@ struct game_t {
   std::string name;
 } game;
 
+// moved through with a gamepad
+struct pad_menu_t {
+  bool shown = false, music = false;
+  int played = 0, quit = 0, other = 0, volume = 50;
+
+  void draw() {
+    gui::set_gamepad_navigation(shown);
+    if (!shown) { return; }
+    gui::set_next_window_pos(fan::vec2(40, 40));
+    gui::begin("Pad menu", nullptr, gui::window_flags_always_auto_resize);
+    if (gui::button("Play")) { ++played; }
+    gui::checkbox("Music", &music);
+    gui::slider("Volume", &volume, 0, 100);
+    if (gui::button("Quit")) { ++quit; }
+    gui::end();
+    gui::set_next_window_pos(fan::vec2(40, 400));
+    gui::begin("Pad other", nullptr, gui::window_flags_always_auto_resize);
+    if (gui::button("Other")) { ++other; }
+    gui::end();
+  }
+} pad_menu;
+
 // one window with four graphs
 struct graphs_t {
   static constexpr int count = 200;
@@ -106,6 +128,7 @@ int main() {
     game.update(engine.get_delta_time());
     graphs.draw();
     widgets.draw();
+    pad_menu.draw();
   });
 }
 
@@ -132,6 +155,45 @@ FAN_TEST_CASE("gui is clicked by its text") {
   t.check(game.name == "h\xc3\xa4h", game.name);
   t.check(!t.sees("Sell"));
   co_await t.screenshot("shop");
+}
+
+FAN_TEST_CASE("a gamepad moves through the gui") {
+  namespace core = gui::core;
+  auto& m = pad_menu;
+  m.shown = true;
+  co_await t.frames(5);
+  auto hold = [&](core::key_t key, bool down) { gui::get_io().add_key_event(key, down); };
+  #define pad(key) hold(core::key, true); co_await t.frames(3); hold(core::key, false); co_await t.frames(3)
+  // the last window opened has the focus, R1 goes to the other
+  pad(key_gamepad_dpad_down);
+  pad(key_gamepad_face_down);
+  t.check(m.other == 1 && m.played == 0, "A presses the focused button");
+  pad(key_gamepad_r1);
+  pad(key_gamepad_face_down);
+  t.check(m.played == 1 && m.other == 1, "R1 goes to the other window");
+  pad(key_gamepad_dpad_down);
+  pad(key_gamepad_face_down);
+  t.check(m.music && m.played == 1, "down, then A: a switch, played " + std::to_string(m.played) + " volume " + std::to_string(m.volume) + " quit " + std::to_string(m.quit) + " other " + std::to_string(m.other));
+  pad(key_gamepad_dpad_down);
+  pad(key_gamepad_dpad_right);
+  t.check(m.volume == 50, "a slider only moves once it is taken");
+  pad(key_gamepad_face_down);
+  pad(key_gamepad_dpad_right);
+  t.check(m.volume > 50 && m.volume < 60, "a slider moves " + std::to_string(m.volume));
+  int volume = m.volume;
+  co_await t.screenshot("gamepad");
+  pad(key_gamepad_face_right);
+  pad(key_gamepad_dpad_down);
+  if (m.quit == 0) { pad(key_gamepad_face_down); }
+  t.check(m.quit == 1 && m.volume == volume, "B lets the slider go, down goes on to the last");
+  pad(key_gamepad_l1);
+  pad(key_gamepad_face_down);
+  t.check(m.other == 2, "L1 goes back");
+  m.shown = false;
+  co_await t.frames(3);
+  pad(key_gamepad_face_down);
+  t.check(m.other == 2 && m.played == 1, "turned off, it presses nothing");
+  #undef pad
 }
 
 FAN_TEST_CASE("graphs") {

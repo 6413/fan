@@ -141,7 +141,7 @@ namespace fan::graphics::gui {
 
       char id_buf[256];
       std::snprintf(id_buf, sizeof(id_buf), "##%s", str);
-      bool changed = core::invisible_button(id_buf, fan::vec2(width, height));
+      bool changed = core::invisible_button(id_buf, fan::vec2(width, height), core::button_flags_enable_nav);
       if (changed)
         *v = !*v;
       std::uint32_t col_bg;
@@ -880,6 +880,13 @@ namespace fan::graphics::gui {
     scale_plot_lines(times);
   }
 
+  void set_gamepad_navigation(bool on) {
+    core::config_flags_t& flags = core::get_io().ConfigFlags;
+    flags = on ? flags | core::config_flags_nav_enable_gamepad : flags & ~core::config_flags_nav_enable_gamepad;
+  }
+
+  void ask_gamepad_navigation() { core::ask_gamepad_nav(); }
+
   void set_default_style() {
     // numbers as they look on screen, taken into the linear space the gui is drawn in
     auto linear = [](f32_t v) { return std::pow(v, 2.2f); };
@@ -1010,7 +1017,7 @@ namespace fan::graphics::gui {
     f32_t track_h = h * 0.72f, track_w = track_h * 1.8f;
     f32_t label_w = label_end != label_c ? style.ItemInnerSpacing.x + core::calc_text_size(label_c, label_end).x : 0.f;
     fan::vec2 at = core::get_cursor_screen_pos();
-    bool pressed = core::invisible_button(label_c, fan::vec2(track_w + label_w, h));
+    bool pressed = core::invisible_button(label_c, fan::vec2(track_w + label_w, h), core::button_flags_enable_nav);
     // text beside it stands level with the label
     auto& line = core::get_current_window()->dc.prev_line_text_base_offset;
     line = std::max(line, style.FramePadding.y);
@@ -1693,7 +1700,7 @@ namespace fan::graphics::gui {
     fan::vec2 size(std::ceil(words.x + arrow + font * 0.5f + pad * 2.f), height);
     fan::vec2 at(std::round(bottom.x - size.x * 0.5f), std::round(bottom.y - size.y));
     set_cursor_screen_pos(at);
-    bool clicked = invisible_button(id, size);
+    bool clicked = core::invisible_button(id, size, core::button_flags_enable_nav);
     bool hovered = is_item_hovered();
     f32_t hot = slide_to(id, hovered ? 1.f : 0.f);
     if (hovered) {
@@ -1843,7 +1850,6 @@ namespace fan::graphics::gui {
 
     core::io_t& io = core::get_io();
     io.ConfigFlags |= core::config_flags_nav_enable_keyboard;
-    //io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
     io.ConfigFlags |= core::config_flags_docking_enable;
     ///    io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
 

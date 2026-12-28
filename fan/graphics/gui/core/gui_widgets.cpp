@@ -123,11 +123,11 @@ namespace fan::graphics::gui::core {
     if (g.active_id != 0) { return false; }
     static const key_t keys[2][4] = {{key_left_arrow, key_right_arrow, key_up_arrow, key_down_arrow},
       {key_gamepad_dpad_left, key_gamepad_dpad_right, key_gamepad_dpad_up, key_gamepad_dpad_down}};
-    static const config_flags_t needs[2] = {config_flags_nav_enable_keyboard, config_flags_nav_enable_gamepad};
+    const bool on[2] = {(g.io.ConfigFlags & config_flags_nav_enable_keyboard) != 0, g.nav_gamepad};
     bool pressed = false;
     for (int i = 0; i < 2; i++) {
       const key_t key = keys[i][dir];
-      if (!(g.io.ConfigFlags & needs[i]) || (owner != g.nav_id && g.nav_id != 0 && key_owner_of(key) == g.nav_id)) { continue; }
+      if (!on[i] || (owner != g.nav_id && g.nav_id != 0 && key_owner_of(key) == g.nav_id)) { continue; }
       if (is_key_pressed(key, input_flags_repeat, owner)) {
         pressed = true;
         g.nav_input_source = i ? input_source_gamepad : input_source_keyboard;

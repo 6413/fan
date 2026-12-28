@@ -341,6 +341,11 @@ export namespace fan::graphics::gui {
   // the look every program starts with: flat charcoal windows with round corners, pill buttons, switches. Change
   // get_style() afterwards for another one
   void set_default_style();
+  // a gamepad moves through the gui: d-pad or left stick, A presses, B goes back, L1 and R1 change the window, the
+  // right stick scrolls. Off unless asked for, a game has its own use for the buttons: on while a menu is open. The
+  // settings menu does it by itself
+  void set_gamepad_navigation(bool on);
+  void ask_gamepad_navigation(); // the same for the next frame only, called every frame a menu is open
   // spacing and round corners grow with the text size (set_font_scale). On with set_default_style, off for a program
   // that brings its own look
   void set_scaling_style(bool scaling);

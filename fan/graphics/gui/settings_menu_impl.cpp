@@ -1004,6 +1004,7 @@ namespace fan::graphics::gui {
   }
 
   void settings_menu_t::render() {
+    gui::ask_gamepad_navigation();
 
     bg_alpha = config.debug.settings_bg_alpha;
     // not drawn the frame before: the menu was just opened

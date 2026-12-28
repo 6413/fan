@@ -21,7 +21,7 @@ How it was done and what is left: `C:\libs\gui_work\HANDOFF.md`. After a gui cha
 - `stage_maker/maker.h` still names ImGui directly, nothing includes it
 
 ## Left out on purpose
-Windows outside the main window, gamepad navigation, Ctrl+Tab window list, debug/demo windows, frozen table rows and columns,
+Windows outside the main window, Ctrl+Tab window list, debug/demo windows, frozen table rows and columns,
 angled headers, sorting data of tables (only the arrow), colour letters from SVG fonts
 
 ## Left to do

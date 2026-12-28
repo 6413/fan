@@ -44,6 +44,7 @@ namespace fan::graphics::gui::core {
     fan::vec2 last_mouse_pos{};
     GLFWcursor* cursors[mouse_cursor_count];
     int cursor_shown; // -1: hidden, -2: not known
+    bool pad_used; // its buttons were told last frame
     GLFWwindowfocusfun focus; // set by others before
     GLFWcursorposfun cursor_pos;
     GLFWcursorenterfun cursor_enter;
@@ -259,6 +260,42 @@ namespace fan::graphics::gui::core {
     s = glfw_state_t();
   }
 
+  // only while the gui is moved with it, a game's own buttons stay the game's
+  static void read_gamepad(bool focused) {
+    context_t& g = *get_current_context();
+    io_t& io = g.io;
+    g.nav_gamepad = (io.ConfigFlags & config_flags_nav_enable_gamepad) != 0 || g.nav_gamepad_asked;
+    g.nav_gamepad_asked = false;
+    GLFWgamepadstate pad = {};
+    bool found = false;
+    for (int id = GLFW_JOYSTICK_1; g.nav_gamepad && focused && !found && id <= GLFW_JOYSTICK_LAST; id++) {
+      found = glfwJoystickIsGamepad(id) && glfwGetGamepadState(id, &pad);
+    }
+    if (!found) {
+      if (!s.pad_used) { return; }
+      pad = {}; // all let go
+    }
+    s.pad_used = found;
+    auto button = [&](key_t key, int which) { io.add_key_event(key, pad.buttons[which] == GLFW_PRESS); };
+    // the left stick is the d-pad too, the way it is pushed most
+    const float x = pad.axes[GLFW_GAMEPAD_AXIS_LEFT_X], y = pad.axes[GLFW_GAMEPAD_AXIS_LEFT_Y];
+    const bool sideways = std::fabs(x) > std::fabs(y);
+    auto way = [&](key_t key, int which, float pushed) {
+      io.add_key_event(key, pad.buttons[which] == GLFW_PRESS || pushed > 0.5f);
+    };
+    way(key_gamepad_dpad_left, GLFW_GAMEPAD_BUTTON_DPAD_LEFT, sideways ? -x : 0.0f);
+    way(key_gamepad_dpad_right, GLFW_GAMEPAD_BUTTON_DPAD_RIGHT, sideways ? x : 0.0f);
+    way(key_gamepad_dpad_up, GLFW_GAMEPAD_BUTTON_DPAD_UP, sideways ? 0.0f : -y);
+    way(key_gamepad_dpad_down, GLFW_GAMEPAD_BUTTON_DPAD_DOWN, sideways ? 0.0f : y);
+    button(key_gamepad_face_down, GLFW_GAMEPAD_BUTTON_A);
+    button(key_gamepad_face_right, GLFW_GAMEPAD_BUTTON_B);
+    button(key_gamepad_l1, GLFW_GAMEPAD_BUTTON_LEFT_BUMPER);
+    button(key_gamepad_r1, GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER);
+    const float scroll = pad.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y];
+    io.add_key_event(key_gamepad_r_stick_up, scroll < -0.4f);
+    io.add_key_event(key_gamepad_r_stick_down, scroll > 0.4f);
+  }
+
   void glfw_new_frame() {
     io_t& io = get_io();
     int w, h, pixels_w, pixels_h;
@@ -276,6 +313,7 @@ namespace fan::graphics::gui::core {
 #else
     const bool focused = glfwGetWindowAttrib(s.window, GLFW_FOCUSED) != 0;
 #endif
+    read_gamepad(focused);
     if (focused && io.WantSetMousePos) { glfwSetCursorPos(s.window, io.MousePos.x, io.MousePos.y); }
     io.WantSetMousePos = false;
     if (focused && !s.mouse_inside) // GLFW tells no moves then

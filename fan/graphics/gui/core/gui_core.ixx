@@ -2027,6 +2027,7 @@ export namespace fan::graphics::gui::core {
     bool nav_activate_is_typing = false, nav_next_activate_is_typing = false; // to type in it: Tab, Enter
     bool nav_cursor_visible = false, nav_disable_mouse_hover = false, nav_init_request = false;
     input_source_t nav_input_source = input_source_keyboard;
+    bool nav_gamepad = false, nav_gamepad_asked = false; // a gamepad moves the focus: this frame, asked for the next one
     int focus_next_item = -1; // counts down to the item to put the keyboard on
     window_t* focus_next_window = NULL;
     id_t nav_just_moved_to_id = 0, nav_init_result_id = 0;
@@ -2414,6 +2415,8 @@ export namespace fan::graphics::gui::core {
   void glfw_init(GLFWwindow* window); // the callbacks already set are still called
   void glfw_shutdown();
   void glfw_new_frame(); // before new_frame
+  // the gamepad moves the focus in the next frame, also without config_flags_nav_enable_gamepad: for a menu, while it is open
+  void ask_gamepad_nav();
 
 #if defined(FAN_WASM)
   // Draws the gui with WebGPU (the browser)

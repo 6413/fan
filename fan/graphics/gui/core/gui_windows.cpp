@@ -2028,10 +2028,12 @@ namespace fan::graphics::gui::core {
     g.nav_in_menu = window->dc.menu_layer;
     if (!g.nav_in_menu) { window->nav_last_id = id; }
     if (g.last_item_data.id == id) { g.nav_rect = relative(window, g.last_item_data.nav_rect); }
-    if (g.active_id_source == input_source_keyboard) { g.nav_disable_mouse_hover = true; }
+    if (g.active_id_source == input_source_keyboard || g.active_id_source == input_source_gamepad) { g.nav_disable_mouse_hover = true; }
     else { g.nav_cursor_visible = false; }
   }
   void set_nav_cursor_visible_after_move() { gui_context->nav_cursor_visible = gui_context->nav_disable_mouse_hover = true; }
+
+  void ask_gamepad_nav() { gui_context->nav_gamepad_asked = true; }
 
   void set_item_default_focus() {
     context_t& g = *gui_context;
@@ -2245,13 +2247,54 @@ namespace fan::graphics::gui::core {
     }
   }
 
+  // the next window by its place on the screen, or the one before
+  static void nav_next_window(bool back) {
+    context_t& g = *gui_context;
+    window_t* now = g.nav_window ? nav_root(g.nav_window) : NULL;
+    auto before = [](window_t* a, window_t* b) {
+      if (a->pos.y != b->pos.y) { return a->pos.y < b->pos.y; }
+      return a->pos.x != b->pos.x ? a->pos.x < b->pos.x : a->id < b->id;
+    };
+    window_t *next = NULL, *first = NULL;
+    for (window_t* w : g.windows_focus_order) {
+      if (w == now || !w->was_active || w->hidden || (w->flags & (window_flags_no_nav_focus | window_flags_no_nav_inputs))) { continue; }
+      auto sooner = [&](window_t* a, window_t* b) { return !b || (back ? before(b, a) : before(a, b)); };
+      if (sooner(w, first)) { first = w; }
+      if (now && (back ? before(w, now) : before(now, w)) && sooner(w, next)) { next = w; }
+    }
+    if (!next) { next = first; }
+    if (!next) { return; }
+    focus_window(next, focus_request_flags_restore_focused_child | focus_request_flags_unless_below_modal);
+    if (g.nav_id == 0) {
+      g.nav_init_request = g.nav_init_from_move = true;
+      g.nav_init_result_id = 0;
+    }
+    set_nav_cursor_visible_after_move();
+  }
+
   void nav_new_frame() {
     context_t& g = *gui_context;
     io_t& io = g.io;
     const id_t no_owner = key_owner_no_owner;
     window_t* w = g.nav_window;
-    const bool keys = (io.ConfigFlags & config_flags_nav_enable_keyboard) != 0,
-               ours = w && !(w->flags & window_flags_no_nav_inputs);
+    const bool keys = (io.ConfigFlags & config_flags_nav_enable_keyboard) != 0, pads = g.nav_gamepad;
+    auto pad_pressed = [&](key_t key, input_flags_t repeat = 0) { return pads && is_key_pressed(key, repeat, no_owner); };
+    for (key_t key : {key_gamepad_dpad_left, key_gamepad_dpad_right, key_gamepad_dpad_up, key_gamepad_dpad_down, key_gamepad_face_down}) {
+      if (pads && is_key_pressed(key, 0, key_owner_any)) { g.nav_input_source = input_source_gamepad; }
+    }
+    for (key_t key : {key_left_arrow, key_right_arrow, key_up_arrow, key_down_arrow, key_space, key_enter, key_tab}) {
+      if (is_key_pressed(key, 0, key_owner_any)) { g.nav_input_source = input_source_keyboard; }
+    }
+    // without a mouse: into the first window, L1 and R1 go to the others
+    if (g.active_id == 0 && !(w && (w->flags & window_flags_popup))) {
+      const bool back = pad_pressed(key_gamepad_l1);
+      if (back || pad_pressed(key_gamepad_r1) || (!w && (pad_pressed(key_gamepad_dpad_up) || pad_pressed(key_gamepad_dpad_down) ||
+          pad_pressed(key_gamepad_dpad_left) || pad_pressed(key_gamepad_dpad_right)))) {
+        nav_next_window(back);
+        w = g.nav_window;
+      }
+    }
+    const bool ours = w && !(w->flags & window_flags_no_nav_inputs);
     g.nav_just_moved_to_id = 0;
 
     // another window may have got the focus after its first items
@@ -2287,35 +2330,44 @@ namespace fan::graphics::gui::core {
       g.nav_init_request = false;
     }
 
-    if (keys && (g.nav_id != 0 || w) && is_key_pressed(key_escape, 0, no_owner)) { nav_escape(); }
+    if ((g.nav_id != 0 || w) && ((keys && is_key_pressed(key_escape, 0, no_owner)) || pad_pressed(key_gamepad_face_right))) { nav_escape(); }
     if (keys && ours) { nav_menu_key(); }
     w = g.nav_window;
 
     if (ours && w) {
       if (!io.KeyCtrl && !io.KeyAlt && is_key_pressed(key_tab, input_flags_repeat, no_owner)) { nav_tab(keys); }
-      else if (keys && !g.active_id_uses_arrows && !g.moving_window) {
-        auto pressed = [&](key_t key) { return g.active_id == 0 && is_key_pressed(key, input_flags_repeat, no_owner); };
+      else if ((keys || pads) && !g.active_id_uses_arrows && !g.moving_window) {
+        auto pressed = [&](key_t key) { return keys && g.active_id == 0 && is_key_pressed(key, input_flags_repeat, no_owner); };
         nav_keys_t k{dir_none, pressed(key_page_up), pressed(key_page_down), pressed(key_home), pressed(key_end)};
         const key_t arrows[4] = {key_left_arrow, key_right_arrow, key_up_arrow, key_down_arrow};
+        const key_t pad_arrows[4] = {key_gamepad_dpad_left, key_gamepad_dpad_right, key_gamepad_dpad_up, key_gamepad_dpad_down};
         const bool nothing = g.nav_items.size == 0; // then they scroll, while they are down
         for (int i = 0; i < 4; i++) {
-          if (is_key_pressed(arrows[i], input_flags_repeat, no_owner)) { k.dir = (dir_t)i; }
+          if ((keys && is_key_pressed(arrows[i], input_flags_repeat, no_owner)) || pad_pressed(pad_arrows[i], input_flags_repeat)) { k.dir = (dir_t)i; }
         }
         for (int i = 0; i < 4 && nothing; i++) {
-          if (is_key_down(arrows[i], no_owner)) { k.dir = (dir_t)i; }
+          if ((keys && is_key_down(arrows[i], no_owner)) || (pads && is_key_down(pad_arrows[i], no_owner))) { k.dir = (dir_t)i; }
         }
         if (nothing) { nav_scroll(w, k); }
         else if (k.dir != dir_none || k.page_up || k.page_down || k.home || k.end) { nav_move(k); }
       }
     }
 
+    // the right stick scrolls what the focus is in, or what that is in
+    if (pads && w && (is_key_down(key_gamepad_r_stick_up) || is_key_down(key_gamepad_r_stick_down))) {
+      window_t* scrolled = w;
+      while (scrolled->scroll_max.y <= 0.0f && is_plain_child(scrolled->flags) && scrolled->parent_window) { scrolled = scrolled->parent_window; }
+      nav_scroll(scrolled, {is_key_down(key_gamepad_r_stick_up) ? dir_up : dir_down, false, false, false, false});
+    }
+
     // pressing it
     g.nav_activate_id = g.nav_activate_down_id = g.nav_activate_pressed_id = 0;
     g.nav_activate_is_typing = false;
-    if (keys && ours && g.nav_id != 0 && g.nav_cursor_visible) {
-      const bool space_down = is_key_down(key_space, no_owner), space = is_key_pressed(key_space, 0, no_owner);
-      const bool enter_down = is_key_down(key_enter, no_owner) || is_key_down(key_keypad_enter, no_owner),
-                 enter = is_key_pressed(key_enter, 0, no_owner) || is_key_pressed(key_keypad_enter, 0, no_owner);
+    if ((keys || pads) && ours && g.nav_id != 0 && g.nav_cursor_visible) {
+      const bool space_down = (keys && is_key_down(key_space, no_owner)) || (pads && is_key_down(key_gamepad_face_down, no_owner)),
+                 space = (keys && is_key_pressed(key_space, 0, no_owner)) || pad_pressed(key_gamepad_face_down);
+      const bool enter_down = keys && (is_key_down(key_enter, no_owner) || is_key_down(key_keypad_enter, no_owner)),
+                 enter = keys && (is_key_pressed(key_enter, 0, no_owner) || is_key_pressed(key_keypad_enter, 0, no_owner));
       const bool free_or_same = g.active_id == 0 || g.active_id == g.nav_id;
       if (g.active_id == 0 && space) { g.nav_activate_id = g.nav_id; }
       if (free_or_same && enter) {

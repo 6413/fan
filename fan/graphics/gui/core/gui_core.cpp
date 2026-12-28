@@ -447,11 +447,13 @@ namespace fan::graphics::gui::core {
     const io_t& io = gui_context->io;
     auto amount = [&](key_t key) {
       const float t = key_data(key)->DownDuration;
-      return t < 0.0f
+      return t < 0.0f || (key >= key_gamepad_start && !gui_context->nav_gamepad)
                ? 0.0f
                : (float)calc_typematic_repeat_amount(t - io.DeltaTime, t, io.KeyRepeatDelay * 0.72f, io.KeyRepeatRate * 0.30f);
     };
-    return amount(more) - amount(less);
+    const key_t pad_less = axis == axis_x ? key_gamepad_dpad_left : key_gamepad_dpad_up,
+                pad_more = axis == axis_x ? key_gamepad_dpad_right : key_gamepad_dpad_down;
+    return amount(more) - amount(less) + amount(pad_more) - amount(pad_less);
   }
 
   bool is_mouse_down(mouse_button_t button, id_t owner) {
@@ -1129,7 +1131,8 @@ namespace fan::graphics::gui::core {
     if (g.nav_activate_down_id == id) {
       bool by_key = g.nav_activate_pressed_id == id;
       if (!by_key && repeats) {
-        const float t = max_of(key_data(key_space)->DownDuration, key_data(key_enter)->DownDuration);
+        const float t = max_of(max_of(key_data(key_space)->DownDuration, key_data(key_enter)->DownDuration),
+          key_data(key_gamepad_face_down)->DownDuration);
         by_key = calc_typematic_repeat_amount(t - g.io.DeltaTime, t, g.io.KeyRepeatDelay, g.io.KeyRepeatRate) > 0;
       }
       if (g.nav_activate_id == id || by_key) {

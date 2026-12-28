@@ -635,6 +635,8 @@ gui (fan::graphics::gui:: or via using):
   gui::fill_width() / gui::fill_width_except("btn_label")
   gui::set_next_item_width(f32_t)
   gui::get_style().WindowPadding / .ItemSpacing / .CellPadding / .FramePadding  // PascalCase members
+  gui::set_gamepad_navigation(true)        // a gamepad moves through the gui (d-pad/left stick, A, B, L1/R1 windows, right stick scrolls). Turn it
+                                           // off again when the menu closes, the game needs the buttons. The settings menu does it by itself
   gui::set_default_style()                  // the look every program starts with (called by the engine): change get_style() after engine_t
     // gui colors are linear light: a gray that should look like v on screen is pow(v, 2.2f). Shapes and the clear color too:
     // fan::color::to_linear(fan::color::from_rgb(0x12161f)), without it they come out pale
