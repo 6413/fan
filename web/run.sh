@@ -14,9 +14,7 @@ app=$(realpath "$app")
 [[ -d $copy/third_party/fan/emsdk ]] || { echo "no $copy: copy fan there and run web/setup.sh, openssl.sh, opus.sh and box2d.sh in it"; exit 1; }
 
 if [[ $here != "$copy" ]]; then
-  echo "copying fan"
-  rm -rf "$copy/fan" "$copy/shaders"
-  cp -rp "$here/fan" "$here/shaders" "$here/fonts" "$here/icons" "$here/web" "$copy/"
+  python3 "$here/web/sync.py" "$here" "$copy" fan shaders fonts icons web
 fi
 source "$copy/third_party/fan/emsdk/emsdk_env.sh" 2> /dev/null
 
