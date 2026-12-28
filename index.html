@@ -15,7 +15,7 @@
 <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
 <div id="msg"></div>
 <script>
-  var Module = { locateFile: (name, folder) => folder + name + '?v=103dc9efa12d', canvas: document.getElementById('canvas'), print: console.log, printErr: console.error };
+  var Module = { locateFile: (name, folder) => folder + name + '?v=95b504d340db', canvas: document.getElementById('canvas'), print: console.log, printErr: console.error };
   function fail(text) { var m = document.getElementById('msg'); m.textContent = text; m.style.display = 'grid'; }
   // a program with threads needs memory they share: only on https (or localhost), with the headers web_relay sends
   Module.onAbort = what => fail('The program stopped: ' + what);
@@ -86,7 +86,8 @@
     }
     if (!adapter) return fail('WebGPU is not available in this browser');
     Module.preinitializedWebGPUDevice = await adapter.requestDevice({
-      requiredFeatures: ['dual-source-blending'].filter(name => adapter.features.has(name)) // coloured letter edges
+      // coloured letter edges, and the pictures bloom works on
+      requiredFeatures: ['dual-source-blending', 'texture-formats-tier1', 'texture-formats-tier2'].filter(name => adapter.features.has(name))
     });
     Module.preinitializedWebGPUDevice.lost.then(info => info.reason != 'destroyed' && lost(info.message || 'no reason given'));
     Module.preinitializedWebGPUDevice.addEventListener('uncapturederror', e => {
@@ -94,7 +95,7 @@
       Module.fanGpuError = e.error.constructor.name + ': ' + e.error.message.slice(0, 200);
     });
     var s = document.createElement('script');
-    s.src = 'index.js?v=103dc9efa12d';
+    s.src = 'index.js?v=95b504d340db';
     document.body.appendChild(s);
   })();
 </script>
