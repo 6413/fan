@@ -1,5 +1,5 @@
 #!/bin/bash
-# toolchain for web/build.py: emsdk 4.0.1 (last with -sUSE_WEBGPU, matches imgui 1.91.7's wgpu backend)
+# toolchain for web/build.py: emsdk 4.0.1 (newer ones have no -sUSE_WEBGPU, web/build.py uses it)
 # + libc++ std module source matching its libc++ (19.1.6), emsdk 4.0.1 doesn't ship std.cppm
 set -e
 cd "$(dirname "$0")/.."

@@ -18,7 +18,7 @@ Release size of the example: wasm 623 KiB (257 KiB brotli), js 156 KiB (35 KiB),
 Serve with brotli/gzip.
 
 Notes
-- emsdk is pinned to 4.0.1: newer emscripten removed `-sUSE_WEBGPU` (emdawnwebgpu port), which needs the imgui >= 1.92 wgpu backend.
+- emsdk is pinned to 4.0.1: newer emscripten removed `-sUSE_WEBGPU` (emdawnwebgpu port), which fan's build still uses.
 - No C++ exceptions on web (emscripten default): `throw` aborts, catch blocks never run. This keeps `main`'s locals alive under `engine.loop`.
 - No FreeType on web (stb_truetype): no color emoji. `.webp` decoding is stubbed (web/include/webp).
 - `web/include` holds empty `vulkan/vulkan.h` and `GLFW/glfw3native.h` shims: the window modules include them but use nothing from them.

@@ -123,6 +123,7 @@ export namespace fan {
         // the settings it was asked to open with (config above has the size made even): a reopen asked for with
         // the same ones changes nothing and is skipped
         codec_config_t requested;
+        int opened_frame_rate = 0; // the one it was opened with, see set_bitrate
         gpu_state_t* gpu = nullptr;
         // the picture is refreshed a column at a time over the gop instead of in one big keyframe
         bool intra_refresh = false;

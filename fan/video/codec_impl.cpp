@@ -589,6 +589,7 @@ namespace fan {
 
       encoder->codec_ctx->time_base = {1, config.frame_rate};
       encoder->codec_ctx->framerate = {config.frame_rate, 1};
+      encoder->opened_frame_rate = config.frame_rate;
       encoder->codec_ctx->gop_size = gop_size_for(config);
       encoder->codec_ctx->max_b_frames = 0; // live: a B-frame holds a frame back and, in AV1, sends a tiny repeat packet every other frame
       encoder->codec_ctx->bit_rate = config.bitrate;
@@ -956,22 +957,35 @@ namespace fan {
 
     }
 
+    // The bitrate of an open encoder. FFmpeg hands a new bitrate on to NVENC and x264 but never a new frame rate, and they
+    // share the bitrate out among the frames of a second as it was when they were opened: opened at 144, 240 fps came out
+    // 1.7 times too big. So they are told the bitrate that gives each frame its right share
+    static void set_bitrate(auto* encoder, int bitrate) {
+      const std::string& name = encoder->codec_name;
+      const bool nvenc = name.find("nvenc") != std::string::npos;
+      std::int64_t told = bitrate;
+      if ((nvenc || name == "libx264") && encoder->opened_frame_rate > 0 && encoder->config.frame_rate > 0) {
+        told = std::min<std::int64_t>(told * encoder->opened_frame_rate / encoder->config.frame_rate, std::numeric_limits<int>::max());
+      }
+      encoder->codec_ctx->bit_rate = told;
+      if (nvenc) {
+        encoder->codec_ctx->rc_buffer_size = bitrate / 8; // bits in one go, the frame rate has no part in it
+        encoder->codec_ctx->rc_max_rate = told;
+        encoder->codec_ctx->rc_min_rate = told;
+      }
+      else if (name == "libx264" || name == "libx265") {
+        encoder->codec_ctx->rc_max_rate = told;
+        encoder->codec_ctx->rc_buffer_size = bitrate / 2;
+      }
+    }
+
     bool libav_encoder_t::set_active_bitrate(int bitrate) {
       encoder_state_t* encoder = active_encoder_.load();
       if (!encoder || !encoder->codec_ctx || bitrate <= 0 || encoder->config.rate_control == codec_config_t::CRF) {
         return false;
       }
       encoder->config.bitrate = bitrate;
-      encoder->codec_ctx->bit_rate = bitrate;
-      if (encoder->codec_name.find("nvenc") != std::string::npos) {
-        encoder->codec_ctx->rc_buffer_size = bitrate / 8;
-        encoder->codec_ctx->rc_max_rate = bitrate;
-        encoder->codec_ctx->rc_min_rate = bitrate;
-      }
-      else if (encoder->codec_name == "libx264" || encoder->codec_name == "libx265") {
-        encoder->codec_ctx->rc_max_rate = bitrate;
-        encoder->codec_ctx->rc_buffer_size = bitrate / 2;
-      }
+      set_bitrate(encoder, bitrate);
       return true;
     }
 
@@ -988,21 +1002,10 @@ namespace fan {
 
       if (!encoder) return false;
 
+      const int bitrate = encoder->config.bitrate;
       encoder->config = new_config;
-
-      if (update_flags & codec_update_e::rate_control) {
-        encoder->codec_ctx->bit_rate = encoder->config.bitrate;
-
-        if (encoder->codec_name.find("nvenc") != std::string::npos) {
-          encoder->codec_ctx->rc_buffer_size = encoder->config.bitrate / 8;
-
-          encoder->codec_ctx->rc_max_rate = encoder->config.bitrate;
-          encoder->codec_ctx->rc_min_rate = encoder->config.bitrate;
-        }
-        else if (encoder->codec_name == "libx264" || encoder->codec_name == "libx265") {
-          encoder->codec_ctx->rc_max_rate = encoder->config.bitrate;
-          encoder->codec_ctx->rc_buffer_size = encoder->config.bitrate / 2;
-        }
+      if (!(update_flags & codec_update_e::rate_control)) {
+        encoder->config.bitrate = bitrate; // what it runs at now (set_active_bitrate), not a new wish
       }
 
       if (update_flags & codec_update_e::frame_rate) {
@@ -1014,6 +1017,9 @@ namespace fan {
         encoder->codec_ctx->max_b_frames = 0;
       }
 
+      if ((update_flags & (codec_update_e::rate_control | codec_update_e::frame_rate)) && encoder->config.rate_control != codec_config_t::CRF) {
+        set_bitrate(encoder, encoder->config.bitrate);
+      }
       return true;
 
     }
