@@ -13,6 +13,10 @@ EM_JS(int, fan_web_parent_width, (const char* sel), { return document.querySelec
 EM_JS(int, fan_web_parent_height, (const char* sel), { return document.querySelector(UTF8ToString(sel)).parentElement.clientHeight; });
 // As large on the page as it has pixels: GLFW gives it whole page units, on a zoomed page its picture was then stretched
 // by a part of a pixel and everything in it a little soft
+// GLFW only hears of the first change of the zoom, its listener asks for the one it started with
+EM_JS(void, fan_web_follow_zoom, (), {
+  if (GLFW.scale != devicePixelRatio) GLFW.onDevicePixelRatioChange();
+});
 EM_JS(void, fan_web_fit_canvas, (const char* sel), {
   const canvas = document.querySelector(UTF8ToString(sel));
   canvas.style.setProperty('width', canvas.width / devicePixelRatio + 'px', 'important');
@@ -148,6 +152,7 @@ export namespace fan::web {
         window_size = size;
         glfwSetWindowSize(window, size.x, size.y);
       }
+      fan_web_follow_zoom();
       fan::vec2i fb;
       glfwGetFramebufferSize(window, &fb.x, &fb.y);
       if (changed || fb != swap_chain_size) {

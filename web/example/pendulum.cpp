@@ -4,6 +4,7 @@
 //     --fonts=Inter/Inter_18pt-Regular.ttf,Inter/Inter_18pt-Bold.ttf
 #include <stddef.h>
 #include <stdint.h>
+#include <emscripten/html5.h>
 
 import std;
 import fan;
@@ -54,6 +55,8 @@ namespace {
     bool settings = false, show_tries = true, show_trail = true;
     float speed = 1;
     float scale = 1; // pixels a meter
+    float zoom = 1;  // around the rail's middle: the wheel, and the page's own zoom (Ctrl + wheel)
+    float page_zoom = (float)emscripten_get_device_pixel_ratio();
     fan::vec2 rail = 0;
 
     demo_t() { place_all(); }
@@ -103,7 +106,12 @@ namespace {
 
     void frame(fan::vec2 window, float dt) {
       auto& io = gui::get_io();
-      scale = std::min(window.x / 5.6f, window.y / 3.6f);
+      float page_now = (float)emscripten_get_device_pixel_ratio();
+      // a zoomed page has fewer units for the same window, the scene would stay as it is
+      zoom *= page_now / std::exchange(page_zoom, page_now);
+      if (!io.WantCaptureMouse) zoom *= std::pow(1.15f, std::clamp(io.MouseWheel, -3.f, 3.f));
+      zoom = std::clamp(zoom, 0.25f, 8.f);
+      scale = std::min(window.x / 5.6f, window.y / 3.6f) * zoom;
       rail = window * fan::vec2(0.5f, 0.54f);
 
       fan::vec2 mouse(io.MousePos);
@@ -155,7 +163,7 @@ namespace {
         best = 0;
         place_all();
       }
-      gui::text_disabled("Hold the mouse to pull the tip");
+      gui::text_disabled("Hold the mouse to pull the tip, scroll to zoom");
       gui::text_disabled("Esc opens the settings");
       gui::end();
       if (gui::is_key_clicked(gui::key_t::key_escape, false)) settings = !settings;
@@ -173,6 +181,8 @@ namespace {
       gui::slider("Speed", &speed, 0.1f, 2.f);
       gui::checkbox("Practice tries", &show_tries);
       gui::checkbox("Trail of the tip", &show_trail);
+      if (gui::button("Reset zoom")) zoom = 1;
+      gui::same_line();
       if (gui::button("Close")) settings = false;
       gui::end();
     }
