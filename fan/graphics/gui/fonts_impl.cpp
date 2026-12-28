@@ -40,7 +40,7 @@ import fan.io.file;
 import fan.i18n;
 import fan.graphics.common_context;
 import fan.graphics.gui.core;
-#if !defined(FAN_WASM)
+#if !defined(FAN_GUI_WGPU)
 import fan.graphics.gui.vulkan;
 #endif
 import fan.graphics.gui.types;
@@ -69,7 +69,7 @@ namespace fan::graphics::gui {
   }
 
   bool subpixel_supported() {
-  #if defined(FAN_WASM)
+  #if defined(FAN_GUI_WGPU)
     return core::wgpu_has_subpixel_text();
   #else
     return core::vulkan_has_subpixel_text();
@@ -674,7 +674,7 @@ namespace fan::graphics::gui {
     auto& io = get_io();
     font_density = wanted_font_density();
     io.Fonts->load_glyph = load_glyph;
-  #if defined(FAN_WASM)
+  #if defined(FAN_GUI_WGPU)
     core::set_text_subpixel(subpixel_supported());
   #else
     core::vulkan_set_subpixel_atlas(subpixel_supported());

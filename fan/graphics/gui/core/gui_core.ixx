@@ -22,7 +22,7 @@ module;
 #define GLFW_INCLUDE_NONE
 #endif
 #include <GLFW/glfw3.h>
-#if defined(FAN_WASM)
+#if defined(FAN_GUI_WGPU)
 #include <webgpu/webgpu.h>
 #endif
 
@@ -2418,7 +2418,7 @@ export namespace fan::graphics::gui::core {
   // the gamepad moves the focus in the next frame, also without config_flags_nav_enable_gamepad: for a menu, while it is open
   void ask_gamepad_nav();
 
-#if defined(FAN_WASM)
+#if defined(FAN_GUI_WGPU)
   // Draws the gui with WebGPU (the browser)
 
   void wgpu_check(WGPUDevice device); // first

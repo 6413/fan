@@ -4,6 +4,7 @@ module;
 #include <emscripten/proxying.h>
 #include <emscripten/threading.h>
 #include <webgpu/webgpu.h>
+#include <vulkan/vulkan.h>
 
 EM_JS_DEPS(fan_web_screen, "$UTF8ToString,$stringToNewUTF8");
 
@@ -326,6 +327,10 @@ EM_JS(char*, fan_web_js_camera, (int index, int field), {
 
 module fan.graphics.video.screen;
 
+import fan.web.page;
+import fan.graphics.loco;
+import fan.graphics.vulkan.core;
+
 namespace fan::graphics {
   // ---- encode ----
   struct screen_encode_t::state_t {
@@ -591,6 +596,7 @@ namespace fan::graphics {
   struct screen_decode_t::state_t {
     std::optional<fan::web::video_decoder_t> video; // made, used and gone on the page's thread: the browser's objects are
     fan::graphics::image_t image = fan::graphics::image_t::invalid(); // the thread that draws
+    void* shown = nullptr; // the view it has
     std::mutex mutex;
     std::condition_variable came;
     std::uint64_t sent = 0;          // packets given, the number of the last one. Never starts over: a picture of before can still come
@@ -717,21 +723,30 @@ namespace fan::graphics {
   bool screen_decode_t::show_gpu_frame(const decode_data_t&, fan::graphics::shape_t& shape) {
     auto& s = *state;
     void* view = nullptr;
+    VkImageView fresh = VK_NULL_HANDLE;
     fan::vec2ui size;
     // the newest decoded picture into its texture
     on_page([&] {
       s.video->update((WGPUDevice)web_device(), true);
       view = s.video->view();
       size = s.video->size();
+      if (view && view != s.shown) {
+        fresh = (VkImageView)web_image_view(view);
+      }
     });
     if (!view) {
       return false;
     }
-    if (!s.image.valid()) {
-      s.image = ctx()->image_create(ctx());
-    }
-    if (image_get_handle(s.image) != (std::uint64_t)(std::uintptr_t)view) {
-      web_borrow_view(s.image, view, size);
+    if (fresh) {
+      auto& vk = gloco()->context.vk;
+      if (!s.image.valid()) {
+        s.image = vk.image_create_from_view(fresh, VK_NULL_HANDLE, size, VK_FORMAT_R8G8B8A8_UNORM);
+      }
+      else {
+        vkDestroyImageView(vk.device, std::exchange(vk.image_get(s.image).image_view, fresh), nullptr);
+      }
+      gloco()->image_list[s.image].size = fan::vec2(size.x, size.y);
+      s.shown = view;
     }
     {
       std::lock_guard<std::mutex> guard(s.mutex);

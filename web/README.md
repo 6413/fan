@@ -17,7 +17,12 @@ cd build/web_release && python3 -m http.server   # needs a WebGPU browser
 Release size of the example: wasm 623 KiB (257 KiB brotli), js 156 KiB (35 KiB), fonts 503 KiB (180 KiB).
 Serve with brotli/gzip.
 
-The [live demo](https://6413.github.io/fan/) is `web/example/pendulum.cpp`, its built page is in the branch `gh-pages`.
+The [live demo](https://6413.github.io/fan/) is `examples/graphics/2D/double_pendulum.cpp`, its built page is in the branch `gh-pages`:
+
+```
+python3 web/build.py examples/graphics/2D/double_pendulum.cpp --engine --static --release --fast --title="fan live demo" \
+  --data=icons@/data/icons --out=build/double_pendulum
+```
 
 Notes
 - emsdk is pinned to 4.0.1: newer emscripten removed `-sUSE_WEBGPU` (emdawnwebgpu port), which fan's build still uses.
@@ -67,8 +72,13 @@ web_relay build/audio 8080
 ## A whole program (--engine)
 
 `--engine` builds a program written for the desktop: `engine_t` with its threads, shapes, screen capture, video encoding
-and decoding, file dialogs, clipboard and network, all under the names they have there. What differs is in `fan/web/engine`,
-its modules take the place of the desktop's. The program itself needs no code for the browser (ECPS is built this way).
+and decoding, file dialogs, clipboard and network, all under the names they have there. It is the desktop's engine, drawn with
+its own Vulkan code: `fan/web/vulkan/vulkan_web.cpp` has the Vulkan calls fan uses, on top of WebGPU. Capture, codecs, files and
+the window are the browser's, in `fan/web/engine`. The program itself needs no code for the browser (ECPS is built this way).
+
+It needs the Vulkan SDK (`VULKAN_SDK`, or in `C:\VulkanSDK`), and `shaders/compile.sh` to have run: `web/shaders.py` makes the
+browser's shaders from the same sources with the SDK's own tools, only what changed is made again. Bloom and blur need the
+browser's `texture-formats-tier2`, without it leave them off.
 
 ```
 python3 web/build.py app/*.cpp --engine --modules=app --include=app --title=app --out=build/app \

@@ -1633,7 +1633,7 @@ export namespace fan::graphics {
     #if defined(FAN_JSON)
       json::const_iterator it;
     #endif
-      std::uint64_t offset = 0;
+      std::size_t offset = 0;
     }data;
     bool init = false;
     bool was_object = false;
@@ -1645,7 +1645,7 @@ export namespace fan::graphics {
   };
 
   bool shape_to_bin(fan::graphics::shapes::shape_t& shape, std::vector<std::uint8_t>* data);
-  bool bin_to_shape(const std::vector<std::uint8_t>& in, fan::graphics::shapes::shape_t* shape, std::uint64_t& offset, const std::source_location& callers_path = std::source_location::current());
+  bool bin_to_shape(const std::vector<std::uint8_t>& in, fan::graphics::shapes::shape_t* shape, std::size_t& offset, const std::source_location& callers_path = std::source_location::current());
   bool shape_serialize(fan::graphics::shapes::shape_t& shape, std::vector<std::uint8_t>* out);
 }
 

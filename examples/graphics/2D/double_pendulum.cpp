@@ -18,7 +18,7 @@ namespace dp {
   using fan::graphics::rectangle;
 
   constexpr float VIEW_H = 900.f;
-  constexpr float SCALE = 175.f;                 // world units per meter
+  float scale = 175.f;                           // world units per meter, the wheel zooms
   const fan::vec2 RAIL_MID(-60.f, -20.f);
   // the window brightens what it is given as if it were linear light: picked as they look, then converted
   const fan::color BG = fan::color::to_linear(fan::color::from_rgb(0x12161f));
@@ -28,6 +28,7 @@ namespace dp {
 
   // ends_here: the text ends at the point instead of having its middle there
   void label(fan::vec2 world, const std::string& str, fan::color c, float size = 20.f, bool ends_here = false) {
+    if (gloco()->get_render_settings_menu()) { return; }   // they are over all windows, also over the menu
     size *= std::max(fan::window::get_size().y / VIEW_H, 1.f) / gui::get_font_scale();
     fan::vec2 offset = 0.f;
     if (ends_here) {
@@ -37,9 +38,9 @@ namespace dp {
     gui::text(str, { .color = c, .font_size = size, .pos = fan::graphics::world_to_screen(world), .offset = offset, .align = fan::graphics::align_e::center, .overlay = true });
   }
 
-  fan::vec2 cart_point(const state_t& s) { return RAIL_MID + fan::vec2(s.x * SCALE, 0); }
-  fan::vec2 middle_joint(const state_t& s) { return cart_point(s) + fan::vec2(std::sin(s.a1), -std::cos(s.a1)) * (LEN1 * SCALE); }
-  fan::vec2 tip(const state_t& s) { return middle_joint(s) + fan::vec2(std::sin(s.a2), -std::cos(s.a2)) * (LEN2 * SCALE); }
+  fan::vec2 cart_point(const state_t& s) { return RAIL_MID + fan::vec2(s.x * scale, 0); }
+  fan::vec2 middle_joint(const state_t& s) { return cart_point(s) + fan::vec2(std::sin(s.a1), -std::cos(s.a1)) * (LEN1 * scale); }
+  fan::vec2 tip(const state_t& s) { return middle_joint(s) + fan::vec2(std::sin(s.a2), -std::cos(s.a2)) * (LEN2 * scale); }
 
   // a cart shown in real time
   struct actor_t {
@@ -146,7 +147,7 @@ namespace dp {
       label(input_node(2) - fan::vec2(20.f, 38.f), "Blue rod", BLUE, 24.f, true);
       label(input_node(5) - fan::vec2(20.f, 38.f), "Orange rod", ORANGE, 24.f, true);
       label(node(n, n.sizes.size() - 1, 0) + fan::vec2(38.f, 0), "push", GREY, 24.f);
-      label(fan::vec2((LEFT + RIGHT) * 0.5f, TOP - 26.f), "Its brain right now", fan::colors::white, 34.f);
+      label(fan::vec2((LEFT + RIGHT) * 0.5f, TOP - 26.f), "Neural network", fan::colors::white, 34.f);
     }
   };
 
@@ -235,7 +236,7 @@ namespace dp {
     }
 
     void draw_scene(const state_t& s, fan::vec2 mouse) {
-      float reach = RAIL * SCALE;
+      float reach = RAIL * scale;
       line(fan::vec3(RAIL_MID - fan::vec2(reach + 34.f, 0), 5), fan::vec3(RAIL_MID + fan::vec2(reach + 34.f, 0), 5), GREY.set_alpha(0.5f), 5.f);
       for (float side : { -1.f, 1.f }) {
         rectangle(fan::vec3(RAIL_MID + fan::vec2(side * (reach + 40.f), 0), 5), fan::vec2(5.f, 24.f), RED);
@@ -248,7 +249,7 @@ namespace dp {
       if (pulling) line(fan::vec3(tip(s), 19), fan::vec3(mouse, 19), fan::colors::white.set_alpha(0.6f), 2.f);
 
       std::string say = hero.held > 0.5f ? std::format("Balanced for {:.1f} s", hero.held)
-        : brain.task == task_e::balance ? std::string("Trying not to fall") : std::string("Trying to swing up");
+        : brain.task == task_e::balance ? std::string("Balancing") : std::string("Swinging up");
       label(RAIL_MID - fan::vec2(0, 300.f), say, hero.held > 0.5f ? GREEN : GREY, 44.f);
     }
 
@@ -256,13 +257,15 @@ namespace dp {
     void draw_graph() {
       namespace plot = gui::plot;
       fan::vec2 ws = fan::window::get_size();
-      gui::set_next_window_pos(fan::vec2(ws.x * 0.2f, ws.y * 0.77f), gui::cond_once);
-      gui::set_next_window_size(fan::vec2(ws.x * 0.54f, ws.y * 0.22f), gui::cond_once);
-      gui::begin("Time spent balanced while practicing");
+      const float high = std::max(ws.y * 0.22f, gui::get_font_size() * 7.5f);   // a graph's worth also in a low window
+      const float left = std::max(ws.x * 0.2f, gui::get_font_size() * 16.5f);   // beside the panel
+      gui::set_next_window_pos(fan::vec2(left, ws.y * 0.99f - high), gui::cond_once);
+      gui::set_next_window_size(fan::vec2(ws.x * 0.74f - left, high), gui::cond_once);
+      gui::begin("Time balanced during training");
       if (plot::begin_plot("##balanced", gui::get_content_region_avail(), plot::flags_no_legend)) {
         const auto& h = brain.up_history;
         const char* marks[] = { "0%", "50%", "100%" };
-        plot::setup_axes("hours practiced", "");
+        plot::setup_axes("hours of training", "");
         plot::setup_axis_ticks(plot::axis_y1, 0, 1, 3, marks);
         const double hours_per_round = trainer_t::SAMPLES * STEP / 3600.;
         double end = std::max(h.size() * hours_per_round, 2.);
@@ -303,20 +306,20 @@ namespace dp {
         gui::same_line(gui::get_font_size() * 8.f);
         gui::text(value);
       };
-      row("Practiced", std::format("{:.1f} hours", brain.steps * STEP / 3600.));
+      row("Training time", std::format("{:.1f} hours", brain.steps * STEP / 3600.));
       row("Attempts", std::format("{}", brain.attempts));
       row("Learning speed", learning ? std::format("{:.0f}x real time", std::round(steps_per_second * STEP / 50) * 50) : "paused");
       row("Longest balance", std::format("{:.1f} s", best));
-      gui::checkbox("Keep learning", &learning);
-      gui::checkbox("Show practice tries", &show_ghosts);
+      gui::checkbox("Training", &learning);
+      gui::checkbox("Show training attempts", &show_ghosts);
       gui::set_next_item_width(width);
       const int least = 5, most = 85;
       gui::slider_scalar("##effort", gui::get_imgui_data_type<int>(), &effort, &least, &most, "%d%% effort");
       fan::vec2 half((width - gui::get_style().ItemSpacing.x) * 0.5f, 0);
-      if (gui::button("Drop again", half)) place_all();
+      if (gui::button("Restart", half)) place_all();
       gui::same_line();
-      if (gui::button("Forget all", half)) forget();
-      gui::text_disabled("Hold the mouse to pull the tip");
+      if (gui::button("Reset training", half)) forget();
+      gui::text_disabled("Drag: pull, wheel: zoom, Esc: settings");
       gui::end();
     }
 
@@ -329,11 +332,14 @@ namespace dp {
       engine.camera_set_zoom(camera, 1.f);
       engine.camera_set_center(camera, fan::vec3(0, 0, 0));
 
+      if (!gui::want_io()) {
+        scale = std::clamp(scale * std::pow(1.15f, std::clamp(gui::get_io().MouseWheel, -3.f, 3.f)), 45.f, 1400.f);
+      }
       fan::vec2 mouse = engine.get_mouse_position(engine.orthographic_render_view);
       pulling = fan::window::is_mouse_down() && (pulling || !gui::want_io());
       pull_t pull;
       if (pulling) {
-        fan::vec2 d = (mouse - tip(hero.now)) * (1.f / SCALE);
+        fan::vec2 d = (mouse - tip(hero.now)) * (1.f / scale);
         pull = { std::clamp(d.x * 6.f, -4.f, 4.f), std::clamp(-d.y * 6.f, -4.f, 4.f) };
       }
 

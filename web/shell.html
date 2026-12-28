@@ -72,7 +72,8 @@
     }
     if (!adapter) return fail('WebGPU is not available in this browser');
     Module.preinitializedWebGPUDevice = await adapter.requestDevice({
-      requiredFeatures: ['dual-source-blending'].filter(name => adapter.features.has(name)) // coloured letter edges
+      // coloured letter edges, and the pictures bloom works on
+      requiredFeatures: ['dual-source-blending', 'texture-formats-tier1', 'texture-formats-tier2'].filter(name => adapter.features.has(name))
     });
     Module.preinitializedWebGPUDevice.lost.then(info => info.reason != 'destroyed' && lost(info.message || 'no reason given'));
     Module.preinitializedWebGPUDevice.addEventListener('uncapturederror', e => {

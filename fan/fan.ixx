@@ -1,6 +1,6 @@
 export module fan;
 
-#if defined(FAN_WEB)
+#if defined(FAN_WEB) && !defined(FAN_2D) // a page without the engine: only the gui
   export import fan.web;
 #else
 
@@ -144,7 +144,7 @@ export import fan.network.crypto;
 #endif
 
 
-#if defined(FAN_VIDEO)
+#if defined(FAN_VIDEO) && !defined(FAN_WEB) // video files. Streams are fan.graphics.video.screen
   export import fan.graphics.video;
 #endif
 

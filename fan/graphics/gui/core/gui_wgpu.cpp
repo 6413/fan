@@ -1,6 +1,6 @@
 module;
 
-#if defined(__EMSCRIPTEN__)
+#if defined(FAN_GUI_WGPU)
 #include <float.h>
 #include <limits.h>
 #include <math.h>
@@ -20,7 +20,7 @@ import std;
 
 namespace fan::graphics::gui::core {
 
-#if defined(__EMSCRIPTEN__)
+#if defined(FAN_GUI_WGPU)
 
   // gui.vert and gui.frag in WebGPU's language: change them together
   static const char shader[] = R"(

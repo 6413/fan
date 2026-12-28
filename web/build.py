@@ -7,7 +7,8 @@
 # --network: fan.event and fan.network, needs web/openssl.sh once and fan's web_relay (fan.network.web_relay) to serve the page
 # --threads: std::thread, needs the page served with the headers for shared memory (web_relay sends them)
 # --audio: fan.audio.stream, needs web/opus.sh once. Includes --threads
-# --engine: a desktop program as it is: `import fan;` with the engine, gui, settings menu and video (fan/web/engine),
+# --engine: a desktop program as it is: `import fan;`, all of it, drawn with the desktop's Vulkan code (fan/web/vulkan). Needs
+#   the Vulkan SDK, which translates the shaders (web/shaders.py), and shaders/compile.sh to have run,
 #   main and the threads it starts are real threads that may wait. C++ exceptions work. Includes --network and --audio
 # --modules: folders with the program's own modules (.ixx). --data: files it finds at that path. What it saves in /data stays
 # --static: for a plain file server (GitHub Pages): web/isolate.js beside the page adds the headers threads need
@@ -24,7 +25,7 @@ out = os.path.abspath(opts.get('out', os.path.join(root, 'build/web' + ('_releas
 std_cppm = os.environ.get('FAN_STD_CPPM', os.path.join(root, 'third_party/fan/std_module/std.cppm'))
 engine = 'engine' in opts
 listed = lambda name: [x for x in str(opts.get(name, '')).split(',') if x]
-roots = ['fan'] if engine else ['fan.web']
+roots = ['fan', 'fan.web.page'] if engine else ['fan.web'] # page: Vulkan on WebGPU
 network = 'network' in opts or engine
 audio = 'audio' in opts or engine
 threads = 'threads' in opts or audio
@@ -32,8 +33,11 @@ jobs = int(opts.get('jobs', len(os.sched_getaffinity(0)) if hasattr(os, 'sched_g
 
 defines = ['FAN_WEB', 'FAN_WASM', 'FAN_WINDOW', 'FAN_GUI', 'FAN_JSON', 'STBI_NO_SIMD',
   'FAN_SOURCE_DIR="/"'] + (['NDEBUG', '_DEBUG=0'] if release else ['_DEBUG=3']) + (['FAN_NETWORK'] if network else []) + (['FAN_AUDIO_STREAM'] if audio else []) + \
-  (['FAN_WEB_ENGINE', 'FAN_VIDEO', 'FAN_FMT'] if engine else []) + listed('define')
+  (['FAN_WEB_ENGINE', 'FAN_VIDEO', 'FAN_FMT', 'FAN_2D', 'VK_USE_64_BIT_PTR_DEFINES=1'] if engine else ['FAN_GUI_WGPU']) + listed('define')
 inc = [root, os.path.join(root, 'third_party/fan/include'), os.path.join(root, 'web/include')]
+if engine:
+  import shaders
+  inc[1:1] = [os.path.join(root, 'fan/web/vulkan'), shaders.headers()] # X11/Xlib.h and Vulkan's, before web/include's empty one
 web_libs = os.path.join(root, 'third_party/fan/web')
 if network:
   if not os.path.exists(os.path.join(web_libs, 'lib/libcrypto.a')): sys.exit('--network needs OpenSSL: run web/openssl.sh')
@@ -71,9 +75,9 @@ def preprocessed_imports(path):
   r = subprocess.run(['em++', '-E', '-P', '-x', 'c++'] + cflags + [path], capture_output=True, text=True)
   if r.returncode: sys.exit(f'scan failed {path}\n{r.stderr[-4000:]}')
   s = r.stdout
-  m = re.search(r'^\s*export\s+module\s+([\w.:]+)\s*;', s, re.M)
+  m = re.search(r'^\s*(?:export\s+)?module\s+([\w.]+)[\w.:]*\s*;', s, re.M)
   imps = set(re.findall(r'^\s*(?:export\s+)?import\s+([\w.:]+)\s*;', s, re.M)) - {'std', 'std.compat'}
-  return (m.group(1) if m else None), imps
+  return {m.group(1) + i if i[0] == ':' else i for i in imps} # :part is one of its own module
 
 # module name -> interface file, module name -> impl files (regex only, cheap)
 iface, impls = {}, {}
@@ -95,6 +99,7 @@ for d in module_dirs:
         if m and d != engine_dir: impls.setdefault(m.group(1), []).append(p)
 engine_plain = []
 if engine:
+  engine_plain.append(os.path.join(root, 'fan/graphics/vulkan/vk_mem_alloc_impl.cpp'))
   for f in sorted(os.listdir(engine_dir)):
     p = os.path.join(engine_dir, f)
     m = f.endswith('.cpp') and re.search(r'^\s*module\s+([\w.:]+)\s*;', open(p, errors='ignore').read(), re.M)
@@ -113,7 +118,7 @@ imports = {}
 def scan(p):
   if p not in imports:
     now = stamp(p)
-    imports[p] = cache[p][1] if p in cache and cache[p][0] == now else sorted(preprocessed_imports(p)[1])
+    imports[p] = cache[p][1] if p in cache and cache[p][0] == now else sorted(preprocessed_imports(p))
 memory_profile = [os.path.join(root, 'fan/memory/memory_profile.cpp')] if network else []
 deps, wanted = {}, set(roots)
 with cf.ThreadPoolExecutor(jobs) as ex:
@@ -173,6 +178,14 @@ with cf.ThreadPoolExecutor(jobs) as ex:
 json.dump({p: [stamp(p), i] for p, i in imports.items()}, open(cache_path, 'w'))
 print(f'compiled after {time.time() - began:.0f} s')
 
+# the engine's shaders: what it looks them up by, and what the browser draws with
+if engine:
+  shader_dir = os.path.join(out, 'shaders')
+  shutil.rmtree(shader_dir, ignore_errors=True)
+  shutil.copytree(os.path.join(root, 'shaders'), shader_dir)
+  shaders.main(os.path.join(out, 'wgsl'))
+  shutil.copytree(os.path.join(out, 'wgsl'), os.path.join(shader_dir, 'wgsl'), ignore=shutil.ignore_patterns('*.json'))
+
 # link
 fonts = ['Rosehand/Rosehand-Regular.ttf', 'Rosehand/Rosehand-Bold.ttf', 'JetBrainsMono/JetBrainsMono-Regular.ttf'] + (['twemoji/twemoji.ttf'] if engine else []) + [f for f in opts.get('fonts', '').split(',') if f]
 link = ['em++'] + common + objs + ['-o', os.path.join(out, 'index.js'), '-sALLOW_MEMORY_GROWTH=1', '-sENVIRONMENT=web',
@@ -190,7 +203,7 @@ if engine:
   open(came, 'w').write('Module.fanCameWithPage = ' + json.dumps([at for _, at in data]) + ';\n' +
     'Module.arguments = ' + json.dumps(shlex.split(opts.get('args', ''))) + ';\n')
   link += ['-sPROXY_TO_PTHREAD=1', '-sPTHREAD_POOL_SIZE=12', '-Wl,--wrap=read', '-lidbfs.js', '--pre-js', came, '--pre-js', os.path.join(root, 'web/saved.js')]
-  link += sum((['--preload-file', f'{os.path.abspath(d)}@{at}'] for d, at in data), [])
+  link += sum((['--preload-file', f'{os.path.abspath(d)}@{at}'] for d, at in data + [(shader_dir, '/shaders')]), [])
 if engine and not release: link += ['-sEXCEPTION_STACK_TRACES=1']
 if release: link += ['-sASSERTIONS=0', '-Wl,--gc-sections']
 link += shlex.split(opts.get('ldflags', ''))

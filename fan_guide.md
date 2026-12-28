@@ -1479,3 +1479,11 @@ co_await t.screenshot("shop");                 // look(), and saved as fan_tests
 - `fan_settings.json` and `imgui.ini` are neither read nor written. The game's own save files are: run in a copy if that matters.
 - A test needs at least one `co_await`. Gamepad input can't be scripted yet.
 - A key pack struct in `kps_t` (`shapes_types.ixx`) must list its keys in the order `shape_add` gets them, else setters write into the wrong key (this broke `set_image` on particles).
+
+## Pages in the browser
+
+- `web/build.py --engine` builds a desktop program as a page with the desktop's own engine (see `web/README.md`). Write no second version of anything for the browser.
+- A Vulkan call fan did not use before has to be added to `fan/web/vulkan/vulkan_web.cpp`, else the page does not link.
+- Tell Vulkan what was written to mapped memory (`vmaFlushAllocation`), or ask for coherent memory. The page sends exactly that.
+- A shader may pick `textures[...]` only by a push constant or by `instance_texture_ids`, and may not use subgroups: a browser has neither.
+- `size_t` and `uintptr_t` have 32 bits there: pass a `std::size_t&` where one is wanted, not a `std::uint64_t&`.

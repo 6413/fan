@@ -37,7 +37,7 @@ import fan.io.file;
 import fan.i18n;
 import fan.graphics.common_context;
 import fan.graphics.gui.core;
-#if !defined(FAN_WASM)
+#if !defined(FAN_GUI_WGPU)
 import fan.graphics.gui.vulkan;
 #endif
 import fan.graphics.gui.types;
@@ -411,7 +411,10 @@ namespace fan::graphics::gui::plot {
           before = x + s.x + line * 0.25f;
         }
         else {
-          list.add_text(fan::vec2(other ? p.area.max.x + gap.x : p.area.min.x - gap.x - s.x, std::round(v - s.y * 0.5f)), ink, t.text.c_str());
+          f32_t y = std::round(v - s.y * 0.5f);
+          if (std::abs(y - before) < line) { continue; }
+          list.add_text(fan::vec2(other ? p.area.max.x + gap.x : p.area.min.x - gap.x - s.x, y), ink, t.text.c_str());
+          before = y;
         }
       }
       if (!a.label.empty() && !a.is(axis_flags_no_label)) {

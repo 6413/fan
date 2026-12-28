@@ -11,7 +11,7 @@ module;
 
 #include <fan/utils/utility.h>
 
-#if defined(FAN_WASM)
+#if defined(FAN_GUI_WGPU)
   #include <webgpu/webgpu.h>
 #else
   #include <vulkan/vulkan.h>
@@ -453,7 +453,7 @@ export namespace fan::graphics::gui {
     return g_gui_initialized;
   }
 
-#if defined(FAN_WASM)
+#if defined(FAN_GUI_WGPU)
   void init(GLFWwindow* window, WGPUDevice device, WGPUTextureFormat render_target_format);
 #else
   void init(
@@ -493,7 +493,7 @@ export namespace fan::graphics::gui {
   bool has_glyph(std::uint32_t codepoint);
   void load_emojis();
 
-#if defined(FAN_WASM)
+#if defined(FAN_GUI_WGPU)
   void shutdown_graphics_context();
 #else
   void shutdown_graphics_context(VkDevice device);
@@ -507,7 +507,7 @@ export namespace fan::graphics::gui {
   bool escape_used_by_popup();
   void end_frame();
 
-#if defined(FAN_WASM)
+#if defined(FAN_GUI_WGPU)
   void render(WGPURenderPassEncoder pass);
 #else
   typedef void (*ImGuiFrameRenderFunc)(void* context, VkResult, fan::color);

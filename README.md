@@ -5,7 +5,7 @@ A C++ library for making 2D games and desktop programs on Windows, Linux and the
 ![A forest at sunset, drawn with fan](https://github.com/user-attachments/assets/083bf9d6-396e-4d5e-9a5b-e73623984376)
 
 **[Try it in your browser](https://6413.github.io/fan/)**: watch a cart learn to balance two rods, live. fan draws
-the page and [the code](web/example/pendulum.cpp) is one file. Your browser needs WebGPU.
+the page and [the code](examples/graphics/2D/double_pendulum.cpp) is one file. Your browser needs WebGPU.
 
 [Example](#example) · [Building](#building) · [Made with fan](#made-with-fan) · [Guide](fan_guide.md) · [License](#license)
 

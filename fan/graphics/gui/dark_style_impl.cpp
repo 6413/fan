@@ -31,7 +31,7 @@ import fan.io.file;
 import fan.i18n;
 import fan.graphics.common_context;
 import fan.graphics.gui.core;
-#if !defined(FAN_WASM)
+#if !defined(FAN_GUI_WGPU)
 import fan.graphics.gui.vulkan;
 #endif
 import fan.graphics.gui.types;

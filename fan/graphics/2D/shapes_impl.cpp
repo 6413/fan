@@ -1992,7 +1992,7 @@ namespace fan::graphics{
     g_shapes->visit_shape_draw_data(NRI, [&](auto& properties) {
       if constexpr (requires {
         properties.images;
-        requires std::tuple_size_v<std::remove_reference_t<decltype(properties.images)>> == images.size();
+        requires std::tuple_size_v<std::remove_reference_t<decltype(properties.images)>> == std::tuple_size_v<std::remove_cvref_t<decltype(images)>>;
       }) {
         properties.images = images;
       }
@@ -3937,7 +3937,7 @@ static void write_sprite_fields(std::vector<std::uint8_t>& out, fan::graphics::s
 }
 
 template<typename props_t>
-static auto read_sprite_fields(const std::vector<std::uint8_t>& in, std::uint64_t& offset,
+static auto read_sprite_fields(const std::vector<std::uint8_t>& in, std::size_t& offset,
   const std::source_location& callers_path)
 {
   props_t p;
@@ -4077,7 +4077,7 @@ namespace fan::graphics {
     }
     return false;
   }
-  bool bin_to_shape(const std::vector<std::uint8_t>& in, fan::graphics::shapes::shape_t* shape, std::uint64_t& offset, const std::source_location& callers_path) {
+  bool bin_to_shape(const std::vector<std::uint8_t>& in, fan::graphics::shapes::shape_t* shape, std::size_t& offset, const std::source_location& callers_path) {
     using sti_t = std::remove_reference_t<decltype(fan::graphics::shapes::shape_t().get_shape_type())>;
     using nr_t = std::remove_reference_t<decltype(fan::graphics::shapes::shape_t().gint())>;
     sti_t shape_type = fan::vector_read_data<sti_t>(in, offset);

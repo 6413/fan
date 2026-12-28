@@ -1,5 +1,4 @@
 #version 450
-#extension GL_KHR_shader_subgroup_arithmetic : require
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -15,7 +14,20 @@ layout(push_constant) uniform pc_t {
   vec4 mode;
 } pc;
 
-shared float shared_lumas[4]; 
+shared float shared_lumas[64];
+
+// all of the group's numbers together, for its first member. Without subgroups: a browser has none everywhere
+float sum_of_group(float mine) {
+  shared_lumas[gl_LocalInvocationIndex] = mine;
+  barrier();
+  float total = 0.0;
+  if (gl_LocalInvocationIndex == 0) {
+    for (uint i = 0; i < 64; ++i) {
+      total += shared_lumas[i];
+    }
+  }
+  return total;
+}
 
 void tile_pass() {
   ivec2 scene_size = ivec2(pc.params.xy);
@@ -24,18 +36,9 @@ void tile_pass() {
   vec3 col = texelFetch(src_tex, pixel, 0).rgb;
   float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
 
-  float sg_sum = subgroupAdd(luma);
-
-  if (subgroupElect()) {
-    shared_lumas[gl_SubgroupID] = sg_sum;
-  }
-  barrier();
+  float total = sum_of_group(luma);
 
   if (gl_LocalInvocationIndex == 0) {
-    float total = 0.0;
-    for(uint i = 0; i < gl_NumSubgroups; ++i) {
-      total += shared_lumas[i];
-    }
     imageStore(tile_luma, ivec2(gl_WorkGroupID.xy), vec4(total / 64.0, 0.0, 0.0, 0.0));
   }
 }
@@ -52,18 +55,9 @@ void final_pass() {
     local_sum += imageLoad(tile_luma, ivec2(tx, ty)).r;
   }
 
-  float sg_sum = subgroupAdd(local_sum);
-
-  if (subgroupElect()) {
-    shared_lumas[gl_SubgroupID] = sg_sum;
-  }
-  barrier();
+  float total = sum_of_group(local_sum);
 
   if (idx == 0) {
-    float total = 0.0;
-    for(uint i = 0; i < gl_NumSubgroups; ++i) {
-      total += shared_lumas[i];
-    }
     float avg_luma = total / float(tile_count);
     float alpha = pc.params.z <= 0.0 ? 1.0 : 1.0 - exp(-pc.params.z * pc.params.w);
     history.raw_avg_luma = avg_luma;

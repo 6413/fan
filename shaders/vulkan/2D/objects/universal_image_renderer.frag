@@ -18,6 +18,6 @@ layout(push_constant) uniform constants_t {
 layout(set = 0, binding = 2) uniform sampler2D textures[1024];
 
 void main() {
+  // as it is, without the scene's light, like the pictures in planes (nv12.frag)
   o_attachment0 = texture(textures[constants.texture_id], texture_coordinate);
-  o_attachment0.rgb *= constants.lighting_ambient.rgb;
 }

@@ -2064,7 +2064,7 @@ sprite_t::sprite_t(const fan::vec3& position, const fan::vec2& size, const fan::
 namespace fan::image {
   plane_split_t plane_split(void* pixel_data, const fan::vec2ui& size, std::uint32_t format) {
     plane_split_t result;
-    std::uint64_t offset = 0;
+    std::size_t offset = 0;
     if (format == fan::graphics::image_format_e::yuv420p) {
       result.planes[0] = pixel_data;
       result.planes[1] = (std::uint8_t*)pixel_data + (offset += size.multiply());

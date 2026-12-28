@@ -59,6 +59,9 @@ export {
       json(std::uint32_t v);
       json(std::int64_t v);
       json(std::uint64_t v);
+    #if defined(__EMSCRIPTEN__) // uintptr_t, none of the others there
+      json(unsigned long v) : json((std::uint64_t)v) {}
+    #endif
       json(f32_t v);
       json(f64_t v);
       json(bool v);
@@ -82,6 +85,9 @@ export {
       json& operator=(std::uint32_t v);
       json& operator=(std::int64_t v);
       json& operator=(std::uint64_t v);
+    #if defined(__EMSCRIPTEN__) // uintptr_t, none of the others there
+      json& operator=(unsigned long v) { return *this = (std::uint64_t)v; }
+    #endif
       json& operator=(f32_t v);
       json& operator=(f64_t v);
       json& operator=(bool v);
@@ -190,6 +196,9 @@ export {
       operator std::uint32_t() const { return get<std::uint32_t>(); }
       operator std::int64_t() const { return get<std::int64_t>(); }
       operator std::uint64_t() const { return get<std::uint64_t>(); }
+    #if defined(__EMSCRIPTEN__) // uintptr_t, none of the others there
+      operator unsigned long() const { return (unsigned long)get<std::uint64_t>(); }
+    #endif
       operator std::uint16_t() const { return get<std::uint16_t>(); }
       operator std::int16_t() const { return get<std::int16_t>(); }
       operator std::uint8_t() const { return get<std::uint8_t>(); }

@@ -313,7 +313,9 @@ namespace fan::graphics::gui::core {
 #else
     const bool focused = glfwGetWindowAttrib(s.window, GLFW_FOCUSED) != 0;
 #endif
+#if !defined(FAN_GUI_WGPU) // emscripten's own GLFW knows no gamepads
     read_gamepad(focused);
+#endif
     if (focused && io.WantSetMousePos) { glfwSetCursorPos(s.window, io.MousePos.x, io.MousePos.y); }
     io.WantSetMousePos = false;
     if (focused && !s.mouse_inside) // GLFW tells no moves then

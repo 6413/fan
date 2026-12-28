@@ -8,7 +8,7 @@ module;
   #include <stddef.h>
   #include <stdint.h>
   #include <stdio.h>
-  #if defined(FAN_WASM)
+  #if defined(FAN_GUI_WGPU)
     #include <webgpu/webgpu.h>
   #else
     #include <vulkan/vulkan.h>
@@ -44,7 +44,7 @@ import fan.io.file;
 import fan.i18n;
 import fan.graphics.common_context;
 import fan.graphics.gui.core;
-#if !defined(FAN_WASM)
+#if !defined(FAN_GUI_WGPU)
 import fan.graphics.gui.vulkan;
 #endif
 import fan.graphics.gui.gizmo;
@@ -1862,7 +1862,7 @@ namespace fan::graphics::gui {
     style.Colors[core::col_window_bg].a = 1.0f;
   }
 
-#if defined(FAN_WASM)
+#if defined(FAN_GUI_WGPU)
   void init(GLFWwindow* window, WGPUDevice device, WGPUTextureFormat render_target_format) {
     core::wgpu_check(device);
     init_context();
@@ -2027,7 +2027,7 @@ namespace fan::graphics::gui {
     return font && font->find_glyph_no_fallback((core::code_t)codepoint) != nullptr;
   }
 
-#if defined(FAN_WASM)
+#if defined(FAN_GUI_WGPU)
   void shutdown_graphics_context() {
     core::wgpu_shutdown();
     core::glfw_shutdown();
@@ -2067,7 +2067,7 @@ namespace fan::graphics::gui {
       core::get_current_context()->test_engine_hook_items = true;
     }
 #endif
-#if !defined(FAN_WASM)
+#if !defined(FAN_GUI_WGPU)
     core::vulkan_new_frame();
 #endif
     {
@@ -2122,7 +2122,7 @@ namespace fan::graphics::gui {
     }
   }
 
-#if defined(FAN_WASM)
+#if defined(FAN_GUI_WGPU)
   void render(WGPURenderPassEncoder pass) {
     if (core::gui_context->frame_count_ended != core::gui_context->frame_count) {
       end_frame(); // ImGui::Render ends it too, without the notices

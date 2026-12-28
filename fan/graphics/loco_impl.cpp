@@ -3225,10 +3225,6 @@ void fan::stage_loader_t::close_stage(fan::stage_loader_t::nr_t id) {
 #endif
 
 bool fan::graphics::get_vram_usage(vram_usage_t& out) {
-#if defined(FAN_WASM)
-  out = {};
-  return false;
-#else
   fan::vulkan::context_t::vram_usage_t usage;
   if (!gloco()->context.vk.get_vram_usage(usage)) {
     return false;
@@ -3238,7 +3234,6 @@ bool fan::graphics::get_vram_usage(vram_usage_t& out) {
   out.total = usage.total;
   out.card_used = usage.card_used;
   return true;
-#endif
 }
 
 #endif

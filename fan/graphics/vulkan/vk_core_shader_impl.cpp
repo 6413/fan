@@ -322,8 +322,10 @@ void apply_source_member_names(const std::string_view source, std::vector<fan::g
             continue;
           }
           double v;
-          auto res = std::from_chars(token.data(), token.data() + token.size(), v);
-          if (res.ec != std::errc() || res.ptr != token.data() + token.size()) { continue; }
+          const std::string text(token); // strtod: the browser's library has no from_chars for decimals
+          char* end = nullptr;
+          v = std::strtod(text.c_str(), &end);
+          if (text.empty() || end != text.c_str() + text.size()) { continue; }
           if (pending == "min") { u.has_min = true; u.min = (f32_t)v; pending = {}; }
           else if (pending == "max") { u.has_max = true; u.max = (f32_t)v; pending = {}; }
           else if (pending == "step") { u.step = (f32_t)v; pending = {}; }
