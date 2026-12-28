@@ -49,6 +49,18 @@ struct pad_menu_t {
   }
 } pad_menu;
 
+// large text in a button of a fixed size
+bool small_button = false;
+void draw_small_button() {
+  if (!small_button) { return; }
+  gui::set_next_window_pos(fan::vec2(100, 100));
+  gui::set_next_window_size(fan::vec2(300, 300));
+  gui::begin("Small button");
+  gui::set_cursor_pos(fan::vec2(100, 150));
+  gui::button("8", fan::vec2(60, 60), 24.f);
+  gui::end();
+}
+
 // one window with four graphs
 struct graphs_t {
   static constexpr int count = 200;
@@ -129,6 +141,7 @@ int main() {
     graphs.draw();
     widgets.draw();
     pad_menu.draw();
+    draw_small_button();
   });
 }
 
@@ -409,4 +422,24 @@ FAN_TEST_CASE("texture pack keeps its pictures when one is added") {
   }
   co_await t.screenshot("texture_pack");
   std::filesystem::remove_all(folder);
+}
+FAN_TEST_CASE("a button's text stays in its middle with large text") {
+  const f32_t scale = gui::get_font_scale();
+  gui::set_font_scale(2.f);
+  small_button = true;
+  co_await t.frames(5);
+  co_await t.look();
+  co_await t.screenshot("small_button");
+  fan::vec2 window = fan::window::get_size(), sum = 0;
+  int count = 0;
+  for (int y = 0; y < 60; ++y) {
+    for (int x = 0; x < 60; ++x) {
+      if (t.pixel(fan::vec2(200 + x, 250 + y) / window).r > 0.7f) { sum += fan::vec2(x, y); ++count; }
+    }
+  }
+  t.require(count > 50, "no text");
+  fan::vec2 middle = sum / f32_t(count);
+  t.check(std::abs(middle.x - 30) < 6 && std::abs(middle.y - 30) < 8, "the text is at " + middle.to_string());
+  gui::set_font_scale(scale);
+  small_button = false;
 }

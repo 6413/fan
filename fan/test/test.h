@@ -31,4 +31,4 @@
     [[maybe_unused]] static fan::event::task_t fn(fan_test_context_t& t)
 #endif
 
-#define FAN_TEST_CASE(name) FAN_TEST_CASE_N(FAN_TEST_JOIN(fan_test_case_, __LINE__), name)
+#define FAN_TEST_CASE(name) FAN_TEST_CASE_N(FAN_TEST_JOIN(fan_test_case_, __COUNTER__), name)

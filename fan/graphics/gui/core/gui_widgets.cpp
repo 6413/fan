@@ -227,7 +227,10 @@ namespace fan::graphics::gui::core {
       render_frame(bb.min, bb.max, get_color_u32(col), true, max_of(style.FrameRounding, bb.get_height() * 0.5f));
     }
     else { render_frame(bb.min, bb.max, state_color(held, hovered, col_button), true, style.FrameRounding); }
-    text_on_field(bb.min + style.FramePadding, bb.max - style.FramePadding, label, NULL, &label_size, style.ButtonTextAlign, &bb);
+    // a button too small for its padding (a fixed size and large text) gives the padding up, not the text
+    const fan::vec2 room = (size - label_size) * 0.5f;
+    const fan::vec2 padding(min_of(style.FramePadding.x, max_of(room.x, 0.0f)), min_of(style.FramePadding.y, room.y));
+    text_on_field(bb.min + padding, bb.max - padding, label, NULL, &label_size, style.ButtonTextAlign, &bb);
     g_test_info(id, label);
     return pressed;
   }

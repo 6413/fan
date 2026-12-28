@@ -19,11 +19,13 @@ struct calculator_t {
     if (fan::window::is_key_clicked(fan::key_backspace)) { on_clear(); }
   }
   void draw() {
-    if (auto w = gui::window("Calculator")) {
+    if (auto w = gui::window("Calculator", nullptr, gui::window_flags_always_auto_resize)) {
       gui::text(formula, {.font_size = 28}); gui::text(display.empty() ? "0" : display, {.font_size = 48});
       gui::separator();
-      if (auto cl = gui::button_grid({"7","8","9","4","5","6","1","2","3","0","."}, 3, {60, 60}, 48)) { dispatch((*cl)[0]); }
-      if (auto cl = gui::button_grid({"+","-","*","/","C","="}, 4, {60, 60}, 48)) { dispatch((*cl)[0]); }
+      // by the text's height, so it fits with every text size
+      fan::vec2 key = gui::get_font_size() * 3.f;
+      if (auto cl = gui::button_grid({"7","8","9","/","4","5","6","*","1","2","3","-","C","0",".","+"}, 4, key, 32)) { dispatch((*cl)[0]); }
+      if (gui::primary_button("=", {key.x * 4 + gui::get_style().ItemSpacing.x * 3, key.y})) { on_equal(); }
     }
   }
   void soft_reset() { display = formula = ""; state = state_t::entering; }
