@@ -385,6 +385,8 @@ export namespace fan {
     resize_handle_t on_resize(resize_cb_t fn);
     window_t::drop_handle_t on_drop(std::function<void(const drop_data_t&)> fn);
     fan::vec2i get_size() const;
+    // the screen's pixels for one of get_size's units: not 1 with a scaled display on Wayland, or in a zoomed page
+    fan::vec2 get_pixel_scale() const;
     void set_size(const fan::vec2i& window_size);
     fan::vec2 get_position() const;
     void set_position(const fan::vec2& position);

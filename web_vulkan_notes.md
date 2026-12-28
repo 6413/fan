@@ -34,7 +34,7 @@ A page is the desktop program, with the same code. State of 29 December 2026.
 - Next: a real share with sound from a normal browser window, Firefox, a phone.
 
 ## Fatherload in the browser (29 December 2026, without sound), being worked on
-Status, newest last. fan's and BCOL's part is pushed, the game's own changes are not committed.
+Status, newest last. All of it is pushed: fan, BCOL and the game.
 - Done: `--shaders` (web/shaders.py, web/build.py) and `--folder` (web/run.sh), instructions in web/README.md and fan_guide.md.
 - Done: the game (Documents/GitHub/fatherload) is silent without `FAN_AUDIO`, its page options are the first line of
   dev/src/main.cpp, its tests are only in the test build.
@@ -49,6 +49,10 @@ Status, newest last. fan's and BCOL's part is pushed, the game's own changes are
 - Next: sound (fan.audio needs a way to play in a page). Not tried: a visible browser window, Firefox, a phone, lava and
   the shops in the page. A fresh install gets BCOL's change from its own repo (7244/BCOL).
 - Done: `Run in browser` in Visual Studio works with no file open too, it takes the project's own .cpp (web/run.sh).
+- Done: after zooming the browser the game's picture was too small, viewports were in the page's units and not in pixels.
+  `window_t::get_pixel_scale`, used where viewports are drawn (engine_functions.h), in the shadow overlay and set_material_lighting.
+  Tested at 75, 100 and 150 %. Done: progress lines come at once, an unchanged program with shaders takes 2 s, not 30.
+- Done: the desktop tests with this, fan 25 of 25, Fatherload 12 of 12.
 - Build: `web\run.bat C:\Users\123\Documents\GitHub\fatherload\dev\src\main.cpp`
 
 ## Pages in general (29 December 2026)

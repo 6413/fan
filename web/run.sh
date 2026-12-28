@@ -47,7 +47,7 @@ out=$copy/build/run$(tr -c 'a-zA-Z0-9\n' _ <<< "$flags")
 page=$copy/build/run_page
 cd "$folder"
 nice -n 19 python3 -u "$copy/web/build.py" "$app" --engine --physics --title="$(basename "$app" .cpp)" "${options[@]}" --data="$data" --out="$out" |
-  grep -vE '^fan[./]' | grep -v '^$'
+  grep --line-buffered -vE '^fan[./]|^$'
 [[ ${PIPESTATUS[0]} == 0 ]] || { echo "the build failed"; exit 1; }
 mkdir -p "$page"; rm -f "$page"/*; cp "$out"/index.* "$page/"
 

@@ -120,6 +120,9 @@ def compile_own(folders, out):
         try: run([tools, '--target-env=vulkan1.2', '-O', f, '-o', f + '.spv'], there)
         except RuntimeError as e: sys.exit(f'{path}: {e}')
         found[path] = open(os.path.join(there, f + '.spv'), 'rb').read()
+        # as old as their source: what has not changed is not linked again
+        when = os.stat(path).st_mtime_ns
+        for made in (f, f + '.spv'): os.utime(os.path.join(there, made), ns=(when, when))
         lines += f'{cksum(source)} {len(source)} {named}\n'
   return found, lines
 

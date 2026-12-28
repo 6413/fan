@@ -555,11 +555,12 @@ sprite_t::sprite_t(const fan::vec3& position, const fan::vec2& size, const fan::
     v4 kd{ k.x, k.y, k.z, 0 }, kc{ key_color.r * key_color.a, key_color.g * key_color.a, key_color.b * key_color.a, 1 };
     std::array<v4, 8> pos{}, col{};
     std::int32_t n = (std::int32_t)std::min<std::size_t>(lights.size(), 8);
+    fan::vec2 pixel_scale = fan::graphics::get_window().get_pixel_scale();
     for (std::int32_t i = 0; i < n; ++i) {
       const auto& l = lights[i];
       fan::vec2 w(l.position.x, l.position.y);
-      fan::vec2 sp = world_to_screen(w, render_view);
-      f32_t px = (f32_t)(world_to_screen(w + fan::vec2(1, 0), render_view) - sp).length(); // screen pixels per world unit
+      fan::vec2 sp = world_to_screen(w, render_view) * pixel_scale;
+      f32_t px = (f32_t)(world_to_screen(w + fan::vec2(1, 0), render_view) * pixel_scale - sp).length(); // screen pixels per world unit
       pos[i] = { sp.x, sp.y, l.position.z * px, l.radius * px };
       col[i] = { l.color.r * l.color.a, l.color.g * l.color.a, l.color.b * l.color.a, 1 };
     }

@@ -797,6 +797,11 @@ namespace fan {
     glfwGetWindowSize(glfw_window, &window_size.x, &window_size.y);
     return window_size;
   }
+  fan::vec2 window_t::get_pixel_scale() const {
+    fan::vec2i size = get_size(), pixels;
+    glfwGetFramebufferSize(glfw_window, &pixels.x, &pixels.y);
+    return size.x > 0 && size.y > 0 && pixels.x > 0 && pixels.y > 0 ? fan::vec2(pixels) / fan::vec2(size) : fan::vec2(1);
+  }
 
   void window_t::set_size(const fan::vec2i& window_size) {
     glfwSetWindowSize(glfw_window, window_size.x, window_size.y);

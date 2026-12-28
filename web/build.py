@@ -210,7 +210,11 @@ if engine:
   shutil.copytree(os.path.join(root, 'shaders'), shader_dir)
   own_shaders = {(s if '@' in s else s + '@' + os.path.basename(os.path.abspath(s))).rsplit('@', 1)[1]: os.path.abspath(s.rsplit('@', 1)[0]) for s in listed('shaders')}
   own_lines = shaders.main(os.path.join(out, 'wgsl'), own_shaders)
-  open(os.path.join(shader_dir, 'spirv.txt'), 'a', newline='\n').write(own_lines)
+  if own_lines:
+    spirv = os.path.join(shader_dir, 'spirv.txt')
+    when = max(os.stat(spirv).st_mtime_ns, *(os.stat(os.path.join(r, f)).st_mtime_ns for r, _, fs in os.walk(os.path.join(out, 'wgsl/own')) for f in fs))
+    with open(spirv, 'a', newline='\n') as f: f.write(own_lines)
+    os.utime(spirv, ns=(when, when))
   shutil.copytree(os.path.join(out, 'wgsl'), os.path.join(shader_dir, 'wgsl'), ignore=shutil.ignore_patterns('*.json', 'own'))
 
 # link
@@ -242,7 +246,7 @@ made = [os.path.join(out, f) for f in ['index.js', 'index.wasm', 'index.data']]
 if os.path.exists(linked_path) and json.load(open(linked_path)) == now + [inputs(made)]: print('nothing has changed since the last link')
 else:
   if os.path.exists(linked_path): os.remove(linked_path)
-  print('link'); run(link)
+  print('linking, this takes about half a minute', flush=True); run(link)
   json.dump(now + [inputs(made)], open(linked_path, 'w'))
   print(f'linked after {time.time() - began:.0f} s')
 page = open(os.path.abspath(opts.get('shell', os.path.join(root, 'web/shell.html'))), encoding='utf8').read()

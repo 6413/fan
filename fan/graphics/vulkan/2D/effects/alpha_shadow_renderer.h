@@ -145,7 +145,7 @@ struct alpha_shadow_renderer_t {
   void render_overlay(VkImageView swapchain_image_view) {
     if (!resources_open || lights.empty()) { return; }
     auto& ctx = loco_ptr->context.vk;
-    fan::vec2ui sz{(uint32_t)loco_ptr->window.get_size().x, (uint32_t)loco_ptr->window.get_size().y};
+    fan::vec2ui sz = (fan::vec2(loco_ptr->window.get_size()) * loco_ptr->window.get_pixel_scale()).round();
     VkRenderingAttachmentInfo att{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, nullptr, swapchain_image_view,
       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_RESOLVE_MODE_NONE, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED,
       VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_STORE, {}};

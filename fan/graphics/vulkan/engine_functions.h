@@ -1421,8 +1421,11 @@ void shapes_draw() {
     return image.iic() ? loco.default_texture.NRI : image.NRI;
   };
 
+  const fan::vec2 pixel_scale = loco.window.get_pixel_scale();
   auto set_viewport = [&] {
-    auto viewport_data = loco.viewport_get(viewport);
+    auto viewport_data = loco.viewport_get(viewport); // in the window's units
+    viewport_data.position = (viewport_data.position * pixel_scale).round();
+    viewport_data.size = (viewport_data.size * pixel_scale).round();
     VkViewport vk_viewport = {};
     vk_viewport.x = viewport_data.position.x;
     vk_viewport.y = viewport_data.position.y;
