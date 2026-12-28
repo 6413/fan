@@ -16,7 +16,6 @@
 #include <map>
 #include <mutex>
 
-#include <fan/imgui/implot.h>
 
 import fan;
 
@@ -367,10 +366,10 @@ int main() {
     }
     
 
-    if (ImPlot::BeginPlot("pcm")) {
-      ImPlot::PlotLine("pcm0", engine.system_audio.Out.frames[0], fan::system_audio_t::_constants::CallFrameCount * fan::system_audio_t::_constants::ChannelAmount);
-      ImPlot::PlotLine("pcm1", engine.system_audio.Out.frames[1], fan::system_audio_t::_constants::CallFrameCount * fan::system_audio_t::_constants::ChannelAmount);
-      ImPlot::EndPlot();
+    if (fan::graphics::gui::plot::begin_plot("pcm")) {
+      fan::graphics::gui::plot::plot_line("pcm0", engine.system_audio.Out.frames[0], fan::system_audio_t::_constants::CallFrameCount * fan::system_audio_t::_constants::ChannelAmount);
+      fan::graphics::gui::plot::plot_line("pcm1", engine.system_audio.Out.frames[1], fan::system_audio_t::_constants::CallFrameCount * fan::system_audio_t::_constants::ChannelAmount);
+      fan::graphics::gui::plot::end_plot();
     }
   });
   

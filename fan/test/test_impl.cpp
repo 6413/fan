@@ -14,10 +14,6 @@ module;
     #include <sys/wait.h>
     #include <unistd.h>
   #endif
-  #if defined(FAN_GUI)
-    #include <fan/imgui/imgui.h>
-    #include <fan/imgui/imgui_internal.h>
-  #endif
   #ifndef GLFW_INCLUDE_NONE
     #define GLFW_INCLUDE_NONE
   #endif
@@ -25,6 +21,10 @@ module;
 #endif
 
 module fan.test;
+
+#if defined(FAN_GUI)
+import fan.graphics.gui.core;
+#endif
 
 #if defined(FAN_TEST)
 
@@ -526,10 +526,10 @@ namespace fan::test {
   }
 }
 
-// ImGui tells its test engine every item it makes (IMGUI_ENABLE_TEST_ENGINE), here that is us
-#if defined(FAN_GUI) && defined(IMGUI_ENABLE_TEST_ENGINE)
-extern "C++" {
-  void ImGuiTestEngineHook_ItemAdd(ImGuiContext*, ImGuiID id, const ImRect& bb, const ImGuiLastItemData*) {
+// The gui tells every item it makes
+#if defined(FAN_GUI)
+namespace {
+  void gui_item(ImGuiID id, const ImRect& bb) {
     if (id == 0) {
       return;
     }
@@ -539,16 +539,14 @@ extern "C++" {
     item.max = fan::vec2(bb.Max.x, bb.Max.y) - origin;
     item.frame = ImGui::GetFrameCount();
   }
-  void ImGuiTestEngineHook_ItemInfo(ImGuiContext*, ImGuiID id, const char* label, ImGuiItemStatusFlags) {
+  void gui_label(ImGuiID id, const char* label) {
     if (id != 0 && label) {
       fan::test::items()[id].label = label;
     }
   }
-  void ImGuiTestEngineHook_Log(ImGuiContext*, const char*, ...) {}
-  const char* ImGuiTestEngine_FindItemDebugLabel(ImGuiContext*, ImGuiID id) {
-    auto it = fan::test::items().find(id);
-    return it == fan::test::items().end() || it->second.label.empty() ? nullptr : it->second.label.c_str();
-  }
+  struct gui_hooks_t {
+    gui_hooks_t() { GTestItemAdd = gui_item; GTestItemInfo = gui_label; }
+  } gui_hooks;
 }
 #endif
 

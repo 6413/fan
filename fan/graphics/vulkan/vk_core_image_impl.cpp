@@ -9,9 +9,6 @@ module;
   #define VK_USE_PLATFORM_XLIB_KHR
 #endif
 
-#if defined(FAN_GUI)
-  #include <fan/imgui/imgui_impl_vulkan.h>
-#endif
 
 #define loco_window
 #include <vulkan/vulkan.h>
@@ -22,6 +19,11 @@ module;
 #endif
 
 module fan.graphics.vulkan.core;
+
+#if defined(FAN_GUI)
+import fan.graphics.gui.core;
+import fan.graphics.gui.vulkan;
+#endif
 
 #if defined(FAN_2D)
 
@@ -329,10 +331,10 @@ std::uint64_t fan::vulkan::context_t::image_get_handle(fan::graphics::image_nr_t
   if (img.gui_descriptor_set == VK_NULL_HANDLE ||
     img.gui_image_view != img.image_view ||
     img.gui_sampler != img.sampler) {
-    if (img.gui_descriptor_set != VK_NULL_HANDLE && ImGui::GetCurrentContext() != nullptr) {
-      ImGui_ImplVulkan_RemoveTexture(img.gui_descriptor_set);
+    if (img.gui_descriptor_set != VK_NULL_HANDLE && GuiVulkanReady()) {
+      GuiVulkanRemoveTexture(img.gui_descriptor_set);
     }
-    img.gui_descriptor_set = ImGui_ImplVulkan_AddTexture(
+    img.gui_descriptor_set = GuiVulkanAddTexture(
       img.sampler,
       img.image_view,
       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
@@ -397,7 +399,7 @@ void fan::vulkan::context_t::image_erase(fan::graphics::image_nr_t nr, int recyc
     staging_alloc = img.staging_allocation
   ]() mutable {
     #if defined(FAN_GUI)
-      if (gui_ds != VK_NULL_HANDLE && ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().BackendRendererUserData != nullptr) ImGui_ImplVulkan_RemoveTexture(gui_ds);
+      if (gui_ds != VK_NULL_HANDLE && GuiVulkanReady()) GuiVulkanRemoveTexture(gui_ds);
     #endif
     if (sampler != VK_NULL_HANDLE) vkDestroySampler(dev, sampler, nullptr);
     if (view != VK_NULL_HANDLE) vkDestroyImageView(dev, view, nullptr);
@@ -824,7 +826,7 @@ bool fan::vulkan::context_t::image_prepare_reload(fan::graphics::image_nr_t nr, 
       alloc_handle = (image.image_index && image.owns_image) ? image.image_allocation : VK_NULL_HANDLE
     ]() mutable {
 #if defined(FAN_GUI)
-      if (gui_ds != VK_NULL_HANDLE) ImGui_ImplVulkan_RemoveTexture(gui_ds);
+      if (gui_ds != VK_NULL_HANDLE) GuiVulkanRemoveTexture(gui_ds);
 #endif
       if (sampler != VK_NULL_HANDLE) vkDestroySampler(dev, sampler, nullptr);
       if (view != VK_NULL_HANDLE) vkDestroyImageView(dev, view, nullptr);

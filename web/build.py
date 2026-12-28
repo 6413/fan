@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# web build of fan's gui layer: em++ build of the module closure of the given roots + imgui + wgpu backend
+# web build of fan's gui layer: em++ build of the module closure of the given roots
 # usage: python3 web/build.py [app.cpp ...] [--release] [--out=dir] [--shell=page.html] [--network] [--audio] [--threads] [--engine]
 #   [--title=name] [--args="what main gets"] [--modules=dir,dir] [--include=dir,dir] [--define=A,B=1] [--data=folder@/data,...] [--jobs=n] [--ldflags="..."]
 # --network: fan.event and fan.network, needs web/openssl.sh once and fan's web_relay (fan.network.web_relay) to serve the page
@@ -27,10 +27,10 @@ audio = 'audio' in opts or engine
 threads = 'threads' in opts or audio
 jobs = int(opts.get('jobs', len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count() or 2))
 
-defines = ['FAN_WEB', 'FAN_WASM', 'FAN_WINDOW', 'FAN_GUI', 'FAN_JSON', 'IMGUI_DEFINE_MATH_OPERATORS', 'IMGUI_DISABLE_SSE', 'STBI_NO_SIMD',
-  'FAN_SOURCE_DIR="/"'] + (['NDEBUG', '_DEBUG=0', 'IMGUI_DISABLE_DEMO_WINDOWS', 'IMGUI_DISABLE_DEBUG_TOOLS'] if release else ['_DEBUG=3']) + (['FAN_NETWORK'] if network else []) + (['FAN_AUDIO_STREAM'] if audio else []) + \
+defines = ['FAN_WEB', 'FAN_WASM', 'FAN_WINDOW', 'FAN_GUI', 'FAN_JSON', 'STBI_NO_SIMD',
+  'FAN_SOURCE_DIR="/"'] + (['NDEBUG', '_DEBUG=0'] if release else ['_DEBUG=3']) + (['FAN_NETWORK'] if network else []) + (['FAN_AUDIO_STREAM'] if audio else []) + \
   (['FAN_WEB_ENGINE', 'FAN_VIDEO', 'FAN_FMT'] if engine else []) + listed('define')
-inc = [root, os.path.join(root, 'fan/imgui'), os.path.join(root, 'third_party/fan/include'), os.path.join(root, 'web/include')]
+inc = [root, os.path.join(root, 'third_party/fan/include'), os.path.join(root, 'web/include')]
 web_libs = os.path.join(root, 'third_party/fan/web')
 if network:
   if not os.path.exists(os.path.join(web_libs, 'lib/libcrypto.a')): sys.exit('--network needs OpenSSL: run web/openssl.sh')
@@ -90,7 +90,7 @@ for d in module_dirs:
       elif f.endswith('.cpp'):
         m = re.search(r'^\s*module\s+([\w.:]+)\s*;', open(p, errors='ignore').read(), re.M)
         if m and d != engine_dir: impls.setdefault(m.group(1), []).append(p)
-engine_plain = [os.path.join(root, 'fan/imgui/text_editor.cpp')]
+engine_plain = []
 if engine:
   for f in sorted(os.listdir(engine_dir)):
     p = os.path.join(engine_dir, f)
@@ -156,8 +156,7 @@ with cf.ThreadPoolExecutor(jobs) as ex:
     objs += list(ex.map(build_iface, level)); done |= set(level)
 
   # impls + app + plain sources
-  plain = [os.path.join(root, 'fan/imgui', f) for f in ['imgui.cpp', 'imgui_draw.cpp', 'imgui_widgets.cpp', 'imgui_tables.cpp', 'imgui_impl_wgpu.cpp',
-    'imgui_impl_glfw.cpp', 'implot.cpp', 'implot_items.cpp', 'ImGuizmo.cpp']] + ([os.path.join(root, 'fan/web/uv_web.cpp')] if network else []) + \
+  plain = ([os.path.join(root, 'fan/web/uv_web.cpp')] if network else []) + \
     ([os.path.join(root, 'fan/web/audio_web.cpp')] if audio else []) + (engine_plain if engine else [])
   srcs = [(p, m) for m in deps for p in impls.get(m, [])] + [(p, None) for p in memory_profile + apps]
   def build_src(p, mod, own=None):

@@ -90,7 +90,7 @@ engine properties / lifecycle:
   engine.toggle_console()                   // requires FAN_GUI
   engine.should_close()                     // bool
   engine.show_fps = true                    // shows FPS overlay
-  engine.allow_docking                      // bool, ImGui docking when true or Ctrl held
+  engine.allow_docking                      // bool, docking when true or Ctrl held
   engine.get_clear_color()                  // fan::color& background clear color
   engine.get_render_shapes_top()            // bool& shapes render above GUI
   // single_queue, m_pre_draw, m_post_draw, draw_end_cb are push-only vectors
@@ -853,7 +853,7 @@ images:
   img.update(data, channels)     // push new pixel data to GPU
   img.get_pixel_data(format)     // std::vector<uint8_t> — reads back from GPU
   img.unload()
-  img.get_handle()               // uint64_t, raw texture handle for ImGui::Image etc
+  img.get_handle()               // uint64_t, raw texture handle
 
   // free functions:
   fan::graphics::image_load(path)

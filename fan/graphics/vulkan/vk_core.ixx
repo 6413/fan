@@ -9,9 +9,6 @@ module;
 #elif defined(fan_platform_unix)
 #define VK_USE_PLATFORM_XLIB_KHR
 #endif
-#if defined(FAN_GUI)
-  #include <fan/imgui/imgui_impl_vulkan.h>
-#endif
 #define loco_window
 #include <vulkan/vulkan.h>
 #define VMA_ASSERT_LEAK(expr) ((void)0)
@@ -27,6 +24,11 @@ import fan.window;
 #endif
 
 export module fan.graphics.vulkan.core;
+
+#if defined(FAN_GUI)
+import fan.graphics.gui.core;
+import fan.graphics.gui.vulkan;
+#endif
 
 #if defined(FAN_2D)
 
@@ -506,7 +508,7 @@ export namespace fan {
 
       bool                     SwapChainRebuild = false;
       #if defined(FAN_GUI)
-      ImGui_ImplVulkanH_Window MainWindowData;
+      GuiVulkanWindow MainWindowData;
       std::uint32_t                 MinImageCount = 2;
       void ImGuiSetupVulkanWindow();
 

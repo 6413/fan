@@ -1,10 +1,11 @@
 module;
 
-#if defined(FAN_GUI)
-  #include <fan/imgui/imgui.h>
-#endif
 
 module fan.types.color;
+
+#if defined(FAN_GUI)
+import fan.graphics.gui.core;
+#endif
 
 import std;
 

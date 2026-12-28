@@ -13,7 +13,7 @@
 #if defined(__clang__)
   #pragma clang diagnostic ignored "-Wunused-function"
 #endif
-#include <fan/imgui/imstb_truetype.h>
+#include <fan/stb/stb_truetype.h>
 
 namespace {
   std::uint32_t u16(const std::uint8_t* p) { return p[0] << 8 | p[1]; }

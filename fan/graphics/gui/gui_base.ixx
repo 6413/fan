@@ -3,9 +3,10 @@ module;
 #if defined (FAN_WINDOW)
 
 #if defined(FAN_GUI)
-  #include <fan/imgui/imgui_impl_glfw.h>
-  #include <fan/imgui/implot.h>
-  #include <fan/imgui/ImGuizmo.h>
+  #ifndef GLFW_INCLUDE_NONE
+    #define GLFW_INCLUDE_NONE
+  #endif
+  #include <GLFW/glfw3.h>
 #endif
 
 #include <fan/utils/utility.h>
@@ -38,6 +39,8 @@ import std;
 import fan.types;
 export import fan.i18n;
 import fan.window.input;
+import fan.graphics.gui.core;
+import fan.graphics.gui.gizmo;
 import fan.graphics.gui.types;
 import fan.types.vector;
 import fan.types.color;
@@ -48,6 +51,16 @@ import fan.math;
 import fan.math.intersection;
 import fan.formatter;
 import fan.graphics.common_context;
+
+// between gui.base's own files
+namespace fan::graphics::gui {
+  void update_fonts();
+  void set_dark_style();
+  void scale_plot_lines(f32_t times);
+  namespace plot {
+    void set_default_plot_style(std::vector<fan::color> lines, const fan::color& back, const fan::color& legend, const fan::color& text, const fan::color& grid);
+  }
+}
 
 export namespace fan::graphics::gui {
 
@@ -326,9 +339,7 @@ export namespace fan::graphics::gui {
 
   bool combo(str_view_t id, int* current, int count, auto&& getter) {
     using F = std::decay_t<decltype(getter)>;
-    return ImGui::Combo(id, current, [](void* d, int i, const char** out) -> bool {
-      *out = (*static_cast<F*>(d))(i); return true;
-    }, static_cast<void*>(&getter), count);
+    return ImGui::Combo(id, current, [](void* d, int i) -> const char* { return (*static_cast<F*>(d))(i); }, static_cast<void*>(&getter), count);
   }
 
   bool combo(int* current_item, const char* const items[], int items_count, int popup_max_height_in_items = -1);
@@ -338,7 +349,6 @@ export namespace fan::graphics::gui {
   bool checkbox(str_view_t label, bool* v);
   bool checkbox(bool* v);
 
-  bool list_box(str_view_t label, int* current_item, bool (*old_callback)(void* user_data, int idx, const char** out_text), void* user_data, int items_count, int height_in_items = -1);
 
   bool list_box(str_view_t label, int* current_item, const char* const items[], int items_count, int height_in_items = -1);
 
@@ -638,7 +648,6 @@ export namespace fan::graphics::gui {
 
   gui::table_data_t* get_current_table();
 
-  void show_debug_log_window(bool* p_open = nullptr);
 
   bool menu_item(str_view_t label, std::string_view shortcut = {}, bool selected = false, bool enabled = true);
 
@@ -772,8 +781,6 @@ export namespace fan::graphics::gui {
 
   void clear_active_id();
 
-  void build_fonts();
-  void rebuild_fonts();
 
   void push_font(font_t* font);
   void pop_font();
@@ -2693,24 +2700,45 @@ export namespace fan::graphics::gui::plot {
   void push_plot_clip_rect(f32_t expand = 0);
   void pop_plot_clip_rect();
 
+  // where the calls of any number type end up
+  void detail_line(std::string_view label, const f64_t* xs, const f64_t* ys, int count, int flags);
+  void detail_bars(std::string_view label, const f64_t* xs, const f64_t* ys, int count, f64_t wide, int flags);
+  template <typename T>
+  std::vector<f64_t> detail_doubles(const T* values, int count, int offset, int stride) {
+    std::vector<f64_t> to(count);
+    for (int i = 0; i < count; ++i) {
+      to[i] = (f64_t)*(const T*)((const std::uint8_t*)values + (std::size_t)((offset + i) % count) * stride);
+    }
+    return to;
+  }
+  inline std::vector<f64_t> detail_counted(int count, f64_t scale, f64_t start) {
+    std::vector<f64_t> to(count);
+    for (int i = 0; i < count; ++i) {
+      to[i] = start + scale * i;
+    }
+    return to;
+  }
+
   template <typename T>
   void plot_bars(str_view_t label_id, const T* values, int count, double bar_size = 0.67, double shift = 0, bars_flags_t flags = 0, int offset = 0, int stride = sizeof(T)) {
-    ImPlot::PlotBars<T>(label_id, values, count, bar_size, shift, flags, offset, stride);
+    auto places = detail_counted(count, 1, shift), sizes = detail_doubles(values, count, offset, stride);
+    bool sideways = flags & bars_flags_horizontal;
+    detail_bars(fan::ct_string(label_id).c_str(), sideways ? sizes.data() : places.data(), sideways ? places.data() : sizes.data(), count, bar_size, flags);
   }
 
   template <typename T>
   void plot_bars(str_view_t label_id, const T* xs, const T* ys, int count, double bar_size, bars_flags_t flags = 0, int offset = 0, int stride = sizeof(T)) {
-    ImPlot::PlotBars<T>(label_id, xs, ys, count, bar_size, flags, offset, stride);
+    detail_bars(fan::ct_string(label_id).c_str(), detail_doubles(xs, count, offset, stride).data(), detail_doubles(ys, count, offset, stride).data(), count, bar_size, flags);
   }
 
   template <typename T>
   void plot_line(str_view_t label_id, const T* values, int count, double xscale = 1, double xstart = 0, int flags = 0, int offset = 0, int stride = sizeof(T)) {
-    ImPlot::PlotLine(label_id, values, count, xscale, xstart, flags, offset, stride);
+    detail_line(fan::ct_string(label_id).c_str(), detail_counted(count, xscale, xstart).data(), detail_doubles(values, count, offset, stride).data(), count, flags);
   }
 
   template <typename T>
   void plot_line(str_view_t label_id, const T* xs, const T* ys, int count, int flags = 0, int offset = 0, int stride = sizeof(T)) {
-    ImPlot::PlotLine(label_id, xs, ys, count, flags, offset, stride);
+    detail_line(fan::ct_string(label_id).c_str(), detail_doubles(xs, count, offset, stride).data(), detail_doubles(ys, count, offset, stride).data(), count, flags);
   }
 
 } // namespace fan::graphics::gui::plot

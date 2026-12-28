@@ -13,6 +13,7 @@ module fan.graphics.gui.settings_menu;
 #if defined(FAN_GUI)
 
 import fan.types.vector;
+import fan.window.input;
 #if defined(FAN_JSON)
 import fan.types.json;
 #endif

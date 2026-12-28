@@ -7,15 +7,17 @@ module;
 #elif defined(fan_platform_unix)
 #define VK_USE_PLATFORM_XLIB_KHR
 #endif
-#if defined(FAN_GUI)
-  #include <fan/imgui/imgui_impl_vulkan.h>
-#endif
 #include <vulkan/vulkan.h>
 #include <vk_mem_alloc.h>
 
 #endif
 
 module fan.graphics.vulkan.core;
+
+#if defined(FAN_GUI)
+import fan.graphics.gui.core;
+import fan.graphics.gui.vulkan;
+#endif
 
 #if defined(FAN_2D)
 
@@ -172,7 +174,7 @@ void fan::vulkan::context_t::descriptor_pool_t::open(fan::vulkan::context_t& con
     { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
 
     #if defined(FAN_GUI)
-      IMGUI_IMPL_VULKAN_MINIMUM_IMAGE_SAMPLER_POOL_SIZE +
+      1 +     // the letters
     #endif
       fan::vulkan::max_textures * 32
     },

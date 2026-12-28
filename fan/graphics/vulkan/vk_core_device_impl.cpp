@@ -18,9 +18,6 @@ module;
   #endif
   #define VK_USE_PLATFORM_WIN32_KHR
 #endif
-#if defined(FAN_GUI)
-#include <fan/imgui/imgui_impl_vulkan.h>
-#endif
 #define loco_window
 #include <vulkan/vulkan.h>
 #define VMA_ASSERT_LEAK(expr) ((void)0)
@@ -45,6 +42,11 @@ module;
 #endif
 
 module fan.graphics.vulkan.core;
+
+#if defined(FAN_GUI)
+import fan.graphics.gui.core;
+import fan.graphics.gui.vulkan;
+#endif
 
 #if defined(FAN_2D)
 
@@ -328,7 +330,7 @@ void fan::vulkan::context_t::gui_close() {
   cleanup_swap_chain_dependencies();
 
 #if defined(FAN_GUI)
-  ImGui_ImplVulkanH_DestroyWindow(instance, device, &MainWindowData, nullptr);
+  GuiVulkanDestroyWindow(instance, device, &MainWindowData);
   swap_chain = VK_NULL_HANDLE;
 #endif
 }
@@ -541,10 +543,9 @@ void fan::vulkan::context_t::recreate_swap_chain(fan::window_t* window, VkResult
       MainWindowData.PresentMode = present_mode;
       MinImageCount = std::max<std::uint32_t>(
         2,
-        (std::uint32_t)ImGui_ImplVulkanH_GetMinImageCountFromPresentMode(present_mode)
+        (std::uint32_t)GuiVulkanMinImages(present_mode)
       );
-      ImGui_ImplVulkan_SetMinImageCount(MinImageCount);
-      ImGui_ImplVulkanH_CreateOrResizeWindow(instance, physical_device, device, &MainWindowData, queue_family, /*g_Allocator*/nullptr, fb_width, fb_height, MinImageCount);
+      GuiVulkanMakeWindow(physical_device, device, &MainWindowData, fb_width, fb_height, MinImageCount, [](int err) { fan::print("vulkan error", err); });
       current_frame = MainWindowData.FrameIndex = 0;
     #else
       cleanup_swap_chain();
@@ -714,7 +715,7 @@ void fan::vulkan::context_t::create_logical_device() {
     vkGetPhysicalDeviceFeatures(physical_device, &supported);
     deviceFeatures.dualSrcBlend = supported.dualSrcBlend;
   #if defined(FAN_GUI)
-    ImGui_ImplVulkan_SetDualSourceBlend(supported.dualSrcBlend == VK_TRUE);
+    GuiVulkanSetDualSource(supported.dualSrcBlend == VK_TRUE);
   #endif
   }
 
@@ -1849,9 +1850,7 @@ void fan::vulkan::context_t::ImGuiSetupVulkanWindow() {
   MainWindowData.Swapchain = swap_chain;
   MainWindowData.PresentMode = present_mode;
   MainWindowData.ClearEnable = shapes_top;
-
-  IM_ASSERT(MinImageCount >= 2);
-  ImGui_ImplVulkanH_CreateOrResizeWindow(instance, physical_device, device, &MainWindowData, queue_family, /*g_Allocator*/nullptr, swap_chain_size.x, swap_chain_size.y, MinImageCount);
+  GuiVulkanMakeWindow(physical_device, device, &MainWindowData, swap_chain_size.x, swap_chain_size.y, MinImageCount, [](int err) { fan::print("vulkan error", err); });
   swap_chain = MainWindowData.Swapchain;
   update_swapchain_dependencies();
 }
@@ -1860,7 +1859,7 @@ void fan::vulkan::context_t::ImGuiSetupVulkanWindow() {
 #if defined(FAN_GUI)
 void fan::vulkan::context_t::ImGuiFrameRender(void* ctx, VkResult next_image_khr_err, fan::color clear_color) {
   fan::vulkan::context_t& context = *(fan::vulkan::context_t*)ctx;
-  ImGui_ImplVulkanH_Window* wd = &context.MainWindowData;
+  GuiVulkanWindow* wd = &context.MainWindowData;
   VkResult err = next_image_khr_err;
   if (err == VK_ERROR_OUT_OF_DATE_KHR || err == VK_SUBOPTIMAL_KHR)
     context.SwapChainRebuild = true;
@@ -1871,7 +1870,7 @@ void fan::vulkan::context_t::ImGuiFrameRender(void* ctx, VkResult next_image_khr
 
   wd->FrameIndex = context.image_index;
 
-  ImGui_ImplVulkanH_Frame* fd = &wd->Frames[wd->FrameIndex];
+  GuiVulkanWindow::Frame* fd = &wd->Frames[wd->FrameIndex];
 
   VkRenderPassBeginInfo info = {};
   info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
@@ -1881,7 +1880,7 @@ void fan::vulkan::context_t::ImGuiFrameRender(void* ctx, VkResult next_image_khr
   info.renderArea.extent.height = wd->Height;
 
   vkCmdBeginRenderPass(context.command_buffers[context.current_frame], &info, VK_SUBPASS_CONTENTS_INLINE);
-  ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), context.command_buffers[context.current_frame]);
+  GuiVulkanRender(ImGui::GetDrawData(), context.command_buffers[context.current_frame]);
 
   vkCmdEndRenderPass(context.command_buffers[context.current_frame]);
 }

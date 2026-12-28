@@ -3,23 +3,15 @@ module;
 #if defined (FAN_WINDOW)
 
 #if defined(FAN_GUI)
-  #include <fan/imgui/imgui.h>
-  #include <fan/imgui/imgui_impl_glfw.h>
-  #include <fan/imgui/implot.h>
-  #include <fan/imgui/imgui_internal.h>
-  #include <fan/imgui/ImGuizmo.h>
-  #include <fan/graphics/gui/imgui_themes.h>
-  #include <fan/graphics/gui/hangul_common.h>
-  #if defined(IMGUI_ENABLE_FREETYPE)
-    #include <fan/imgui/misc/freetype/imgui_freetype.h>
-  #else
-    enum { ImGuiFreeTypeBuilderFlags_LoadColor = 0, ImGuiFreeTypeBuilderFlags_LightHinting = 0, ImGuiFreeTypeBuilderFlags_SubpixelLcd = 0, ImGuiFreeTypeBuilderFlags_SubpixelBgr = 0 };
-  #endif
+  #include <float.h>
+  #include <stdarg.h>
+  #include <stddef.h>
+  #include <stdint.h>
+  #include <stdio.h>
   #if defined(FAN_WASM)
-    #include <fan/imgui/imgui_impl_wgpu.h>
+    #include <webgpu/webgpu.h>
   #else
     #include <vulkan/vulkan.h>
-    #include <fan/imgui/imgui_impl_vulkan.h>
   #endif
   #ifndef GLFW_INCLUDE_NONE
     #define GLFW_INCLUDE_NONE
@@ -51,11 +43,17 @@ import fan.print;
 import fan.io.file;
 import fan.i18n;
 import fan.graphics.common_context;
+import fan.graphics.gui.core;
+#if !defined(FAN_WASM)
+import fan.graphics.gui.vulkan;
+#endif
+import fan.graphics.gui.gizmo;
 import fan.graphics.gui.types;
 import fan.window.input;
 #if defined(FAN_TEST)
 import fan.test.mode;
 #endif
+
 
 namespace fan::graphics::gui {
   namespace detail {
@@ -70,7 +68,6 @@ namespace fan::graphics::gui {
       auto* user_data = static_cast<input_text_callback_user_data_t*>(data->UserData);
       if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
         std::string* str = user_data->str;
-        IM_ASSERT(data->Buf == str->c_str());
         str->resize(data->BufTextLen);
         data->Buf = const_cast<char*>(str->c_str());
       }
@@ -462,10 +459,6 @@ namespace fan::graphics::gui {
     return ImGui::GetCurrentTable();
   }
 
-  void show_debug_log_window(bool* p_open) {
-    ImGui::ShowDebugLogWindow(p_open);
-  }
-
   bool menu_item(str_view_t label, std::string_view shortcut, bool selected, bool enabled) {
     const char* sc = shortcut.empty() ? nullptr : shortcut.data();
     return ImGui::MenuItem(label, sc, selected, enabled);
@@ -789,61 +782,6 @@ namespace fan::graphics::gui {
 
   void clear_active_id() {
     ImGui::ClearActiveID();
-  }
-
-  void build_fonts() {
-    auto& io = get_io();
-    io.Fonts->Build();
-  }
-
-  void rebuild_fonts() {
-    auto& io = get_io();
-    io.Fonts->Clear();
-    build_fonts();
-  }
-
-  void load_fonts(font_t* (&fonts)[std::size(fan::graphics::gui::font_sizes)], std::string_view name, font_config_t* cfg) {
-    ImGuiIO& io = ImGui::GetIO();
-
-    font_config_t internal_cfg;
-    internal_cfg.FontBuilderFlags |= ImGuiFreeTypeBuilderFlags_LoadColor;
-    if (cfg) {
-      internal_cfg = *cfg;
-    }
-
-    for (std::size_t i = 0; i < std::size(fonts); ++i) {
-      fonts[i] = io.Fonts->AddFontFromFileTTF(
-        fan::ct_string(name),
-        fan::graphics::gui::font_sizes[i] * 2,
-        &internal_cfg
-      );
-
-      if (fonts[i] == nullptr) {
-        fan::throw_error("failed to load font:"_str + std::string(name));
-      }
-    }
-  }
-
-  void load_fonts(font_t* (&fonts)[std::size(fan::graphics::gui::font_sizes)], const char* name, font_config_t* cfg) {
-    ImGuiIO& io = ImGui::GetIO();
-
-    font_config_t internal_cfg;
-    internal_cfg.FontBuilderFlags |= ImGuiFreeTypeBuilderFlags_LoadColor;
-    if (cfg) {
-      internal_cfg = *cfg;
-    }
-
-    for (std::size_t i = 0; i < std::size(fonts); ++i) {
-      fonts[i] = io.Fonts->AddFontFromFileTTF(
-        name,
-        fan::graphics::gui::font_sizes[i] * 2,
-        &internal_cfg
-      );
-
-      if (fonts[i] == nullptr) {
-        fan::throw_error_impl((std::string("failed to load font:") + name).c_str());
-      }
-    }
   }
 
   void push_font(font_t* font) {
@@ -1283,7 +1221,6 @@ namespace fan::graphics::gui {
     input_text_flags_t flags,
     input_text_callback_t callback,
     void* user_data) {
-    IM_ASSERT((flags & ImGuiInputTextFlags_CallbackResize) == 0);
     flags |= ImGuiInputTextFlags_CallbackResize;
     detail::input_text_callback_user_data_t cb_user_data;
     cb_user_data.str = buf;
@@ -1306,7 +1243,6 @@ namespace fan::graphics::gui {
   }
 
   bool input_text_multiline(str_view_t label, std::string* buf, const fan::vec2& size, input_text_flags_t flags, input_text_callback_t callback, void* user_data) {
-    IM_ASSERT((flags & ImGuiInputTextFlags_CallbackResize) == 0);
     flags |= ImGuiInputTextFlags_CallbackResize;
     detail::input_text_callback_user_data_t cb_user_data;
     cb_user_data.str = buf;
@@ -1551,7 +1487,7 @@ namespace fan::graphics::gui {
     if (same_rounding) {
       default_window_rounding = s.WindowRounding;
     }
-    ImPlot::GetStyle().LineWeight *= times;
+    scale_plot_lines(times);
   }
 
   void set_default_style() {
@@ -1664,26 +1600,11 @@ namespace fan::graphics::gui {
     set_slider_value_beside(true);
 
     // graphs: no boxes in boxes, a quiet grid, lines thick enough to see
-    auto& p = ImPlot::GetStyle();
-    p.LineWeight = 2.f;
-    p.PlotBorderSize = 0.f;
-    p.MinorAlpha = 0.3f;
-    p.PlotPadding = ImVec2(6.f, 6.f);
-    p.Colors[ImPlotCol_FrameBg] = ImVec4(0.f, 0.f, 0.f, 0.f);
-    p.Colors[ImPlotCol_PlotBg] = shade(0.085f);
-    p.Colors[ImPlotCol_LegendBg] = shade(0.15f, 0.85f);
-    p.Colors[ImPlotCol_LegendBorder] = ImVec4(0.f, 0.f, 0.f, 0.f);
-    p.Colors[ImPlotCol_AxisText] = shade(0.68f);
-    p.Colors[ImPlotCol_AxisGrid] = white(0.06f);
-    ImPlotColormap map = ImPlot::GetColormapIndex("fan");
-    if (map == -1) {
-      const ImVec4 lines[] = {
-        accent, rgb(1.f, 0.62f, 0.28f), rgb(0.35f, 0.82f, 0.53f), rgb(0.95f, 0.42f, 0.48f),
-        rgb(0.72f, 0.54f, 1.f), rgb(0.95f, 0.82f, 0.36f), rgb(0.33f, 0.82f, 0.86f), rgb(0.95f, 0.55f, 0.8f)
-      };
-      map = ImPlot::AddColormap("fan", lines, (int)std::size(lines));
-    }
-    p.Colormap = map;
+    auto plain = [](const ImVec4& v) { return fan::color(v.x, v.y, v.z, v.w); };
+    plot::set_default_plot_style({
+      plain(accent), plain(rgb(1.f, 0.62f, 0.28f)), plain(rgb(0.35f, 0.82f, 0.53f)), plain(rgb(0.95f, 0.42f, 0.48f)),
+      plain(rgb(0.72f, 0.54f, 1.f)), plain(rgb(0.95f, 0.82f, 0.36f)), plain(rgb(0.33f, 0.82f, 0.86f)), plain(rgb(0.95f, 0.55f, 0.8f))
+    }, plain(shade(0.085f)), plain(shade(0.15f, 0.85f)), plain(shade(0.68f)), plain(white(0.06f)));
   }
 
   bool checkbox(str_view_t label, bool* v) {
@@ -1700,6 +1621,9 @@ namespace fan::graphics::gui {
     f32_t label_w = label_end != label_c ? style.ItemInnerSpacing.x + ImGui::CalcTextSize(label_c, label_end).x : 0.f;
     ImVec2 at = ImGui::GetCursorScreenPos();
     bool pressed = ImGui::InvisibleButton(label_c, ImVec2(track_w + label_w, h));
+    // text beside it stands level with the label
+    auto& line = ImGui::GetCurrentWindow()->DC.PrevLineTextBaseOffset;
+    line = std::max(line, style.FramePadding.y);
     if (pressed) {
       *v = !*v;
       ImGui::MarkItemEdited(ImGui::GetItemID());
@@ -1733,10 +1657,6 @@ namespace fan::graphics::gui {
     bool ret = checkbox("##", v);
     pop_id();
     return ret;
-  }
-
-  bool list_box(str_view_t label, int* current_item, bool (*old_callback)(void* user_data, int idx, const char** out_text), void* user_data, int items_count, int height_in_items) {
-    return ImGui::ListBox(label, current_item, old_callback, user_data, items_count, height_in_items);
   }
 
   bool list_box(str_view_t label, int* current_item, const char* const items[], int items_count, int height_in_items) {
@@ -2166,34 +2086,7 @@ namespace fan::graphics::gui {
   }
 
   void draw_soft_shade(gui::draw_list_t* list, fan::vec2 middle, fan::vec2 half, f32_t strength) {
-    constexpr int around = 48, rings = 10;
-    ImVec2 white = ImGui::GetFontTexUvWhitePixel();
-    // full to a third of the way, then less and less: no edge to see
-    auto shade = [&](int ring) {
-      f32_t t = std::clamp(((f32_t)ring / rings - 0.33f) / 0.67f, 0.f, 1.f);
-      f32_t left = 1.f - t * t * (3.f - 2.f * t);
-      return with_style_alpha((std::uint32_t)(std::clamp(strength * left, 0.f, 1.f) * 255.f + 0.5f) << 24);
-    };
-    list->PrimReserve(around * 3 + around * (rings - 1) * 6, 1 + around * rings);
-    ImDrawIdx first = (ImDrawIdx)list->_VtxCurrentIdx;
-    auto at = [&](int ring, int i) { return (ImDrawIdx)(first + 1 + (ring - 1) * around + i % around); };
-    for (int i = 0; i < around; ++i) {
-      list->PrimWriteIdx(first);
-      list->PrimWriteIdx(at(1, i));
-      list->PrimWriteIdx(at(1, i + 1));
-      for (int ring = 1; ring < rings; ++ring) {
-        for (ImDrawIdx index : {at(ring, i), at(ring + 1, i), at(ring + 1, i + 1), at(ring, i), at(ring + 1, i + 1), at(ring, i + 1)}) {
-          list->PrimWriteIdx(index);
-        }
-      }
-    }
-    list->PrimWriteVtx(middle, white, shade(0));
-    for (int ring = 1; ring <= rings; ++ring) {
-      for (int i = 0; i < around; ++i) {
-        f32_t angle = 6.2831853f * i / around;
-        list->PrimWriteVtx(middle + fan::vec2(std::cos(angle), std::sin(angle)) * half * ((f32_t)ring / rings), white, shade(ring));
-      }
-    }
+    list->AddSoftSpot(middle, half, with_style_alpha((std::uint32_t)(std::clamp(strength, 0.f, 1.f) * 255.f + 0.5f) << 24));
   }
 
   // the icon in a round patch, the title beside its middle
@@ -2631,9 +2524,6 @@ namespace fan::graphics::gui {
 
   static void init_context() {
     ImGui::CreateContext();
-    ImPlot::CreateContext();
-    auto& input_map = ImPlot::GetInputMap();
-    input_map.Pan = ImGuiMouseButton_Middle;
 
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
@@ -2652,14 +2542,11 @@ namespace fan::graphics::gui {
 
 #if defined(FAN_WASM)
   void init(GLFWwindow* window, WGPUDevice device, WGPUTextureFormat render_target_format) {
-    ImGui_ImplWGPU_CheckSubpixelText(device);
+    GuiWgpuCheck(device);
     init_context();
-    ImGui_ImplGlfw_InitForOther(window, true);
-    ImGui_ImplWGPU_InitInfo init_info;
-    init_info.Device = device;
-    init_info.RenderTargetFormat = render_target_format;
-    ImGui_ImplWGPU_Init(&init_info);
-    imgui_themes::dark();
+    GuiGlfwInit(window);
+    GuiWgpuInit(device, render_target_format);
+    set_dark_style();
     is_gui_initialized() = true;
   }
 #else
@@ -2694,7 +2581,7 @@ namespace fan::graphics::gui {
       check_vk_result
     );
 
-    imgui_themes::dark();
+    set_dark_style();
 
     is_gui_initialized() = true;
   }
@@ -2713,179 +2600,27 @@ namespace fan::graphics::gui {
     VkSampleCountFlagBits msaa_samples,
     void (*check_vk_result)(int)
   ) {
-    ImGui_ImplGlfw_InitForVulkan(window, true);
+    GuiGlfwInit(window);
 
-    ImGui_ImplVulkan_InitInfo init_info = {};
-    init_info.Instance = instance;
-    init_info.PhysicalDevice = physical_device;
-    init_info.Device = device;
-    init_info.QueueFamily = queue_family;
-    init_info.Queue = graphics_queue;
-    init_info.DescriptorPool = descriptor_pool;
-    init_info.RenderPass = render_pass;
-    init_info.Subpass = 0;
-    init_info.MinImageCount = min_image_count;
-    init_info.ImageCount = image_count;
-    init_info.MSAASamples = msaa_samples;
-    init_info.CheckVkResultFn = reinterpret_cast<decltype(init_info.CheckVkResultFn)>(reinterpret_cast<void(*)(int)>(check_vk_result));
-
-    ImGui_ImplVulkan_Init(&init_info);
+    GuiVulkanInfo info = {};
+    info.PhysicalDevice = physical_device;
+    info.Device = device;
+    info.QueueFamily = queue_family;
+    info.Queue = graphics_queue;
+    info.DescriptorPool = descriptor_pool;
+    info.RenderPass = render_pass;
+    info.ImageCount = image_count;
+    info.Samples = msaa_samples;
+    info.Check = check_vk_result;
+    GuiVulkanInit(info);
   }
 #endif
 
-  struct font_load_info_t {
-    font_t** dest;
-    const char* path;
-  };
 
-  auto& get_font_array() {
-    static font_t* fonts[font::count][std::size(font_sizes)]{};
-    return fonts;
-  }
-
-  // Which sizes of each font are built: only the ones asked for (get_font), not all 21 sizes of all three. imgui 1.91
-  // draws every glyph of every size up front, all of them took a second and a 50 MB atlas. A size not built yet is
-  // asked for: the nearest built one this frame, the atlas is made again with it before the next. The set is kept
-  // in the font cache's folder, so the next start builds (and caches) the same sizes at once
-  inline constexpr const char* fonts_wanted_path = ".font_cache/used.txt";
-  auto& fonts_wanted() {
-    static std::array<std::array<bool, std::size(font_sizes)>, font::count> wanted{};
-    return wanted;
-  }
-  static bool& fonts_reload_pending();
-  static void load_fonts_wanted() {
-    static bool loaded = false;
-    if (loaded) {
-      return;
-    }
-    loaded = true;
-    std::ifstream file(fonts_wanted_path);
-    int t = 0, i = 0;
-    while (file >> t >> i) {
-      if (t >= 0 && t < font::count && i >= 0 && i < (int)std::size(font_sizes)) {
-        fonts_wanted()[t][i] = true;
-      }
-    }
-  }
-  static void save_fonts_wanted() {
-    std::error_code ec;
-    std::filesystem::create_directories(std::filesystem::path(fonts_wanted_path).parent_path(), ec);
-    std::ofstream file(fonts_wanted_path, std::ios::trunc);
-    for (int t = 0; t < font::count; ++t) {
-      for (std::size_t i = 0; i < std::size(font_sizes); ++i) {
-        if (fonts_wanted()[t][i]) {
-          file << t << ' ' << i << '\n';
-        }
-      }
-    }
-  }
-  // a size of the font: built, else asked for (built before the next frame) and the nearest built one meanwhile
-  static font_t* wanted_font(font::type_t type, std::size_t index) {
-    auto& fonts = get_font_array();
-    if (fonts[type][index]) {
-      return fonts[type][index];
-    }
-    if (!fonts_wanted()[type][index]) {
-      fonts_wanted()[type][index] = true;
-      fonts_reload_pending() = true;
-    }
-    for (int t : {(int)type, (int)font::regular}) {
-      for (std::size_t step = 1; step < std::size(font_sizes); ++step) {
-        if (index + step < std::size(font_sizes) && fonts[t][index + step]) {
-          return fonts[t][index + step];
-        }
-        if (index >= step && fonts[t][index - step]) {
-          return fonts[t][index - step];
-        }
-      }
-    }
-    return get_io().FontDefault;
-  }
-
-  static f32_t font_scale = 1.f;
-  // how dark the letters' edges are: their coverage times this (ImGui's RasterizerMultiply). 1 is the font as it is
-  static f32_t font_weight = 1.f;
-  f32_t get_font_weight() { return font_weight; }
-  // subpixel (ClearType-like) text: letters drawn per colour stripe, the coloured edges Windows' own text has
-  static bool font_subpixel = true;
-  bool get_font_subpixel() { return font_subpixel; }
-  bool subpixel_supported() {
-  #if defined(FAN_WASM)
-    return ImGui_ImplWGPU_HasSubpixelText();
-  #elif !defined(IMGUI_ENABLE_FREETYPE)
-    return false;
-  #else
-    return ImGui_ImplVulkan_HasSubpixelText();
-  #endif
-  }
-  // the screen's stripes go blue, green, red (some monitors): the coloured edges the other way round
-  static bool font_subpixel_bgr = false;
-  bool get_font_subpixel_bgr() { return font_subpixel_bgr; }
-  void set_font_subpixel_bgr(bool bgr) {
-    if (bgr != font_subpixel_bgr) {
-      font_subpixel_bgr = bgr;
-      if (font_subpixel) {
-        reload_fonts();
-      }
-    }
-  }
-  void set_font_subpixel(bool enabled) {
-    if (enabled != font_subpixel) {
-      font_subpixel = enabled;
-      reload_fonts();
-    }
-  }
-  void set_font_weight(f32_t weight) {
-    weight = std::clamp(weight, 0.5f, 4.f);
-    if (weight != font_weight) {
-      font_weight = weight;
-      reload_fonts();
-    }
-  }
-
-  f32_t get_font_scale() { return font_scale; }
-  void set_font_scale(f32_t scale) {
-    font_scale = std::clamp(scale, 0.5f, 3.f);
-    // the app sets the saved scale before the engine makes the ImGui context
-    if (!is_gui_initialized() || !get_context()) {
-      return;
-    }
-    if (get_io().FontDefault) {
-      std::size_t index = 0;
-      f32_t wanted = font_sizes[default_font_size_index] * font_scale;
-      for (std::size_t i = 0; i < std::size(font_sizes); ++i) {
-        if (font_sizes[i] < wanted) index = i;
-      }
-      get_io().FontGlobalScale = 1.f;
-      get_io().FontDefault = wanted_font(font::regular, index);
-    }
-    else {
-      // no font files were found: keep text scaling usable with ImGui's built-in font instead of silently doing
-      // nothing when the slider or Ctrl +/- changes the scale
-      get_io().FontGlobalScale = font_scale;
-    }
-  }
-  void set_font_path(font::type_t type, const std::string& path) {
-    // empty: back to the font the engine ships (the paths' first values)
-    static const auto defaults = get_font_paths();
-    if (type >= 0 && type < font::count) {
-      get_font_paths()[type] = path.empty() ? defaults[type] : path;
-    }
-  }
-
-  font_t* get_font(f32_t font_size, font::type_t type) {
-    font_size = font_size / 2.f * font_scale;
-    std::size_t best_index = 0;
-    f32_t best_diff = std::numeric_limits<f32_t>::max();
-    for (std::size_t i = 0; i < std::size(font_sizes); ++i) {
-      f32_t diff = fan::math::abs(font_sizes[i] - font_size);
-      if (diff < best_diff) {
-        best_diff = diff;
-        best_index = i;
-      }
-    }
-    return wanted_font(type, best_index);
-  }
+#if defined(FAN_WEB_ENGINE)
+  extern "C" void fan_web_use_ctrl_wheel(int used);
+  extern "C" void fan_web_use_typing(int used);
+#endif
 
   floating_toolbar::floating_toolbar(str_view_t name, const fan::vec2& size, f32_t bottom_offset)
     : style_scope(gui::style_var_window_padding, fan::vec2(0, 0)) 
@@ -2938,1136 +2673,8 @@ namespace fan::graphics::gui {
     return fan::vec2(columns * cell + (columns - 1) * space.x, rows * cell + (rows - 1) * space.y);
   }
 
-  // how many real pixels one unit of the gui is: letters are drawn into the atlas that much finer
-#if defined(FAN_WEB_ENGINE)
-  extern "C" float fan_web_content_scale();
-  extern "C" void fan_web_use_ctrl_wheel(int used);
-  extern "C" void fan_web_use_typing(int used);
-  static f32_t wanted_font_density() { return std::clamp(std::ceil(fan_web_content_scale() * 4.f) / 4.f, 1.f, 6.f); }
-#else
-  static f32_t wanted_font_density() { return 1.f; }
-#endif
-  static f32_t font_density = 1.f;
   static bool ctrl_wheel_used = false;
   void use_ctrl_wheel() { ctrl_wheel_used = true; }
-
-  // set by load_emojis(); load_font_family() then merges the emoji font into every font
-  static bool emojis_enabled = false;
-
-  // full: every emoji. imgui 1.91 rasterizes every glyph of every size up front, and all of them at every size
-  // overflow the atlas (about 120 MB): the full set goes to the sizes the text is drawn at (load_font_family), the
-  // rest get the small set
-  static constexpr ImWchar emoji_full_ranges[] = {
-    0x200D, 0x200D,
-    0x203C, 0x2049,
-    0x2122, 0x2139,
-    0x2194, 0x21AA,
-    0x231A, 0x23FF,
-    0x24C2, 0x24C2,
-    0x25AA, 0x25FE,
-    0x2600, 0x27BF,
-    0x2934, 0x2935,
-    0x2B05, 0x2B55,
-    0x3030, 0x303D,
-    0x3297, 0x3299,
-    0xFE0F, 0xFE0F,
-    0x1F000, 0x1F2FF, // mahjong, cards, enclosed letters, flags' letters
-    0x1F300, 0x1F64F, // symbols and pictographs, emoticons
-    0x1F680, 0x1F6FF, // transport and map
-    0x1F900, 0x1F9FF, // supplemental symbols and pictographs
-    0x1FA70, 0x1FAFF, // symbols and pictographs extended
-    0,
-  };
-  // what the program's own fonts are asked for: imgui's default is only Western Europe, without the euro sign
-  static constexpr ImWchar text_ranges[] = {
-    0x0020, 0x00FF,
-    0x0100, 0x017F, // Central Europe, the Baltics, Turkey
-    0x0218, 0x021B, // Romania
-    0x2010, 0x203A, // dashes, quotation marks, the ellipsis
-    0x20AC, 0x20AC, // euro
-    0x2122, 0x2122, // trade mark
-    0,
-  };
-  // letters most of them lack: they come from another font
-  static constexpr ImWchar letter_ranges[] = {
-    0x0370, 0x03FF, // Greek
-    0x0400, 0x04FF, // Cyrillic
-    0x1EA0, 0x1EF9, // Vietnamese
-    0x20A0, 0x20BF, // currencies
-    0,
-  };
-  static const char* letter_font_path(bool bold) {
-    return bold ? "fonts/Inter/Inter_18pt-Bold.ttf" : "fonts/Inter/Inter_18pt-Regular.ttf";
-  }
-  // Twemoji (Mozilla twemoji-colr v0.7.0, CC-BY 4.0, see fonts/twemoji/LICENSE.md), cut to the ranges above
-  static constexpr const char* emoji_font_path = "fonts/twemoji/twemoji.ttf";
-
-#if defined(FAN_WEB_ENGINE)
-  extern "C" void fan_web_draw_emojis(const unsigned char* font, unsigned int* characters, int count, int columns, int cell,
-    unsigned int* to, int pitch);
-  extern "C" void fan_web_draw_letters(const unsigned int* characters, int count, int columns, int width, int height, int em,
-    unsigned int* to, int pitch, float* advances);
-  // a page has no FreeType to draw them with every font: they are drawn once, in one block of the atlas (add before the
-  // atlas is built, draw after), and every font uses the same pictures
-  namespace web_emojis {
-    static constexpr int columns = 48;
-    static int cell = 0, block = -1;
-    static std::vector<unsigned char> font;
-    static std::vector<unsigned int> characters;
-
-    static void add(f32_t text_size) {
-      if (font.empty()) {
-        std::ifstream file(fan::io::file::find_relative_path(emoji_font_path), std::ios::binary);
-        font.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-        if (font.empty()) {
-          return;
-        }
-      }
-      characters.clear();
-      for (const ImWchar* range = emoji_full_ranges; *range; range += 2) {
-        for (ImWchar c = range[0]; c <= range[1]; ++c) {
-          characters.push_back(c);
-        }
-      }
-      cell = std::clamp((int)std::ceil(text_size * font_density) + 2, 24, 74);
-      auto* atlas = get_io().Fonts;
-      atlas->TexDesiredWidth = 4096;
-      block = atlas->AddCustomRectRegular(columns * cell, ((int)characters.size() + columns - 1) / columns * cell);
-    }
-    static void draw() {
-      auto* atlas = get_io().Fonts;
-      ImFontAtlasCustomRect* rect = block < 0 ? nullptr : atlas->GetCustomRectByIndex(block);
-      if (!rect || !rect->IsPacked()) {
-        return;
-      }
-      unsigned char* pixels;
-      int width, height;
-      atlas->GetTexDataAsRGBA32(&pixels, &width, &height);
-      fan_web_draw_emojis(font.data(), characters.data(), (int)characters.size(), columns, cell,
-        (unsigned int*)pixels + rect->Y * width + rect->X, width);
-      atlas->TexPixelsUseColors = true;
-      for (ImFont* f : atlas->Fonts) {
-        f32_t size = f->FontSize, pixel = size / (cell - 2);
-        f32_t top = std::round(f->Ascent - size * 0.84f); // the pictures reach from 0.84 above the line to 0.16 under it
-        for (std::size_t i = 0; i < characters.size(); ++i) {
-          if (!characters[i] || f->FindGlyphNoFallback((ImWchar)characters[i])) {
-            continue;
-          }
-          f32_t x = rect->X + (int)i % columns * cell, y = rect->Y + (int)i / columns * cell;
-          f->AddGlyph(nullptr, (ImWchar)characters[i], -pixel, top - pixel, size + pixel, top + size + pixel,
-            x / width, y / height, (x + cell) / width, (y + cell) / height, size);
-          f->Glyphs.back().Colored = 1;
-        }
-        // the joiner and the variation selector: drawn as nothing, not as ?
-        for (ImWchar c : {(ImWchar)0x200D, (ImWchar)0xFE0F}) {
-          if (!f->FindGlyphNoFallback(c)) {
-            f->AddGlyph(nullptr, c, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-          }
-        }
-        f->BuildLookupTable();
-      }
-    }
-  }
-
-  // letters the program's fonts do not have, drawn the same way by the browser with the fonts of the computer it runs on:
-  // a page can not read those, and one with the Chinese characters is too big to download
-  namespace web_letters {
-    static constexpr f32_t em_part = 0.78f; // of the height of a line
-    static int em = 0, width = 0, height = 0, columns = 0, block = -1;
-    static std::vector<unsigned int> characters;
-
-    static void add(f32_t text_size, const ImVector<ImWchar>& more) {
-      characters.clear();
-      auto add_ranges = [&](const ImWchar* range) {
-        for (; range && *range; range += 2) {
-          for (unsigned int c = std::max<unsigned int>(range[0], 0x100); c <= range[1]; ++c) {
-            characters.push_back(c);
-          }
-        }
-      };
-      add_ranges(letter_ranges);
-      add_ranges(more.Data);
-      // several scripts at once at a high density: drawn smaller, a texture has at most 8192 rows
-      for (em = std::clamp((int)std::ceil(text_size * em_part * font_density), 16, 60);; --em) {
-        width = em + em / 5 + 2;
-        height = em + em * 2 / 5 + 2;
-        columns = 4000 / width;
-        if (em <= 16 || ((int)characters.size() + columns - 1) / columns * height <= 5500) {
-          break;
-        }
-      }
-      auto* atlas = get_io().Fonts;
-      atlas->TexDesiredWidth = 4096;
-      block = atlas->AddCustomRectRegular(columns * width, ((int)characters.size() + columns - 1) / columns * height);
-    }
-    static void draw() {
-      auto* atlas = get_io().Fonts;
-      ImFontAtlasCustomRect* rect = atlas->GetCustomRectByIndex(block);
-      if (!rect->IsPacked()) {
-        return;
-      }
-      unsigned char* pixels;
-      int atlas_width, atlas_height;
-      atlas->GetTexDataAsRGBA32(&pixels, &atlas_width, &atlas_height);
-      std::vector<float> advances(characters.size());
-      fan_web_draw_letters(characters.data(), (int)characters.size(), columns, width, height, em,
-        (unsigned int*)pixels + rect->Y * atlas_width + rect->X, atlas_width, advances.data());
-      for (ImFont* f : atlas->Fonts) {
-        f32_t pixel = f->FontSize * em_part / em;
-        // the cell's line is 1 + em pixels under its top
-        f32_t top = std::round(f->Ascent) - (1 + em) * pixel;
-        for (std::size_t i = 0; i < characters.size(); ++i) {
-          if (advances[i] == 0.f || f->FindGlyphNoFallback((ImWchar)characters[i])) {
-            continue;
-          }
-          // below 0: a mark that goes on the letter before it, its picture begins that far back
-          f32_t back = std::min(advances[i], 0.f) * pixel, advance = std::max(advances[i], 0.f) * pixel;
-          f32_t x = rect->X + (int)i % columns * width, y = rect->Y + (int)i / columns * height;
-          f->AddGlyph(nullptr, (ImWchar)characters[i], back - pixel, top, back + (width - 1) * pixel, top + height * pixel,
-            x / atlas_width, y / atlas_height, (x + width) / atlas_width, (y + height) / atlas_height, advance);
-        }
-        f->BuildLookupTable();
-      }
-    }
-  }
-#endif
-
-  static void merge_letter_font(f32_t font_size, bool bold) {
-    std::filesystem::path path = fan::io::file::find_relative_path(letter_font_path(bold));
-    if (path.empty()) {
-      return;
-    }
-    ImFontConfig cfg;
-    cfg.MergeMode = true;
-    cfg.OversampleH = 1;
-    cfg.OversampleV = 1;
-    cfg.PixelSnapH = true;
-    cfg.RasterizerDensity = font_density;
-    get_io().Fonts->AddFontFromFileTTF(path.string().c_str(), font_size, &cfg, letter_ranges);
-  }
-
-  static void merge_emoji_font(f32_t font_size, bool full) {
-    static constexpr ImWchar small_ranges[] = {
-      0x200D, 0x200D,   // zero width joiner and the emoji variation selector: drawn as nothing, not as ?
-      0xFE0F, 0xFE0F,
-      0x2600, 0x27BF,   // misc symbols, dingbats
-      0x2B00, 0x2BFF,   // arrows, stars
-      0x1F44D, 0x1F44E, // thumbs
-      0x1F525, 0x1F525, // fire
-      0x1F600, 0x1F64F, // emoticons
-      0,
-    };
-    const ImWchar* emoji_ranges = full ? emoji_full_ranges : small_ranges;
-    std::filesystem::path resolved_emoji_path = fan::io::file::find_relative_path(emoji_font_path);
-    if (resolved_emoji_path.empty()) {
-      return;
-    }
-    ImFontConfig cfg;
-    cfg.MergeMode = true;
-    cfg.FontBuilderFlags |= ImGuiFreeTypeBuilderFlags_LoadColor;
-    cfg.GlyphMinAdvanceX = font_size;
-    cfg.RasterizerDensity = font_density;
-    get_io().Fonts->AddFontFromFileTTF(resolved_emoji_path.string().c_str(), font_size, &cfg, emoji_ranges);
-  }
-
-  // The built font atlas saved to disk, loaded on the next start instead of building it again: imgui 1.91 draws every
-  // glyph of every size up front, about a second at the start (the first frame waited for it). Keyed by the font
-  // files (path, size, time) and every setting that changes what is drawn; anything different builds it again.
-  // The texture is mostly empty: runs of zero bytes are stored as a count
-  namespace font_atlas_cache {
-    inline constexpr const char* path = ".font_cache/atlas.bin";
-    inline constexpr std::uint32_t magic = 0x31434146; // "FAC1"
-
-    inline void stamp(std::string& key, const std::filesystem::path& file) {
-      std::error_code ec;
-      key += file.string();
-      key += '|';
-      if (!file.empty()) {
-        key += std::to_string(std::filesystem::file_size(file, ec));
-        key += '|';
-        key += std::to_string((long long)std::filesystem::last_write_time(file, ec).time_since_epoch().count());
-      }
-      key += ';';
-    }
-
-    template <typename T> void put(std::string& out, const T& value) {
-      out.append((const char*)&value, sizeof(T));
-    }
-    inline void put_bytes(std::string& out, const void* data, std::size_t size) {
-      put(out, (std::uint64_t)size);
-      out.append((const char*)data, size);
-    }
-    struct reader_t {
-      const std::string& in;
-      std::size_t at = 0;
-      bool ok = true;
-      template <typename T> T get() {
-        T value{};
-        if (at + sizeof(T) > in.size()) { ok = false; return value; }
-        std::memcpy(&value, in.data() + at, sizeof(T));
-        at += sizeof(T);
-        return value;
-      }
-      const char* bytes(std::size_t& size) {
-        size = (std::size_t)get<std::uint64_t>();
-        if (!ok || size > in.size() - at) { ok = false; return nullptr; }
-        const char* p = in.data() + at;
-        at += size;
-        return p;
-      }
-    };
-
-    // zero runs: [u32 zeros][u32 literal count][literal bytes] ...
-    inline void put_pixels(std::string& out, const unsigned char* data, std::size_t size) {
-      put(out, (std::uint64_t)size);
-      std::size_t i = 0;
-      while (i < size) {
-        std::size_t zeros = 0;
-        while (i + zeros < size && data[i + zeros] == 0 && zeros < 0xFFFFFFFFu) { ++zeros; }
-        i += zeros;
-        std::size_t lit = 0;
-        // a literal run ends at 16 zeros in a row (shorter zero runs cost more as their own run than inline)
-        while (i + lit < size && lit < 0xFFFFFFF0u) {
-          if (data[i + lit] == 0) {
-            std::size_t z = 0;
-            while (i + lit + z < size && data[i + lit + z] == 0 && z < 16) { ++z; }
-            if (z >= 16 || i + lit + z >= size) { break; }
-            lit += z;
-            continue;
-          }
-          ++lit;
-        }
-        put(out, (std::uint32_t)zeros);
-        put(out, (std::uint32_t)lit);
-        out.append((const char*)data + i, lit);
-        i += lit;
-      }
-    }
-    inline bool get_pixels(reader_t& r, unsigned char* data, std::size_t size) {
-      if (r.get<std::uint64_t>() != size || !r.ok) { return false; }
-      std::size_t i = 0;
-      while (i < size) {
-        std::uint32_t zeros = r.get<std::uint32_t>(), lit = r.get<std::uint32_t>();
-        if (!r.ok || zeros > size - i || lit > size - i - zeros || r.at + lit > r.in.size()) { return false; }
-        std::memset(data + i, 0, zeros);
-        i += zeros;
-        std::memcpy(data + i, r.in.data() + r.at, lit);
-        r.at += lit;
-        i += lit;
-      }
-      return true;
-    }
-
-    // after a build: the atlas and its fonts' glyphs, under the key
-    inline void save(const std::string& key) {
-      ImFontAtlas* atlas = get_io().Fonts;
-      if (!atlas->TexReady || (!atlas->TexPixelsAlpha8 && !atlas->TexPixelsRGBA32)) { return; }
-      for (const auto& rect : atlas->CustomRects) {
-        if (rect.Font) { return; } // glyphs drawn by the program itself: not kept
-      }
-      std::string out;
-      put(out, magic);
-      put_bytes(out, key.data(), key.size());
-      put(out, atlas->TexWidth);
-      put(out, atlas->TexHeight);
-      put(out, atlas->TexUvScale);
-      put(out, atlas->TexUvWhitePixel);
-      put_bytes(out, atlas->TexUvLines, sizeof(atlas->TexUvLines));
-      put(out, (std::uint8_t)atlas->TexPixelsUseColors);
-      put(out, atlas->PackIdMouseCursors);
-      put(out, atlas->PackIdLines);
-      put_bytes(out, atlas->CustomRects.Data, (std::size_t)atlas->CustomRects.Size * sizeof(ImFontAtlasCustomRect));
-      std::size_t texels = (std::size_t)atlas->TexWidth * atlas->TexHeight;
-      put(out, (std::uint8_t)(atlas->TexPixelsAlpha8 != nullptr));
-      if (atlas->TexPixelsAlpha8) { put_pixels(out, atlas->TexPixelsAlpha8, texels); }
-      put(out, (std::uint8_t)(atlas->TexPixelsRGBA32 != nullptr));
-      if (atlas->TexPixelsRGBA32) { put_pixels(out, (const unsigned char*)atlas->TexPixelsRGBA32, texels * 4); }
-      put(out, (std::uint32_t)atlas->Fonts.Size);
-      for (ImFont* font : atlas->Fonts) {
-        put(out, font->FontSize);
-        put(out, font->Ascent);
-        put(out, font->Descent);
-        put(out, font->MetricsTotalSurface);
-        put_bytes(out, font->Glyphs.Data, (std::size_t)font->Glyphs.Size * sizeof(ImFontGlyph));
-      }
-      std::error_code ec;
-      std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
-      std::string temp = std::string(path) + ".tmp";
-      {
-        std::ofstream file(temp, std::ios::binary | std::ios::trunc);
-        file.write(out.data(), (std::streamsize)out.size());
-        if (!file) { file.close(); std::filesystem::remove(temp, ec); return; }
-      }
-      std::filesystem::rename(temp, path, ec);
-    }
-
-    // instead of a build, with the fonts added as for one: true when the saved atlas has the same key and fits them
-    inline bool load(const std::string& key) {
-      std::ifstream file(path, std::ios::binary);
-      if (!file) { return false; }
-      std::string in((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-      reader_t r{in};
-      if (r.get<std::uint32_t>() != magic) { return false; }
-      std::size_t key_size = 0;
-      const char* saved_key = r.bytes(key_size);
-      if (!r.ok || std::string_view(saved_key, key_size) != key) { return false; }
-      ImFontAtlas* atlas = get_io().Fonts;
-      int width = r.get<int>(), height = r.get<int>();
-      ImVec2 uv_scale = r.get<ImVec2>(), uv_white = r.get<ImVec2>();
-      std::size_t lines_size = 0;
-      const char* lines = r.bytes(lines_size);
-      bool use_colors = r.get<std::uint8_t>() != 0;
-      int pack_cursors = r.get<int>(), pack_lines = r.get<int>();
-      std::size_t rects_size = 0;
-      const char* rects = r.bytes(rects_size);
-      if (!r.ok || width <= 0 || height <= 0 || width > 32768 || height > 32768 || lines_size != sizeof(atlas->TexUvLines) ||
-        rects_size % sizeof(ImFontAtlasCustomRect) != 0) {
-        return false;
-      }
-      std::size_t texels = (std::size_t)width * height;
-      unsigned char* alpha = nullptr;
-      unsigned int* rgba = nullptr;
-      auto fail = [&] { IM_FREE(alpha); IM_FREE(rgba); return false; };
-      if (r.get<std::uint8_t>()) {
-        alpha = (unsigned char*)IM_ALLOC(texels);
-        if (!get_pixels(r, alpha, texels)) { return fail(); }
-      }
-      if (r.get<std::uint8_t>()) {
-        rgba = (unsigned int*)IM_ALLOC(texels * 4);
-        if (!get_pixels(r, (unsigned char*)rgba, texels * 4)) { return fail(); }
-      }
-      if (!r.ok || (!alpha && !rgba) || r.get<std::uint32_t>() != (std::uint32_t)atlas->Fonts.Size || !r.ok) { return fail(); }
-      struct font_data_t { float size, ascent, descent; int surface; const char* glyphs; std::size_t glyphs_size; };
-      std::vector<font_data_t> fonts_data(atlas->Fonts.Size);
-      for (auto& f : fonts_data) {
-        f.size = r.get<float>();
-        f.ascent = r.get<float>();
-        f.descent = r.get<float>();
-        f.surface = r.get<int>();
-        f.glyphs = r.bytes(f.glyphs_size);
-        if (!r.ok || f.glyphs_size == 0 || f.glyphs_size % sizeof(ImFontGlyph) != 0) { return fail(); }
-      }
-      if (r.at != in.size()) { return fail(); }
-      // what ImFontAtlas::Build() leaves, from the saved one
-      atlas->ClearTexData();
-      atlas->TexWidth = width;
-      atlas->TexHeight = height;
-      atlas->TexUvScale = uv_scale;
-      atlas->TexUvWhitePixel = uv_white;
-      std::memcpy(atlas->TexUvLines, lines, lines_size);
-      atlas->TexPixelsUseColors = use_colors;
-      atlas->TexPixelsAlpha8 = alpha;
-      atlas->TexPixelsRGBA32 = rgba;
-      atlas->PackIdMouseCursors = pack_cursors;
-      atlas->PackIdLines = pack_lines;
-      atlas->CustomRects.resize((int)(rects_size / sizeof(ImFontAtlasCustomRect)));
-      std::memcpy(atlas->CustomRects.Data, rects, rects_size);
-      for (int i = 0; i < atlas->Fonts.Size; ++i) {
-        ImFont* font = atlas->Fonts[i];
-        const auto& f = fonts_data[i];
-        font->ClearOutputData();
-        font->FontSize = f.size;
-        font->ContainerAtlas = atlas;
-        font->Ascent = f.ascent;
-        font->Descent = f.descent;
-        font->MetricsTotalSurface = f.surface;
-        font->Glyphs.resize((int)(f.glyphs_size / sizeof(ImFontGlyph)));
-        std::memcpy(font->Glyphs.Data, f.glyphs, f.glyphs_size);
-        font->BuildLookupTable();
-      }
-      atlas->TexReady = true;
-      return true;
-    }
-  }
-
-  // Chinese text: a CJK font from the system merged into the regular and bold fonts while the language needs it.
-  // imgui 1.91 rasterizes every glyph at every size up front, so not the whole CJK block: every size up to 36 gets
-  // only the characters the language's strings use, and the size the text is drawn at also gets the common
-  // characters (ImGui's 2500 most used simplified ones) so chat and names show
-  struct cjk_font_t {
-    std::string path;
-    int index = 0;
-  };
-
-  static bool is_cjk(std::uint32_t c) {
-    return (c >= 0x2E80 && c <= 0x9FFF) || (c >= 0xAC00 && c <= 0xD7AF) || (c >= 0xF900 && c <= 0xFAFF) ||
-      (c >= 0xFE30 && c <= 0xFE4F) || (c >= 0xFF00 && c <= 0xFFEF);
-  }
-
-  static bool text_needs_cjk(const std::string& text) {
-    const char* p = text.c_str();
-    const char* end = p + text.size();
-    while (p < end) {
-      unsigned int c = 0;
-      int n = ImTextCharFromUtf8(&c, p, end);
-      if (n <= 0) {
-        break;
-      }
-      if (is_cjk(c)) {
-        return true;
-      }
-      p += n;
-    }
-    return false;
-  }
-
-#if !defined(_WIN32)
-  // a font file of the system by how its name starts, the regular one of a family. The folders are looked through once,
-  // when a text first needs it
-  static std::string find_system_font(std::string_view name) {
-    static const std::vector<std::filesystem::path> all = [] {
-      std::vector<std::filesystem::path> found;
-      std::vector<std::string> folders = {"/usr/share/fonts", "/usr/local/share/fonts", "/run/current-system/sw/share/X11/fonts"};
-      if (const char* home = std::getenv("HOME")) {
-        folders.push_back(std::string(home) + "/.local/share/fonts");
-        folders.push_back(std::string(home) + "/.fonts");
-        folders.push_back(std::string(home) + "/.nix-profile/share/fonts");
-      }
-      for (const auto& folder : folders) {
-        std::error_code ec;
-        std::filesystem::recursive_directory_iterator it(folder, std::filesystem::directory_options::skip_permission_denied, ec), end;
-        for (; !ec && it != end; it.increment(ec)) {
-          auto type = it->path().extension();
-          if (type == ".ttf" || type == ".otf" || type == ".ttc") {
-            found.push_back(it->path());
-          }
-        }
-      }
-      return found;
-    }();
-    const std::filesystem::path* best = nullptr;
-    int best_score = 0;
-    for (const auto& path : all) {
-      std::string file = path.stem().string();
-      if (!file.starts_with(name)) {
-        continue;
-      }
-      // Regular, else the whole family in one file, else whatever there is. The shortest name of those: not a condensed one
-      int score = 1000 - (int)std::min<std::size_t>(file.size(), 200);
-      score += file.contains("Regular") ? 2000 : file.contains("Bold") || file.contains("Italic") || file.contains("Oblique") ||
-        file.contains("Light") || file.contains("Thin") || file.contains("Black") ? 0 : 1500;
-      if (score > best_score) {
-        best_score = score;
-        best = &path;
-      }
-    }
-    return best ? best->string() : std::string();
-  }
-#endif
-
-  static cjk_font_t find_cjk_font() {
-    // a font put next to the program wins: fonts/cjk.ttf, .otf or .ttc
-    for (const char* own : {"fonts/cjk.ttf", "fonts/cjk.otf", "fonts/cjk.ttc"}) {
-      std::filesystem::path p = fan::io::file::find_relative_path(own);
-      if (!p.empty()) {
-        return {p.string(), 0};
-      }
-    }
-    static const cjk_font_t system_fonts[] = {
-#if defined(_WIN32)
-      {"C:/Windows/Fonts/msyh.ttc", 0},     // Microsoft YaHei, in every Windows since 7
-      {"C:/Windows/Fonts/Deng.ttf", 0},
-      {"C:/Windows/Fonts/simhei.ttf", 0},
-      {"C:/Windows/Fonts/simsun.ttc", 0},
-      {"C:/Windows/Fonts/YuGothR.ttc", 0},
-      {"C:/Windows/Fonts/msgothic.ttc", 0},
-#elif defined(__APPLE__)
-      {"/System/Library/Fonts/PingFang.ttc", 0},
-      {"/System/Library/Fonts/STHeiti Medium.ttc", 0},
-#else
-      // the Noto Sans CJK collections hold JP, KR, SC, TC, HK in that order: 2 is simplified Chinese
-      {"/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", 2},
-      {"/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 2},
-      {"/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc", 2},
-      {"/usr/share/fonts/noto/NotoSansCJK-Regular.ttc", 2},
-      {"/run/current-system/sw/share/X11/fonts/NotoSansCJK-Regular.ttc", 2},
-      {"/usr/share/fonts/adobe-source-han-sans/SourceHanSansCN-Regular.otf", 0},
-      {"/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc", 0},
-      {"/usr/share/fonts/truetype/wqy/wqy-microhei.ttc", 0},
-      {"/usr/share/fonts/wenquanyi/wqy-zenhei/wqy-zenhei.ttc", 0},
-      {"/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf", 0},
-#endif
-    };
-    for (const auto& f : system_fonts) {
-      std::error_code ec;
-      if (std::filesystem::is_regular_file(f.path, ec)) {
-        return f;
-      }
-    }
-  #if !defined(_WIN32) && !defined(__APPLE__)
-    for (const char* name : {"NotoSansCJK", "NotoSansSC", "SourceHanSans", "wqy", "DroidSansFallback"}) {
-      if (std::string path = find_system_font(name); !path.empty()) {
-        return {path, path.ends_with(".ttc") && path.contains("NotoSansCJK") ? 2 : 0};
-      }
-    }
-  #endif
-    return {};
-  }
-
-  // Text in any other script: a chat message, a translation, a name. No font of the program has those letters and one with
-  // all of them would be huge, so they come from the computer's own fonts once such a text is drawn. imgui says when it
-  // has no glyph for a character (missing_character): what its script needs is added to the font the text is drawn with
-  // and the atlas is made again before the next frame. The other fonts use the same pictures (share_glyphs). Which
-  // characters came is kept beside the font cache, so the next start has them at once
-  namespace script_fonts {
-    struct script_t {
-      const char* name;
-      std::array<ImWchar, 9> ranges;             // all of them are loaded with the first
-      std::array<const char*, 3> windows, linux_; // a file, how the name of one starts
-    };
-    static constexpr script_t scripts[] = {
-      {"Hangul", {}, {"malgun.ttf"}, {}}, // too many for all of them: see add_ranges
-      {"Greek, Cyrillic", {0x0370, 0x052F, 0x1F00, 0x1FFF}, {"segoeui.ttf", "tahoma.ttf"}, {"NotoSans-", "DejaVuSans"}},
-      {"Armenian", {0x0530, 0x058F}, {"segoeui.ttf", "sylfaen.ttf"}, {"NotoSansArmenian", "DejaVuSans"}},
-      {"Hebrew", {0x0590, 0x05FF, 0xFB1D, 0xFB4F}, {"segoeui.ttf", "tahoma.ttf"}, {"NotoSansHebrew", "DejaVuSans"}},
-      {"Arabic", {0x0600, 0x06FF, 0x0750, 0x077F, 0xFB50, 0xFDFF, 0xFE70, 0xFEFC}, {"segoeui.ttf", "tahoma.ttf"},
-        {"NotoSansArabic", "NotoNaskhArabic", "DejaVuSans"}},
-      {"Devanagari", {0x0900, 0x097F}, {"Nirmala.ttc", "Nirmala.ttf"}, {"NotoSansDevanagari", "Lohit-Devanagari"}},
-      {"Bengali", {0x0980, 0x09FF}, {"Nirmala.ttc", "Nirmala.ttf"}, {"NotoSansBengali", "Lohit-Bengali"}},
-      {"Gurmukhi", {0x0A00, 0x0A7F}, {"Nirmala.ttc", "Nirmala.ttf"}, {"NotoSansGurmukhi"}},
-      {"Gujarati", {0x0A80, 0x0AFF}, {"Nirmala.ttc", "Nirmala.ttf"}, {"NotoSansGujarati"}},
-      {"Tamil", {0x0B80, 0x0BFF}, {"Nirmala.ttc", "Nirmala.ttf"}, {"NotoSansTamil", "Lohit-Tamil"}},
-      {"Telugu", {0x0C00, 0x0C7F}, {"Nirmala.ttc", "Nirmala.ttf"}, {"NotoSansTelugu"}},
-      {"Kannada", {0x0C80, 0x0CFF}, {"Nirmala.ttc", "Nirmala.ttf"}, {"NotoSansKannada"}},
-      {"Malayalam", {0x0D00, 0x0D7F}, {"Nirmala.ttc", "Nirmala.ttf"}, {"NotoSansMalayalam"}},
-      {"Thai", {0x0E00, 0x0E7F}, {"LeelawUI.ttf", "tahoma.ttf"}, {"NotoSansThai", "NotoSerifThai", "Loma"}},
-      {"Georgian", {0x10A0, 0x10FF}, {"segoeui.ttf", "sylfaen.ttf"}, {"NotoSansGeorgian", "DejaVuSans"}},
-      // the rest one by one: symbols, arrows, rare Latin letters
-      {"other", {}, {"segoeui.ttf"}, {"DejaVuSans", "NotoSans-"}},
-      {"symbols", {}, {"seguisym.ttf"}, {"NotoSansSymbols2", "NotoSansSymbols", "FreeSans"}},
-    };
-    inline constexpr std::size_t hangul = 0, other = std::size(scripts) - 2, symbols = std::size(scripts) - 1;
-    inline constexpr const char* path = ".font_cache/characters.txt";
-    inline constexpr std::size_t most = 3000; // characters kept
-
-    static std::set<std::uint32_t> seen; // drawn while no font had them, all since the first start
-    static std::vector<bool> asked;
-    static bool pending = false;
-    static double loaded_at = -100;
-    // kept while the atlas has them
-    static std::map<std::string, std::vector<unsigned char>> files;
-    static ImVector<ImWchar> ranges[std::size(scripts)];
-
-    static bool is_hangul(std::uint32_t c) {
-      return (c >= 0xAC00 && c <= 0xD7AF) || (c >= 0x1100 && c <= 0x11FF) || (c >= 0x3130 && c <= 0x318F);
-    }
-    static bool is_kana(std::uint32_t c) {
-      return (c >= 0x3041 && c <= 0x30FF) || (c >= 0x31F0 && c <= 0x31FF) || (c >= 0xFF66 && c <= 0xFF9F);
-    }
-    static bool is_han(std::uint32_t c) { return is_cjk(c) && !is_hangul(c) && !is_kana(c); }
-    static bool any(auto is) { return std::ranges::any_of(seen, is); }
-
-    static std::size_t script_of(std::uint32_t c) {
-      if (is_hangul(c)) {
-        return hangul;
-      }
-      for (std::size_t i = 0; i < std::size(scripts); ++i) {
-        for (std::size_t r = 0; scripts[i].ranges[r]; r += 2) {
-          if (c >= scripts[i].ranges[r] && c <= scripts[i].ranges[r + 1]) {
-            return i;
-          }
-        }
-      }
-      return other;
-    }
-
-    // from imgui while it draws, each character once
-    static void missing_character(ImWchar c) {
-      // controls, private ones, the sign for broken text. Emojis have their own font
-      if (c < 0xA0 || c >= 0x20000 || (c >= 0xD800 && c <= 0xF8FF) || (c >= 0xFFF0 && c <= 0xFFFF) || (c >= 0xFE00 && c <= 0xFE0F) ||
-        (c >= 0x1F000 && c <= 0x1FAFF)) {
-        return;
-      }
-      if (asked.empty()) {
-        asked.resize(0x20000);
-      }
-      if (asked[c] || seen.size() >= most) {
-        return;
-      }
-      asked[c] = true;
-      if (seen.insert(c).second) {
-        pending = true;
-      }
-    }
-
-    static void load() {
-      static bool loaded = false;
-      if (std::exchange(loaded, true)) {
-        return;
-      }
-      std::ifstream file(path);
-      for (std::uint32_t c; seen.size() < most && file >> std::hex >> c;) {
-        if (c >= 0xA0 && c < 0x20000) {
-          seen.insert(c);
-        }
-      }
-      GImFontMissingGlyph = missing_character;
-    }
-    static void save() {
-      static std::size_t saved = 0;
-      if (seen.size() == saved) {
-        return;
-      }
-      saved = seen.size();
-      std::error_code ec;
-      std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
-      std::ofstream file(path, std::ios::trunc);
-      for (std::uint32_t c : seen) {
-        file << std::hex << c << '\n';
-      }
-    }
-
-    static void add_hangul(ImFontGlyphRangesBuilder& builder) {
-      ImWchar c = 0xAC00;
-      for (unsigned char step : hangul_common_steps) {
-        builder.AddChar(c += step);
-      }
-      for (c = 0x3131; c <= 0x3163; ++c) {
-        builder.AddChar(c);
-      }
-    }
-    // the ones of the Chinese font: the common characters of what was seen
-    static void add_cjk(ImFontGlyphRangesBuilder& builder) {
-      auto* atlas = get_io().Fonts;
-      if (any(is_han)) {
-        builder.AddRanges(atlas->GetGlyphRangesChineseSimplifiedCommon());
-      }
-      if (any(is_kana)) {
-        builder.AddRanges(atlas->GetGlyphRangesJapanese());
-      }
-      if (any(is_hangul)) {
-        add_hangul(builder); // those it has, the others come from the Korean font
-      }
-      for (std::uint32_t c : seen) {
-        if (is_cjk(c)) {
-          builder.AddChar((ImWchar)c);
-        }
-      }
-    }
-    // what each script's font is asked for, nothing for one that was not seen
-    static void make_ranges() {
-      std::array<bool, std::size(scripts)> used {};
-      std::array<ImFontGlyphRangesBuilder, std::size(scripts)> builders;
-      for (std::uint32_t c : seen) {
-        if (is_cjk(c) && !is_hangul(c)) {
-          continue;
-        }
-        std::size_t s = script_of(c);
-        used[s] = true;
-        builders[s].AddChar((ImWchar)c);
-        if (s == other) {
-          used[symbols] = true;
-          builders[symbols].AddChar((ImWchar)c);
-        }
-      }
-      for (std::size_t s = 0; s < std::size(scripts); ++s) {
-        ranges[s].clear();
-        if (!used[s]) {
-          continue;
-        }
-        if (s == hangul) {
-          add_hangul(builders[s]);
-        }
-        if (scripts[s].ranges[0]) {
-          builders[s].AddRanges(scripts[s].ranges.data());
-        }
-        builders[s].BuildRanges(&ranges[s]);
-      }
-    }
-
-  #if !defined(FAN_WEB_ENGINE)
-    static std::string find(const script_t& script) {
-    #if defined(_WIN32)
-      for (const char* name : script.windows) {
-        std::string file = name ? std::string("C:/Windows/Fonts/") + name : std::string();
-        std::error_code ec;
-        if (name && std::filesystem::is_regular_file(file, ec)) {
-          return file;
-        }
-      }
-    #else
-      for (const char* name : script.linux_) {
-        if (std::string file = name ? find_system_font(name) : std::string(); !file.empty()) {
-          return file;
-        }
-      }
-    #endif
-      return {};
-    }
-    // into the font added last. The atlas was cleared before: nothing points at the files of the last time
-    static void merge(f32_t font_size, std::string& cache_stamp) {
-      std::map<std::string, std::vector<unsigned char>> before = std::exchange(files, {});
-      for (std::size_t s = 0; s < std::size(scripts); ++s) {
-        if (ranges[s].empty()) {
-          continue;
-        }
-        std::string file = find(scripts[s]);
-        if (file.empty()) {
-          if (s != symbols && s != hangul) {
-            fan::print(std::string("no font found on this computer for: ") + scripts[s].name);
-          }
-          continue;
-        }
-        auto& data = files[file];
-        if (data.empty()) {
-          if (auto had = before.find(file); had != before.end()) {
-            data = std::move(had->second);
-          }
-          else {
-            std::ifstream in(file, std::ios::binary);
-            data.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-          }
-        }
-        if (data.empty()) {
-          continue;
-        }
-        ImFontConfig cfg;
-        cfg.MergeMode = true;
-        cfg.OversampleH = 1;
-        cfg.OversampleV = 1;
-        cfg.PixelSnapH = true;
-        cfg.RasterizerDensity = font_density;
-        cfg.FontDataOwnedByAtlas = false;
-        get_io().Fonts->AddFontFromMemoryTTF(data.data(), (int)data.size(), font_size, &cfg, ranges[s].Data);
-        cache_stamp += file + "|" + std::to_string(data.size()) + ";";
-      }
-    }
-  #endif
-
-    // after a build: characters only the text's font has, for the others from the same pictures, larger or smaller
-    static void share_glyphs(ImFont* from) {
-      // what says where a text goes or may break: drawn as nothing, not as ?
-      static constexpr ImWchar unseen[] = {0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E,
-        0x2060, 0x2066, 0x2067, 0x2068, 0x2069, 0xFE0E, 0xFE0F, 0xFEFF};
-      for (ImFont* f : get_io().Fonts->Fonts) {
-        for (ImWchar c : unseen) {
-          if (!f->FindGlyphNoFallback(c)) {
-            f->AddGlyph(nullptr, c, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-          }
-        }
-        if (from && f != from) {
-          f32_t scale = f->FontSize / from->FontSize, line = std::round(f->Ascent), from_line = std::round(from->Ascent);
-          for (const ImFontGlyph& glyph : from->Glyphs) {
-            if (glyph.Codepoint < 0xA0 || f->FindGlyphNoFallback((ImWchar)glyph.Codepoint)) {
-              continue;
-            }
-            ImFontGlyph copy = glyph;
-            copy.X0 *= scale;
-            copy.X1 *= scale;
-            copy.Y0 = line + (glyph.Y0 - from_line) * scale;
-            copy.Y1 = line + (glyph.Y1 - from_line) * scale;
-            copy.AdvanceX *= scale;
-            f->Glyphs.push_back(copy);
-          }
-        }
-        f->BuildLookupTable();
-      }
-    }
-  }
-
-  // what the fonts were last built for: a language change that needs other glyphs builds them again
-  static std::string& fonts_glyph_text() {
-    static std::string text;
-    return text;
-  }
-
-  static std::string wanted_glyph_text() {
-    std::string text = fan::i18n::all_text();
-    return text_needs_cjk(text) ? text : std::string();
-  }
-
-  void load_font_family(void (*custom_font_cb)(f32_t) = nullptr) {
-    auto& io = get_io();
-    io.Fonts->Clear();
-#if defined(IMGUI_ENABLE_FREETYPE)
-    io.Fonts->FontBuilderIO = ImGuiFreeType::GetBuilderForFreeType();
-#endif
-    io.Fonts->FontBuilderFlags |= ImGuiFreeTypeBuilderFlags_LoadColor | ImGuiFreeTypeBuilderFlags_LightHinting;
-    // subpixel text: no baked line texture, its see-through texels are white with alpha 0, which the subpixel shader
-    // reads as fully covered glyph texels. Anti-aliased lines are then made of triangles, the same look
-    if (font_subpixel && subpixel_supported()) {
-      io.Fonts->Flags |= ImFontAtlasFlags_NoBakedLines;
-    }
-    else {
-      io.Fonts->Flags &= ~ImFontAtlasFlags_NoBakedLines;
-    }
-  #if !defined(FAN_WASM) && defined(IMGUI_ENABLE_FREETYPE)
-    // the backend draws the atlas the subpixel way only while it has subpixel glyphs: leaving the subpixel text
-    // turned the ordinary atlas' see-through texels into white boxes around every letter
-    ImGui_ImplVulkan_SetSubpixelAtlas(font_subpixel && subpixel_supported());
-  #elif defined(FAN_WASM)
-    ImGui_ImplWGPU_SetSubpixelAtlas(font_subpixel && subpixel_supported(), font_subpixel_bgr);
-  #endif
-
-    auto& paths = get_font_paths();
-    auto& fonts = get_font_array();
-
-    // resolve once: the app may be started from a folder other than the one holding fonts/ (a dev build run from
-    // the repository root, for example). find_relative_path also checks the executable's folder and its parents
-    std::array<std::filesystem::path, font::count> resolved_paths;
-    for (int t = 0; t < font::count; ++t) {
-      if (!paths[t].empty()) {
-        resolved_paths[t] = fan::io::file::find_relative_path(paths[t]);
-      }
-    }
-
-    // the size the text is drawn at (the default one with the text size setting), and two steps either way so the
-    // Ctrl +/- steps keep every emoji: those sizes get the full emoji set
-    std::size_t text_index = default_font_size_index;
-    {
-      f32_t wanted_size = font_sizes[default_font_size_index] * font_scale;
-      for (std::size_t i = 0; i < std::size(font_sizes); ++i) {
-        if (font_sizes[i] < wanted_size) {
-          text_index = i;
-        }
-      }
-    }
-
-    font_density = wanted_font_density();
-    fonts_glyph_text() = wanted_glyph_text();
-    // Chinese: its strings' characters, the language names and, at the text size, the common set
-    std::string glyph_text = fonts_glyph_text();
-    for (const auto& language : fan::i18n::languages) {
-      glyph_text += language.name;
-    }
-    script_fonts::load();
-    script_fonts::save();
-    script_fonts::make_ranges();
-    // the letters of other scripts go into the font of the text, the largest of up to 36 when that is larger
-    std::size_t script_index = text_index;
-    while (script_index > 0 && font_sizes[script_index] > 36) {
-      --script_index;
-    }
-    bool full_set = !fonts_glyph_text().empty();
-  #if defined(_WIN32)
-    bool cjk_seen = script_fonts::any([](std::uint32_t c) { return is_cjk(c) && !script_fonts::is_hangul(c); }); // those have a font of their own
-  #else
-    bool cjk_seen = script_fonts::any(is_cjk);
-  #endif
-    // kept until the next load: the atlas reads the ranges when it builds, and the font file is shared by every size
-    // (AddFontFromFileTTF would keep its own copy of a 20 MB file for each one)
-    static ImVector<ImWchar> cjk_ranges_small, cjk_ranges_full;
-    static std::string cjk_data_path;
-    static std::vector<unsigned char> cjk_data;
-    cjk_ranges_small.clear();
-    cjk_ranges_full.clear();
-    cjk_font_t cjk;
-  #if defined(FAN_WEB_ENGINE)
-    bool cjk_letters = full_set || cjk_seen; // web_letters draws them
-  #else
-    if (full_set || cjk_seen) {
-      cjk = find_cjk_font();
-      if (cjk.path.empty()) {
-        fan::print("no font with Chinese characters found, put one at fonts/cjk.ttf");
-      }
-      else if (cjk.path != cjk_data_path) {
-        std::ifstream file(cjk.path, std::ios::binary);
-        cjk_data.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-        cjk_data_path = cjk_data.empty() ? std::string() : cjk.path;
-        if (cjk_data.empty()) {
-          cjk.path.clear();
-        }
-      }
-    }
-    else {
-      // the atlas was cleared above: nothing points at the file any more
-      cjk_data = {};
-      cjk_data_path.clear();
-    }
-    bool cjk_letters = !cjk.path.empty();
-  #endif
-    if (cjk_letters) {
-      ImFontGlyphRangesBuilder builder;
-      if (full_set) {
-        builder.AddText(glyph_text.c_str());
-      }
-      builder.AddText("\xe3\x80\x81\xe3\x80\x82\xef\xbc\x8c\xef\xbc\x9a\xef\xbc\x9f\xef\xbc\x81\xef\xbc\x88\xef\xbc\x89\xe2\x80\x9c\xe2\x80\x9d\xe3\x80\x8a\xe3\x80\x8b");   // 、。，：？！（）“”《》
-      builder.BuildRanges(&cjk_ranges_small);
-      if (full_set) {
-        builder.AddRanges(io.Fonts->GetGlyphRangesChineseSimplifiedCommon());
-      }
-      script_fonts::add_cjk(builder);
-      builder.BuildRanges(&cjk_ranges_full);
-    }
-    auto merge_cjk = [&](f32_t font_size, bool full) {
-      if (cjk.path.empty() || (!full && !full_set)) {
-        return; // the others get theirs from the text's font (share_glyphs)
-      }
-      ImFontConfig cjk_cfg;
-      cjk_cfg.MergeMode = true;
-      cjk_cfg.FontNo = cjk.index;
-      cjk_cfg.OversampleH = 1;
-      cjk_cfg.OversampleV = 1;
-      cjk_cfg.PixelSnapH = true;
-      cjk_cfg.RasterizerDensity = font_density;
-      cjk_cfg.FontDataOwnedByAtlas = false;
-      io.Fonts->AddFontFromMemoryTTF(cjk_data.data(), (int)cjk_data.size(), font_size, &cjk_cfg,
-        full ? cjk_ranges_full.Data : cjk_ranges_small.Data);
-    };
-
-    // only the sizes asked for (fonts_wanted), and always the text's own
-    load_fonts_wanted();
-    auto& wanted_sizes = fonts_wanted();
-    wanted_sizes[font::regular][text_index] = true;
-    wanted_sizes[font::regular][script_index] = true;
-    std::string script_stamp;
-    save_fonts_wanted();
-    for (std::size_t i = 0; i < std::size(font_sizes); ++i) {
-      f32_t font_size = font_sizes[i] * 2.f;
-
-      ImFontConfig cfg;
-      // big letters are fine enough as they are: at most about 160 real pixels high, the atlas has to fit a texture
-      f32_t density = std::clamp(160.f / font_size, 1.f, font_density);
-      cfg.OversampleH = density >= 2.f ? 1 : 3;
-    #if defined(FAN_WASM)
-      // subpixel text takes each colour from its own third of a pixel. Big letters go without, the atlas has to fit
-      if (font_subpixel && subpixel_supported() && font_size * density <= 64.f) {
-        cfg.OversampleH = 3;
-      }
-    #endif
-      cfg.OversampleV = 1;
-      cfg.PixelSnapH = true;
-      cfg.RasterizerMultiply = font_weight;
-      cfg.RasterizerDensity = density;
-      if (font_subpixel && subpixel_supported()) {
-        cfg.FontBuilderFlags |= ImGuiFreeTypeBuilderFlags_SubpixelLcd;
-        if (font_subpixel_bgr) {
-          cfg.FontBuilderFlags |= ImGuiFreeTypeBuilderFlags_SubpixelBgr;
-        }
-      }
-
-      for (int t = 0; t < font::count; ++t) {
-        if (!wanted_sizes[t][i]) {
-          continue;
-        }
-        std::error_code font_ec;
-        if (!resolved_paths[t].empty() && std::filesystem::is_regular_file(resolved_paths[t], font_ec)) {
-          fonts[t][i] = io.Fonts->AddFontFromFileTTF(resolved_paths[t].string().c_str(), font_size, &cfg, text_ranges);
-          // merge mode targets the most recently added font; regular text only, and only up
-          // to size 36 to keep the atlas small
-        #if !defined(FAN_WEB_ENGINE)
-          if (emojis_enabled && t == font::regular && font_sizes[i] <= 36) {
-            bool full = i + 2 >= text_index && i <= text_index + 2;
-            merge_emoji_font(font_size, full);
-          }
-          if ((t == font::regular || t == font::bold) && i + 2 >= text_index && i <= text_index + 2) {
-            merge_letter_font(font_size, t == font::bold);
-          }
-        #endif
-          if ((t == font::regular || t == font::bold) && font_sizes[i] <= 36) {
-            merge_cjk(font_size, t == font::regular && i == script_index);
-          }
-        #if !defined(FAN_WEB_ENGINE)
-          if (t == font::regular && i == script_index) {
-            script_fonts::merge(font_size, script_stamp);
-          }
-        #endif
-        }
-      }
-      if (custom_font_cb) {
-        custom_font_cb(font_size);
-      }
-    }
-
-    // the saved atlas when nothing that changes it changed (font_atlas_cache), else built and saved. Not with
-    // fonts added by the program's own callback: what it adds is not in the key
-    std::string cache_key;
-    if (!custom_font_cb) {
-      cache_key = "v4|" IMGUI_VERSION "|" + std::to_string(sizeof(ImFontGlyph)) + "|" + std::to_string(sizeof(ImFontAtlasCustomRect)) + "|";
-      for (int t = 0; t < font::count; ++t) {
-        font_atlas_cache::stamp(cache_key, resolved_paths[t]);
-      }
-      font_atlas_cache::stamp(cache_key, emojis_enabled ? fan::io::file::find_relative_path("fonts/twemoji/twemoji.ttf") : std::filesystem::path());
-      font_atlas_cache::stamp(cache_key, cjk.path);
-      font_atlas_cache::stamp(cache_key, fan::io::file::find_relative_path(letter_font_path(false)));
-      font_atlas_cache::stamp(cache_key, fan::io::file::find_relative_path(letter_font_path(true)));
-      cache_key += std::to_string(cjk.index) + "|" + std::to_string(font_weight) + "|" + std::to_string(font_density) + "|" + std::to_string(font_subpixel && subpixel_supported()) +
-        std::to_string(font_subpixel_bgr) + std::to_string(emojis_enabled) + "|" + std::to_string(text_index) + "|" +
-        std::to_string(io.Fonts->Flags) + "|" + std::to_string(io.Fonts->FontBuilderFlags) + "|" + std::to_string(io.Fonts->TexGlyphPadding) + "|" +
-        std::to_string(std::size(font_sizes)) + "|" + glyph_text + "|" + std::to_string(io.Fonts->ConfigData.Size) + "|";
-      cache_key += script_stamp;
-      for (std::uint32_t c : script_fonts::seen) {
-        cache_key += std::to_string(c) + ",";
-      }
-      for (const auto& type : wanted_sizes) {
-        for (bool on : type) {
-          cache_key += on ? '1' : '0';
-        }
-      }
-    }
-  #if defined(FAN_WEB_ENGINE)
-    // nothing is saved: the files of a page are kept in the browser's storage, slower than drawing it all again
-    cache_key.clear();
-    if (emojis_enabled) {
-      web_emojis::add(font_sizes[text_index] * 2.f);
-    }
-    ImFontGlyphRangesBuilder web_builder;
-    for (const auto& ranges : script_fonts::ranges) {
-      if (!ranges.empty()) {
-        web_builder.AddRanges(ranges.Data);
-      }
-    }
-    if (!cjk_ranges_full.empty()) {
-      web_builder.AddRanges(cjk_ranges_full.Data);
-    }
-    // web_letters has these by itself
-    for (const ImWchar* range = letter_ranges; *range; range += 2) {
-      for (ImWchar c = range[0]; c <= range[1]; ++c) {
-        web_builder.UsedChars[c >> 5] &= ~(1u << (c & 31));
-      }
-    }
-    static ImVector<ImWchar> web_ranges;
-    web_ranges.clear();
-    web_builder.BuildRanges(&web_ranges);
-    web_letters::add(font_sizes[text_index] * 2.f, web_ranges);
-  #endif
-    if (cache_key.empty() || !font_atlas_cache::load(cache_key)) {
-      build_fonts();
-    #if defined(FAN_WEB_ENGINE)
-      if (emojis_enabled) {
-        web_emojis::draw();
-      }
-      web_letters::draw();
-    #endif
-      script_fonts::share_glyphs(fonts[font::regular][script_index]);
-      if (!cache_key.empty()) {
-        font_atlas_cache::save(cache_key);
-      }
-    }
-    std::size_t default_index = default_font_size_index;
-    f32_t wanted = font_sizes[default_font_size_index] * font_scale;
-    for (std::size_t i = 0; i < std::size(font_sizes); ++i) {
-      if (font_sizes[i] < wanted) {
-        default_index = i;
-      }
-    }
-    io.FontDefault = fonts[font::regular][default_index];
-    if (!io.FontDefault) {
-      // the font files could not be found; ImGui's built-in font still lets the text size setting work
-      io.FontGlobalScale = font_scale;
-    }
-  }
-
-  void init_fonts() {
-    load_font_family();
-  }
-
-  static bool& fonts_reload_pending() {
-    static bool pending = false;
-    return pending;
-  }
-
-  void reload_fonts() {
-    fonts_reload_pending() = true;
-  }
-
-  static std::uint32_t& fonts_made() {
-    static std::uint32_t made = 0;
-    return made;
-  }
-  std::uint32_t fonts_generation() {
-    return fonts_made();
-  }
 
   std::vector<std::pair<std::string, std::uint32_t>> drawn_letters_by_window() {
     std::vector<std::pair<std::string, std::uint32_t>> windows;
@@ -4075,20 +2682,14 @@ namespace fan::graphics::gui {
     if (!data || !data->Valid) {
       return windows;
     }
-    const ImFontAtlas* atlas = ImGui::GetIO().Fonts;
-    ImVec2 white = atlas->TexUvWhitePixel; // plain shapes use this one spot of it
     for (const ImDrawList* list : data->CmdLists) {
-      std::size_t corners = 0;
+      std::uint32_t letters = 0;
       for (const ImDrawCmd& cmd : list->CmdBuffer) {
-        if (cmd.UserCallback || cmd.GetTexID() != atlas->TexID) {
-          continue;
-        }
         for (unsigned int i = 0; i < cmd.ElemCount; ++i) {
-          const ImVec2& uv = list->VtxBuffer[(int)(cmd.VtxOffset + list->IdxBuffer[(int)(cmd.IdxOffset + i)])].uv;
-          corners += uv.x != white.x || uv.y != white.y;
+          letters += (list->Shapes[(int)(cmd.FirstShape + i)].kind & ImDrawShape_Letter) != 0;
         }
       }
-      windows.push_back({list->_OwnerName ? list->_OwnerName : "", (std::uint32_t)(corners / 6)});
+      windows.push_back({list->_OwnerName ? list->_OwnerName : "", letters});
     }
     return windows;
   }
@@ -4105,27 +2706,20 @@ namespace fan::graphics::gui {
     return font && font->FindGlyphNoFallback((ImWchar)codepoint) != nullptr;
   }
 
-  void load_emojis() {
-    // fonts are built once when the engine starts its gui (see init_fonts); swapping the
-    // atlas later would also need the vulkan font texture recreated, so only take effect
-    // for the next font load
-    emojis_enabled = true;
-  }
 
 #if defined(FAN_WASM)
   void shutdown_graphics_context() {
-    ImGui_ImplWGPU_Shutdown();
-    ImGui_ImplGlfw_Shutdown();
+    GuiWgpuShutdown();
+    GuiGlfwShutdown();
   }
 #else
   void shutdown_graphics_context(VkDevice device) {
-    ImGui_ImplVulkan_Shutdown();
-    ImGui_ImplGlfw_Shutdown();
+    GuiVulkanShutdown();
+    GuiGlfwShutdown();
   }
 #endif
 
   void shutdown_window_context() {
-    ImPlot::DestroyContext();
     ImGui::DestroyContext();
   }
 
@@ -4138,65 +2732,23 @@ namespace fan::graphics::gui {
 
   void new_frame() {
     scale_style_with_font();
-    // a font picked in the settings: the atlas is made again between frames (it can't change during one), and the
-    // Vulkan texture with it (that waits for the GPU to finish the frames still using the old one)
-    // a language change: the fonts get the glyphs the new language's text needs (or drop them)
-    static std::uint64_t seen_language = ~0ull;   // the first frame checks too: the language may be set before the fonts are built
-    if (seen_language != fan::i18n::generation()) {
-      seen_language = fan::i18n::generation();
-      if (wanted_glyph_text() != fonts_glyph_text()) {
-        fonts_reload_pending() = true;
-      }
-    }
+    update_fonts();
 #if defined(FAN_WEB_ENGINE)
     fan_web_use_ctrl_wheel(ctrl_wheel_used);
     fan_web_use_typing(ImGui::GetIO().WantTextInput);
 #endif
     ctrl_wheel_used = false;
-    if (font_density != wanted_font_density()) {
-      fonts_reload_pending() = true;
-    }
-    // a text came with characters no font had. The first at once, more of them at most every 5 s: making the atlas takes
-    // a moment
-    if (script_fonts::pending && ImGui::GetTime() - script_fonts::loaded_at > 5.0) {
-      fonts_reload_pending() = true;
-    }
-    if (fonts_reload_pending()) {
-      fonts_reload_pending() = false;
-      if (std::exchange(script_fonts::pending, false)) {
-        script_fonts::loaded_at = ImGui::GetTime();
-      }
-      ++fonts_made();
-      auto& fonts = get_font_array();
-      for (auto& type : fonts) {
-        for (auto*& font : type) {
-          font = nullptr;   // the old ones go with the atlas; a font that fails to load must not point at them
-        }
-      }
-      load_font_family();
-#if defined(FAN_WASM)
-      ImGui_ImplWGPU_InvalidateDeviceObjects();
-#else
-      ImGui_ImplVulkan_CreateFontsTexture();
-#endif
-    }
-    ImGui_ImplGlfw_NewFrame();
+    GuiGlfwNewFrame();
 #if defined(FAN_TEST)
     if (fan::test::active()) {
       auto& io = ImGui::GetIO();
       io.DeltaTime = (float)fan::test::frame_seconds;
       io.IniFilename = nullptr;
-      // the real mouse is never over the hidden window
-      io.BackendFlags &= ~ImGuiBackendFlags_HasMouseHoveredViewport;
-    #if defined(IMGUI_ENABLE_TEST_ENGINE)
       ImGui::GetCurrentContext()->TestEngineHookItems = true;
-    #endif
     }
 #endif
-#if defined(FAN_WASM)
-    ImGui_ImplWGPU_NewFrame();
-#else
-    ImGui_ImplVulkan_NewFrame();
+#if !defined(FAN_WASM)
+    GuiVulkanNewFrame();
 #endif
     {
       auto& g = *ImGui::GetCurrentContext();
@@ -4256,7 +2808,7 @@ namespace fan::graphics::gui {
       end_frame(); // ImGui::Render ends it too, without the notices
     }
     ImGui::Render();
-    ImGui_ImplWGPU_RenderDrawData(ImGui::GetDrawData(), pass);
+    GuiWgpuRender(ImGui::GetDrawData(), pass);
   }
 #else
   void render(
@@ -4270,11 +2822,6 @@ namespace fan::graphics::gui {
     ImGui::Render();
 
     render_func(context, image_error, clear_color);
-
-    if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
-      ImGui::UpdatePlatformWindows();
-      ImGui::RenderPlatformWindowsDefault();
-    }
   }
 #endif
 
@@ -4695,216 +3242,6 @@ namespace fan::graphics::gui {
   }
 } // namespace fan::graphics::gui
 
-namespace fan::graphics::gui::plot {
-
-  bool begin_plot(str_view_t title, const fan::vec2& size, flags_t flags) {
-    // no box around it in the default look, it is in a window already. ImPlot draws the frame later, at the first line
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, scaling_style ? 0.f : ImGui::GetStyle().FrameBorderSize);
-    bool open = ImPlot::BeginPlot(fan::ct_string(title), ImVec2(size.x, size.y), flags);
-    if (!open) {
-      ImGui::PopStyleVar();
-    }
-    return open;
-  }
-
-  void end_plot() {
-    ImPlot::EndPlot();
-    ImGui::PopStyleVar();
-  }
-
-  void setup_axes(str_view_t x_label, str_view_t y_label, axis_flags_t x_flags, axis_flags_t y_flags) {
-    ImPlot::SetupAxes(fan::ct_string(x_label), fan::ct_string(y_label), x_flags, y_flags);
-  }
-
-  void setup_axis(axis_t axis, str_view_t label, axis_flags_t flags) {
-    ImPlot::SetupAxis(axis, label, flags);
-  }
-
-  void setup_axis_limits(axis_t axis, double v_min, double v_max, cond_t cond) {
-    ImPlot::SetupAxisLimits(axis, v_min, v_max, cond);
-  }
-
-  void setup_axes_limits(double x_min, double x_max, double y_min, double y_max, cond_t cond) {
-    ImPlot::SetupAxesLimits(x_min, x_max, y_min, y_max, cond);
-  }
-
-  void setup_axis_format(axis_t idx, std::string_view format) {
-    ImPlot::SetupAxisFormat(idx, fan::ct_string(format));
-  }
-
-  void setup_axis_links(axis_t idx, double* min_lnk, double* max_lnk) {
-    ImPlot::SetupAxisLinks(idx, min_lnk, max_lnk);
-  }
-
-  void setup_axis_format(axis_t idx, formatter_t formatter, void* data) {
-    ImPlot::SetupAxisFormat(idx, formatter, data);
-  }
-
-  void setup_legend(location_t location, int flags) {
-    ImPlot::SetupLegend(location, flags);
-  }
-
-  void setup_finish() {
-    ImPlot::SetupFinish();
-  }
-
-  void plot_line(str_view_t label, const std::vector<f32_t>& values, double x_scale, double x_start, line_flags_t flags) {
-    ImPlot::PlotLine(label, values.data(), (int)values.size(), x_scale, x_start, flags);
-  }
-
-  void plot_line(str_view_t label, const std::vector<f32_t>& xs, const std::vector<f32_t>& ys, line_flags_t flags) {
-    ImPlot::PlotLine(label, xs.data(), ys.data(), (int)xs.size(), flags);
-  }
-
-  void plot_line(str_view_t label, const f32_t* xs, const f32_t* ys, int count, line_flags_t flags) {
-    ImPlot::PlotLine(label, xs, ys, count, flags);
-  }
-
-  void plot_scatter(str_view_t label, const std::vector<f32_t>& values, double x_scale, double x_start, scatter_flags_t flags) {
-    ImPlot::PlotScatter(label, values.data(), (int)values.size(), x_scale, x_start, flags);
-  }
-
-  void plot_scatter(str_view_t label, const std::vector<f32_t>& xs, const std::vector<f32_t>& ys, scatter_flags_t flags) {
-    ImPlot::PlotScatter(label, xs.data(), ys.data(), (int)xs.size(), flags);
-  }
-
-  void plot_scatter(str_view_t label, const f32_t* xs, const f32_t* ys, int count, scatter_flags_t flags) {
-    ImPlot::PlotScatter(label, xs, ys, count, flags);
-  }
-
-  void plot_bars(str_view_t label, const std::vector<f32_t>& values, double bar_size, double shift, bars_flags_t flags) {
-    ImPlot::PlotBars(label, values.data(), (int)values.size(), bar_size, shift, flags);
-  }
-
-  void plot_bars(str_view_t label, const std::vector<f32_t>& xs, const std::vector<f32_t>& ys, double bar_size, bars_flags_t flags) {
-    ImPlot::PlotBars(label, xs.data(), ys.data(), (int)xs.size(), bar_size, flags);
-  }
-
-  void plot_shaded(str_view_t label, const std::vector<f32_t>& xs, const std::vector<f32_t>& ys, double y_ref, int flags) {
-    ImPlot::PlotShaded(label, xs.data(), ys.data(), (int)xs.size(), y_ref, flags);
-  }
-
-  void push_style_color(col_t idx, const fan::color& color) {
-    ImPlot::PushStyleColor(idx, ImVec4(color.r, color.g, color.b, color.a));
-  }
-
-  void pop_style_color(int count) {
-    ImPlot::PopStyleColor(count);
-  }
-
-  void push_style_var(int idx, f32_t val) {
-    ImPlot::PushStyleVar(idx, val);
-  }
-
-  void push_style_var(int idx, const fan::vec2& val) {
-    ImPlot::PushStyleVar(idx, ImVec2(val.x, val.y));
-  }
-
-  void pop_style_var(int count) {
-    ImPlot::PopStyleVar(count);
-  }
-
-  void set_next_line_style(const fan::color& col, f32_t weight) {
-    ImPlot::SetNextLineStyle(ImVec4(col.r, col.g, col.b, col.a), weight);
-  }
-
-  void set_next_fill_style(const fan::color& col, f32_t alpha_mod) {
-    ImPlot::SetNextFillStyle(ImVec4(col.r, col.g, col.b, col.a), alpha_mod);
-  }
-
-  void set_next_marker_style(marker_t marker, f32_t size, const fan::color& fill, f32_t weight, const fan::color& outline) {
-    ImPlot::SetNextMarkerStyle(marker,
-      size,
-      ImVec4(fill.r, fill.g, fill.b, fill.a),
-      weight,
-      ImVec4(outline.r, outline.g, outline.b, outline.a));
-  }
-
-  fan::vec2 get_plot_pos() {
-    ImVec2 p = ImPlot::GetPlotPos();
-    return fan::vec2(p.x, p.y);
-  }
-
-  fan::vec2 get_plot_size() {
-    ImVec2 s = ImPlot::GetPlotSize();
-    return fan::vec2(s.x, s.y);
-  }
-
-  bool is_plot_hovered() {
-    return ImPlot::IsPlotHovered();
-  }
-
-  bool is_axis_hovered(axis_t axis) {
-    return ImPlot::IsAxisHovered(axis);
-  }
-
-  fan::vec2 pixels_to_plot(const fan::vec2& pix, axis_t x_axis, axis_t y_axis) {
-    ImPlotPoint p = ImPlot::PixelsToPlot(ImVec2(pix.x, pix.y), x_axis, y_axis);
-    return fan::vec2(p.x, p.y);
-  }
-
-  fan::vec2 plot_to_pixels(double x, double y, axis_t x_axis, axis_t y_axis) {
-    ImVec2 p = ImPlot::PlotToPixels(x, y, x_axis, y_axis);
-    return fan::vec2(p.x, p.y);
-  }
-
-  fan::vec2 get_plot_mouse_pos(axis_t x_axis, axis_t y_axis) {
-    ImPlotPoint p = ImPlot::GetPlotMousePos(x_axis, y_axis);
-    return fan::vec2(p.x, p.y);
-  }
-
-  void annotation(double x, double y, const fan::color& col, const fan::vec2& pix_offset, bool clamp, std::string_view text) {
-    ImPlot::Annotation(x, y, ImVec4(col.r, col.g, col.b, col.a),
-      ImVec2(pix_offset.x, pix_offset.y),
-      clamp,
-      "%.*s",
-      (int)text.size(),
-      text.data());
-  }
-
-  void tag_x(double x, const fan::color& col, std::string_view text) {
-    ImPlot::TagX(x, ImVec4(col.r, col.g, col.b, col.a), "%.*s", (int)text.size(), text.data());
-  }
-
-  void tag_y(double y, const fan::color& col, std::string_view text) {
-    ImPlot::TagY(y, ImVec4(col.r, col.g, col.b, col.a), "%.*s", (int)text.size(), text.data());
-  }
-
-  void plot_text(std::string_view text, double x, double y, const fan::vec2& pix_offset, int flags) {
-    ImPlot::PlotText(fan::ct_string(text), x, y, ImVec2(pix_offset.x, pix_offset.y), flags);
-  }
-
-  void plot_dummy(str_view_t label_id, int flags) {
-    ImPlot::PlotDummy(fan::ct_string(label_id), flags);
-  }
-
-  fan::color next_colormap_color() {
-    ImVec4 c = ImPlot::NextColormapColor();
-    return fan::color(c.x, c.y, c.z, c.w);
-  }
-
-  fan::color get_last_item_color() {
-    ImVec4 c = ImPlot::GetLastItemColor();
-    return fan::color(c.x, c.y, c.z, c.w);
-  }
-
-  void setup_axis_ticks(axis_t axis, const double* values, int n_ticks, const char* const labels[], bool keep_default) {
-    ImPlot::SetupAxisTicks(axis, values, n_ticks, labels, keep_default);
-  }
-
-  void setup_axis_ticks(axis_t axis, double v_min, double v_max, int n_ticks, const char* const labels[], bool keep_default) {
-    ImPlot::SetupAxisTicks(axis, v_min, v_max, n_ticks, labels, keep_default);
-  }
-
-  void push_plot_clip_rect(f32_t expand) {
-    ImPlot::PushPlotClipRect(expand);
-  }
-
-  void pop_plot_clip_rect() {
-    ImPlot::PopPlotClipRect();
-  }
-
-} // namespace fan::graphics::gui::plot
 
 #if defined(FAN_AUDIO)
 namespace fan::graphics::gui {

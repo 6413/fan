@@ -4,12 +4,15 @@ module;
 
 #if defined(FAN_GUI)
   #include <coroutine>
-  #include <fan/imgui/imgui_internal.h>
 #endif
 
 #endif
 
 module fan.graphics.gui;
+
+#if defined(FAN_GUI)
+import fan.graphics.gui.core;
+#endif
 
 #if defined (FAN_WINDOW)
 
@@ -271,7 +274,7 @@ namespace fan::graphics::gui {
         else { changed |= gui::drag(u.name, reinterpret_cast<fan::vec4*>(data), 0.05f); }
         break;
       case fan::graphics::shader_uniform_t::type_e::i32:
-        changed |= gui::drag(u.name, reinterpret_cast<int32_t*>(data), 1.f);
+        changed |= gui::drag(u.name, reinterpret_cast<std::int32_t*>(data), 1.f);
         break;
       case fan::graphics::shader_uniform_t::type_e::u32:
         changed |= gui::drag(u.name, reinterpret_cast<std::uint32_t*>(data), 1.f);
@@ -2383,7 +2386,7 @@ namespace fan::graphics::gui {
 
         char display_buf[3];
         if (is_hex) {
-          snprintf(display_buf, sizeof(display_buf), "%02X", data.read(idx));
+          std::snprintf(display_buf, sizeof(display_buf), "%02X", data.read(idx));
         } else {
           std::uint8_t b = data.read(idx);
           display_buf[0] = (b >= 32 && b < 127) ? b : '.';
@@ -2416,8 +2419,8 @@ namespace fan::graphics::gui {
   void hex_editor_t::render(const std::string_view window_name, fan::io::data_provider_t& data) {
     char buf[64];
     std::uint64_t flags = window_name.empty() ? gui::window_flags_no_saved_settings : 0;
-    if (window_name.empty()) snprintf(buf, sizeof(buf), "hex_editor##%p", this);
-    else snprintf(buf, sizeof(buf), "%.*s", (int)window_name.size(), window_name.data());
+    if (window_name.empty()) std::snprintf(buf, sizeof(buf), "hex_editor##%p", this);
+    else std::snprintf(buf, sizeof(buf), "%.*s", (int)window_name.size(), window_name.data());
 
     if (window_name.empty()) {
       gui::set_next_window_size(fan::vec2(1280.f, 720.f), gui::cond_first_use_ever);

@@ -27,10 +27,85 @@ struct game_t {
   std::string name;
 } game;
 
+// one window with four graphs
+struct graphs_t {
+  static constexpr int count = 200;
+  std::vector<f32_t> xs, waves[3], bars = { 3, 7, 4, 9, 6, 2, 8, 5 };
+  bool shown = false, hovered = false;
+  fan::vec2 pos[4], size[4], mouse, left_top, right_bottom;   // the first graph's mouse and corners in its own numbers
+
+  graphs_t() {
+    for (int i = 0; i < count; ++i) {
+      xs.push_back(i * 0.05f);
+      for (int k = 0; k < 3; ++k) { waves[k].push_back(std::sin(xs[i] * (1 + k * 0.5f)) * (3 - k)); }
+    }
+  }
+  void draw() {
+    if (!shown) {
+      return;
+    }
+    namespace plot = gui::plot;
+    fan::vec2 window = fan::window::get_size(), each = (window - fan::vec2(80, 110)) / 2.f;
+    gui::set_next_window_pos(0.f);
+    gui::set_next_window_size(window);
+    gui::begin("Graphs", nullptr, gui::window_flags_no_resize);
+    int n = 0;
+    auto graph = [&](const char* title, int flags, auto&& inside) {
+      if (n % 2) { gui::same_line(); }
+      if (plot::begin_plot(title, each, flags)) {
+        inside();
+        pos[n] = plot::get_plot_pos();
+        size[n] = plot::get_plot_size();
+        plot::end_plot();
+      }
+      ++n;
+    };
+    graph("Waves", 0, [&] {
+      plot::setup_axes("seconds", "height");
+      plot::plot_line("slow", xs, waves[0]);
+      plot::plot_line("middle", xs, waves[1]);
+      plot::plot_line("quick", xs, waves[2]);
+      hovered = plot::is_plot_hovered();
+      mouse = plot::get_plot_mouse_pos();
+      left_top = plot::pixels_to_plot(plot::get_plot_pos());
+      right_bottom = plot::pixels_to_plot(plot::get_plot_pos() + plot::get_plot_size());
+    });
+    graph("Bars", plot::flags_no_legend, [&] {
+      const char* names[] = { "low", "half", "full" };
+      plot::setup_axes("day", "");
+      plot::setup_axis_limits(plot::axis_x1, -1, 8);
+      plot::setup_axis_limits(plot::axis_y1, 0, 10);
+      plot::setup_axis_ticks(plot::axis_y1, 0, 10, 3, names);
+      plot::plot_bars("bars", bars);
+      plot::annotation(3, 9, fan::colors::white, fan::vec2(10, -10), true, "most");
+    });
+    graph("##points", 0, [&] {
+      plot::setup_axis_format(plot::axis_x1, "%.1f s");
+      plot::plot_scatter("points", waves[1], 0.05, 0);
+      plot::set_next_marker_style(plot::marker_square, 5);
+      plot::plot_scatter("squares", waves[2], 0.05, 0);
+    });
+    graph("Filled", plot::flags_no_mouse_text, [&] {
+      plot::setup_axes("", "", plot::axis_flags_auto_fit, plot::axis_flags_auto_fit);
+      plot::set_next_fill_style(fan::colors::white, 0.2f);
+      plot::plot_shaded("area", xs, waves[0]);
+      plot::plot_line("line", xs, waves[0]);
+      plot::tag_y(1, fan::colors::white, "one");
+      plot::plot_text("text", 5, 0);
+    });
+    gui::end();
+  }
+} graphs;
+
+#include "gui_widgets.h"
+
 int main() {
   engine_t engine;
+  gui::set_default_style();
   engine.loop([&] {
     game.update(engine.get_delta_time());
+    graphs.draw();
+    widgets.draw();
   });
 }
 
@@ -57,6 +132,55 @@ FAN_TEST_CASE("gui is clicked by its text") {
   t.check(game.name == "h\xc3\xa4h", game.name);
   t.check(!t.sees("Sell"));
   co_await t.screenshot("shop");
+}
+
+FAN_TEST_CASE("graphs") {
+  graphs.shown = true;
+  co_await t.frames(20);
+  co_await t.screenshot("graphs");
+  auto& g = graphs;
+  auto at = [&](f32_t x, f32_t y) { return (g.pos[0] + g.size[0] * fan::vec2(x, y)) / fan::window::get_size(); };
+  auto close = [](f64_t a, f64_t b) { return std::abs(a - b) < 0.05; };
+  t.check(close(g.left_top.x, 0) && close(g.right_bottom.x, 9.95) && close(g.left_top.y, 3) && close(g.right_bottom.y, -3), "fits all points at the start");
+  for (int i = 0; i < 4; ++i) { t.check(g.size[i].x > 200 && g.size[i].y > 100, "graph " + std::to_string(i) + " has room"); }
+  // colours of the three lines
+  co_await t.look();
+  const fan::color back = t.pixel(at(0.01f, 0.99f));
+  t.check(t.pixels_unlike(back) > 5000, "something is drawn");
+
+  t.mouse_move(at(0.25f, 0.5f));
+  co_await t.frames(3);
+  t.check(g.hovered && close(g.mouse.x, 9.95 / 4) && close(g.mouse.y, 0), "the mouse in the graph's numbers");
+  co_await t.scroll(1);
+  co_await t.frames(3);
+  f32_t wide = g.right_bottom.x - g.left_top.x;
+  t.check(wide < 9.5f && close(g.mouse.x, 9.95 / 4), "the wheel zooms around the mouse");
+  co_await t.screenshot("graphs_zoomed");
+  // pulled with the middle button
+  f32_t left = g.left_top.x;
+  t.key_down(fan::mouse_middle);
+  co_await t.frames(2);
+  t.mouse_move(at(0.5f, 0.5f));
+  co_await t.frames(2);
+  t.key_up(fan::mouse_middle);
+  co_await t.frames(2);
+  t.check(close(g.left_top.x, left - wide / 4) && close(g.right_bottom.x - g.left_top.x, wide), "pulling moves it");
+  // a double click fits everything again
+  co_await t.click(at(0.5f, 0.5f));
+  co_await t.click(at(0.5f, 0.5f));
+  co_await t.frames(5);
+  t.check(close(g.left_top.x, 0) && close(g.right_bottom.x, 9.95), "a double click shows all of it");
+  // a box with the right button zooms to it
+  t.mouse_move(at(0.25f, 0.25f));
+  co_await t.frames(2);
+  t.key_down(fan::mouse_right);
+  co_await t.frames(2);
+  t.mouse_move(at(0.75f, 0.75f));
+  co_await t.frames(2);
+  co_await t.screenshot("graphs_box");
+  t.key_up(fan::mouse_right);
+  co_await t.frames(3);
+  t.check(close(g.left_top.x, 9.95 * 0.25) && close(g.right_bottom.x, 9.95 * 0.75) && close(g.left_top.y, 1.5), "a box zooms to it");
 }
 
 FAN_TEST_CASE("timers go by the test's clock") {

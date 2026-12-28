@@ -608,7 +608,6 @@ if not is_plat("wasm") and not is_win then
       end)
     package_end()
     add_requires("freetype 2.13.2", static_req)
-    add_requires("lunasvg 2.4.1", static_req)
   end
   if has_config("FAN_PHYSICS_2D") then
     add_requires("box2d 3.1.1", static_req)
@@ -631,7 +630,7 @@ if is_win then
     "_DISABLE_VECTOR_ANNOTATION", "GLEW_STATIC", "FAN_VULKAN", "FAN_INCLUDE_PATH=include", "VMA_ASSERT_LEAK(expr)=((void)0)")
   add_cxflags("-fms-extensions", "-Wno-microsoft", "-Wno-unknown-pragmas", "-Wno-deprecated-declarations",
     "-Wno-nonportable-include-path", "-Wno-language-extension-token", {force = true})
-  add_sysincludedirs("C:/VulkanSDK/1.4.350.0/Include", rel .. "/include", rel .. "/include/nvidia", rel .. "/include/fan/imgui", rel .. "/include/fan", {public = true})
+  add_sysincludedirs("C:/VulkanSDK/1.4.350.0/Include", rel .. "/include", rel .. "/include/nvidia", rel .. "/include/fan", {public = true})
 end
 
 local common_flags = {
@@ -663,7 +662,7 @@ else
 end
 
 if has_config("FAN_GUI") then
-  add_defines("IMGUI_DEFINE_MATH_OPERATORS", "IMGUI_DISABLE_SSE", "STBI_NO_SIMD")
+  add_defines("STBI_NO_SIMD")
 end
 
 local module_files = {
@@ -708,6 +707,7 @@ local feature_modules = {
   FAN_AUDIO_STREAM = { "fan/audio/audio_stream.ixx" },
   FAN_PHYSICS_2D = { "fan/physics/b2_integration.ixx", "fan/physics/physics_common_context.ixx", "fan/graphics/physics_shapes.ixx", "fan/physics/vehicle_controller.ixx" },
   FAN_GUI = {
+    "fan/graphics/gui/core/gui_core.ixx", "fan/graphics/gui/core/gui_vulkan.ixx", "fan/graphics/gui/gizmo.ixx", "fan/graphics/gui/text_editor.ixx",
     "fan/graphics/gui/gui_base.ixx", "fan/graphics/gui/gui_input.ixx",
     "fan/graphics/gui/gui_types.ixx", "fan/graphics/gui/gui.ixx", "fan/graphics/gui/text_logger.ixx",
     "fan/graphics/gui/settings_menu.ixx", "fan/graphics/gui/keybinds_menu.ixx", "fan/graphics/gameplay/items.ixx",
@@ -767,59 +767,18 @@ if has_config("FAN_2D") then
     table.insert(impl_files, "fan/graphics/vulkan/" .. f .. "_impl.cpp")
   end
 end
+-- modules in more than one file
+local more_files = {
+  ["fan/graphics/gui/core/gui_core.ixx"] = {"core/gui_core", "core/gui_windows", "core/gui_widgets", "core/gui_color", "core/gui_edit",
+    "core/gui_table", "core/gui_tabs", "core/gui_dock", "core/gui_draw", "core/gui_glfw"},
+  ["fan/graphics/gui/core/gui_vulkan.ixx"] = {"core/gui_vulkan"},
+  ["fan/graphics/gui/gui_base.ixx"] = {"fonts_impl", "plot_impl", "dark_style_impl"}
+}
+for _, m in ipairs(module_files) do
+  for _, f in ipairs(more_files[m] or {}) do table.insert(impl_files, "fan/graphics/gui/" .. f .. ".cpp") end
+end
 if has_config("FAN_WINDOW") and os.isfile("fan/graphics/2D/algorithm/AStar.cpp") then
   table.insert(impl_files, "fan/graphics/2D/algorithm/AStar.cpp")
-end
-
-if has_config("FAN_GUI") then
-  target("imgui")
-    set_kind("static")
-    set_warnings("none")
-    -- the number types gui::plot can draw. implot's own list of ten takes three times as long to compile
-    add_defines("IMPLOT_CUSTOM_NUMERIC_TYPES=(float)(double)(ImS32)(ImU64)")
-    ---add_rules("c++.unity_build", {batchsize = 16})
-    if has_config("FAN_WINDOW") then
-      add_packages("glfw")
-    end
-    if has_config("FAN_2D") then
-      add_packages("vulkan-headers")
-      if is_plat("linux") then add_syslinks("vulkan") end
-    end
-    if not is_gcc and not is_plat("wasm") and not is_win then
-      add_cxxflags("-stdlib=libstdc++", {force = true})
-      add_ldflags("-stdlib=libstdc++", "-lstdc++", {force = true})
-    end
-    if is_plat("linux") then
-      add_packages("freetype", "lunasvg", "zlib", "libpng")
-    elseif not is_win then
-      add_linkdirs("third_party/fan/lib")
-      add_links("freetype", "lunasvg")
-      add_syslinks("png16", "z")
-    end
-    add_includedirs("fan/imgui", "fan/imgui/misc/freetype", "third_party/fan/include")
-    on_load(function (target)
-      if target:is_plat("linux") then
-        import("lib.detect.find_tool")
-        if find_tool("pkg-config") then
-          local res = os.iorunv("pkg-config", {"--cflags-only-I", "glib-2.0"})
-          if res then
-            local flags = res:split("%s+")
-            table.sort(flags)
-            for _, p in ipairs(flags) do
-              if p:startswith("-I") then target:add("sysincludedirs", p:sub(3)) end
-            end
-          end
-        end
-      end
-    end)
-    add_files(
-      "fan/imgui/imgui.cpp", "fan/imgui/imgui_draw.cpp", "fan/imgui/imgui_widgets.cpp",
-      "fan/imgui/imgui_tables.cpp", "fan/imgui/imgui_impl_glfw.cpp", "fan/imgui/implot_items.cpp",
-      "fan/imgui/implot.cpp", "fan/imgui/text_editor.cpp", "fan/imgui/misc/freetype/imgui_freetype.cpp",
-      "fan/imgui/ImGuizmo.cpp"
-    )
-    if has_config("FAN_2D") then add_files("fan/imgui/imgui_impl_vulkan.cpp") end
-  target_end()
 end
 
 if not is_plat("wasm") and has_config("FAN_WINDOW") then
@@ -884,7 +843,6 @@ target("a.exe")
     add_links("uv_wasm", "webp_wasm")
   end
 
-  if has_config("FAN_GUI") then add_deps("imgui") end
   if not is_plat("wasm") and has_config("FAN_WINDOW") then add_deps("nfd") end
   if has_config("FAN_FMT") then add_packages("fmt") end
 
@@ -974,13 +932,14 @@ if has_config("FAN_2D") then
     if has_config("static_runtime") then add_ldflags("-static-libstdc++", "-static-libgcc", {force = true}) end
     add_packages("libuv")
     if has_config("FAN_WINDOW") then
-      add_packages("glfw", "zlib", "libpng", "libwebp")
+      -- freetype before what it uses
+      if has_config("FAN_GUI") then add_packages("freetype") end
+      add_packages("glfw", "libpng", "zlib", "libwebp")
     end
 
     if has_config("FAN_AUDIO") then add_links("opus", "pulse-simple", "pulse") end
     if has_config("FAN_AUDIO_STREAM") then add_links("opus", "dl") end
     if has_config("FAN_NETWORK") then add_links("ssl", "curl") end
-    if has_config("FAN_GUI") then add_packages("freetype", "lunasvg") end
     if has_config("FAN_PHYSICS_2D") then add_packages("box2d") end
     if has_config("FAN_3D") then add_links("assimp") end
     if has_config("FAN_VIDEO") then add_links("avformat", "avcodec", "swscale", "avutil", "xcb", "xcb-shm", "X11") end
@@ -993,13 +952,13 @@ if has_config("FAN_2D") then
     end
   elseif is_plat("windows") then
     local rel = get_config("fan_release_dir") or "C:/libs/fan_release"
-    for _, dir in ipairs({"GLFW", "GLEW", "libuv", "libwebp", "opus", "openssl", "freetype", "lunasvg", "plutovg", "box2d",
+    for _, dir in ipairs({"GLFW", "GLEW", "libuv", "libwebp", "opus", "openssl", "freetype", "box2d",
         "vulkan", "shaderc", "nvidia", "libav", "libx264", "openh264", "ogg", "curl"}) do
       add_linkdirs(rel .. "/lib/" .. dir)
     end
     add_linkdirs("C:/VulkanSDK/1.4.350.0/Lib")
     add_links("glfw3_mt", "uv_a", "libwebp", "opus", "libssl", "libcrypto")
-    if has_config("FAN_GUI") then add_links("freetype", "lunasvg") end
+    if has_config("FAN_GUI") then add_links("freetype") end
     if has_config("FAN_PHYSICS_2D") then add_links("box2d") end
     if has_config("FAN_3D") then add_linkdirs("C:/Program Files/Assimp/lib/x64") add_links("assimp-vc143-mt") end
     if has_config("FAN_2D") then add_links("vulkan-1") end

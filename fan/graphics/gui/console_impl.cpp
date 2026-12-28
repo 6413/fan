@@ -4,16 +4,17 @@ module;
 
 #include <cstdint>
   
-#if defined(FAN_GUI)
-  #include <fan/imgui/text_editor.h>
-  #include <fan/imgui/imgui.h>
-#endif
 
 #include <fan/utils/utility.h>
 
 #endif
 
 module fan.console;
+
+#if defined(FAN_GUI)
+import fan.graphics.gui.core;
+import fan.graphics.gui.text_editor;
+#endif
 
 #if defined (FAN_WINDOW)
 

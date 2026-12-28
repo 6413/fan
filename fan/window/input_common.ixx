@@ -10,13 +10,14 @@ module;
 	#endif
 #endif
 
-#if defined(FAN_GUI)
-  #include <fan/imgui/imgui.h>
-#endif
 
 #endif
 
 export module fan.window.input_common;
+
+#if defined(FAN_GUI)
+import fan.graphics.gui.core;
+#endif
 
 #if defined (FAN_WINDOW)
 
