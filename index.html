@@ -15,7 +15,7 @@
 <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
 <div id="msg"></div>
 <script>
-  var Module = { locateFile: (name, folder) => folder + name + '?v=77241ced4557', canvas: document.getElementById('canvas'), print: console.log, printErr: console.error };
+  var Module = { locateFile: (name, folder) => folder + name + '?v=34e2e7a44532', canvas: document.getElementById('canvas'), print: console.log, printErr: console.error };
   function fail(text) { var m = document.getElementById('msg'); m.textContent = text; m.style.display = 'grid'; }
   // a program with threads needs memory they share: only on https (or localhost), with the headers web_relay sends
   Module.onAbort = what => fail('The program stopped: ' + what);
@@ -68,12 +68,12 @@
       // once: the second time the browser has it, or won't
       if (!navigator.serviceWorker || sessionStorage.fanIsolate) {
         sessionStorage.removeItem('fanIsolate');
-        return fail('This browser does not let the page use threads. A private window may be why');
+        return fail('This page requires threads, which are unavailable in this browser or in a private window');
       }
       try {
         await navigator.serviceWorker.register('isolate.js');
         await navigator.serviceWorker.ready;
-      } catch (e) { return fail('This browser does not let the page use threads: ' + e.message); }
+      } catch (e) { return fail('This page requires threads, which are unavailable: ' + e.message); }
       sessionStorage.fanIsolate = 1;
       return location.reload();
     }
@@ -94,7 +94,7 @@
       Module.fanGpuError = e.error.constructor.name + ': ' + e.error.message.slice(0, 200);
     });
     var s = document.createElement('script');
-    s.src = 'index.js?v=77241ced4557';
+    s.src = 'index.js?v=34e2e7a44532';
     document.body.appendChild(s);
   })();
 </script>
