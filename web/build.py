@@ -67,8 +67,27 @@ def run(cmd):
     print(f'FAILED: {cmd[-1] if cmd[0] == "em++" else cmd}\n' + '\n'.join(lines)[:6000], flush=True)
     sys.exit(1)
 
+# when a file was changed, 0 without it. Asked once for each source, they are asked for thousands of times
+changed = {}
+def mtime(p):
+  if p in changed: return changed[p]
+  try: t = os.stat(p).st_mtime
+  except OSError: t = 0
+  if not p.startswith(out + '/'): changed[p] = t
+  return t
+
 def stale(dst, *srcs):
-  return not os.path.exists(dst) or any(not os.path.exists(s) or os.path.getmtime(s) > os.path.getmtime(dst) for s in srcs)
+  made = mtime(dst)
+  return not made or any(not mtime(s) or mtime(s) > made for s in srcs)
+
+# all that is in the files a command is given, by their sizes and dates
+def inputs(cmd):
+  found = []
+  for p in dict.fromkeys(a.rsplit('@', 1)[0] for a in cmd):
+    if not os.path.isabs(p): continue
+    for f in sorted(os.path.join(d, f) for d, _, fs in os.walk(p) for f in fs) if os.path.isdir(p) else [p]:
+      if os.path.exists(f): found.append(f'{f} {os.path.getsize(f)} {os.stat(f).st_mtime_ns}')
+  return found
 
 # the headers a file read when it was compiled, from the list the compiler wrote then
 def headers(o):
@@ -116,7 +135,7 @@ obj = lambda p: os.path.join(obj_dir, os.path.relpath(p, root).replace('/', '_')
 cache_path = os.path.join(out, 'scan2.json')
 cache = json.load(open(cache_path)) if os.path.exists(cache_path) else {}
 def stamp(p):
-  return repr(cflags) + ''.join(f'{f}:{os.path.getmtime(f) if os.path.exists(f) else 0};' for f in [p] + headers(obj(p)))
+  return repr(cflags) + ''.join(f'{f}:{mtime(f)};' for f in [p] + headers(obj(p)))
 for m in impls: impls[m].sort()
 imports = {}
 def scan(p):
@@ -205,15 +224,23 @@ if audio: link += [os.path.join(web_libs, 'lib/libopus.a'), '-sAUDIO_WORKLET=1',
 if engine:
   data = [d.rsplit('@', 1) for d in listed('data')]
   came = os.path.join(out, 'came.js')
-  open(came, 'w').write('Module.fanCameWithPage = ' + json.dumps([at for _, at in data]) + ';\n' +
-    'Module.arguments = ' + json.dumps(shlex.split(opts.get('args', ''))) + ';\n')
+  text = 'Module.fanCameWithPage = ' + json.dumps([at for _, at in data]) + ';\n' + \
+    'Module.arguments = ' + json.dumps(shlex.split(opts.get('args', ''))) + ';\n'
+  if not os.path.exists(came) or open(came).read() != text: open(came, 'w').write(text)
   link += ['-sPROXY_TO_PTHREAD=1', '-sPTHREAD_POOL_SIZE=12', '-Wl,--wrap=read', '-lidbfs.js', '--pre-js', came, '--pre-js', os.path.join(root, 'web/saved.js')]
   link += sum((['--preload-file', f'{os.path.abspath(d)}@{at}'] for d, at in data + [(shader_dir, '/shaders')]), [])
 if engine and not release: link += ['-sEXCEPTION_STACK_TRACES=1']
 if release: link += ['-sASSERTIONS=0', '-Wl,--gc-sections']
 link += shlex.split(opts.get('ldflags', ''))
-print('link'); run(link)
-print(f'linked after {time.time() - began:.0f} s')
+linked_path = os.path.join(out, 'linked.json')
+now = [link, inputs([shutil.which('em++')] + [a for a in link if a != os.path.join(out, 'index.js')])]
+made = [os.path.join(out, f) for f in ['index.js', 'index.wasm', 'index.data']]
+if os.path.exists(linked_path) and json.load(open(linked_path)) == now + [inputs(made)]: print('nothing has changed since the last link')
+else:
+  if os.path.exists(linked_path): os.remove(linked_path)
+  print('link'); run(link)
+  json.dump(now + [inputs(made)], open(linked_path, 'w'))
+  print(f'linked after {time.time() - began:.0f} s')
 page = open(os.path.abspath(opts.get('shell', os.path.join(root, 'web/shell.html'))), encoding='utf8').read()
 if 'title' in opts: page = re.sub(r'<title>.*?</title>', lambda _: f'<title>{opts["title"]}</title>', page)
 # A plain web server lets the browser keep the files for a while, so a new version showed up late, or its page got the old

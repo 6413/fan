@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # shows a built page in the browser: web/serve.py folder [port]. Its headers let the page have threads
-import http.server, os, shutil, subprocess, sys
+import http.server, os, shlex, shutil, subprocess, sys
 
 class handler_t(http.server.SimpleHTTPRequestHandler):
   def end_headers(self):
@@ -17,7 +17,13 @@ except OSError: server = None # an earlier run still serves this folder, the new
 if 'FAN_WEB_NO_OPEN' not in os.environ:
   windows = '/mnt/c/Windows/explorer.exe'
   opener = windows if os.path.exists(windows) else shutil.which('xdg-open')
-  if opener: subprocess.run([opener, address], stderr=subprocess.DEVNULL)
+  show = shlex.join([opener, address]) if opener else ''
+  # Windows reaches a server in WSL a moment after it has started, the browser would show an error until then
+  curl = '/mnt/c/Windows/System32/curl.exe'
+  if opener == windows and os.path.exists(curl):
+    show = f'for i in $(seq 50); do {curl} -s -I -o NUL {address} && break; sleep 0.1; done; {show}'
+  # beside the server, which has to answer meanwhile
+  if show: subprocess.Popen(['sh', '-c', show], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 print(f'{address}  ' + ('close this window to stop' if server else 'served by the window of an earlier run'), flush=True)
 if server:
   try: server.serve_forever()
