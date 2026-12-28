@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # web build of fan's gui layer: em++ build of the module closure of the given roots
 # usage: python3 web/build.py [app.cpp ...] [--release] [--fast] [--out=dir] [--shell=page.html] [--network] [--audio] [--threads] [--engine] [--physics]
-#   [--title=name] [--args="what main gets"] [--modules=dir,dir] [--include=dir,dir] [--define=A,B=1] [--data=folder@/data,...] [--fonts=Inter/a.ttf,...] [--jobs=n] [--ldflags="..."]
+#   [--title=name] [--args="what main gets"] [--modules=dir,dir] [--include=dir,dir] [--define=A,B=1] [--data=folder@/data,...] [--shaders=folder,...] [--fonts=Inter/a.ttf,...] [--jobs=n] [--ldflags="..."]
 # --fonts: more font files from fan's fonts folder that the page brings, for set_font_path
 # --fast: with --release, made to run fast instead of to be small
 # --network: fan.event and fan.network, needs web/openssl.sh once and fan's web_relay (fan.network.web_relay) to serve the page
@@ -11,6 +11,8 @@
 #   the Vulkan SDK, which translates the shaders (web/shaders.py), and shaders/compile.sh to have run,
 #   main and the threads it starts are real threads that may wait. C++ exceptions work. Includes --network and --audio
 # --physics: with --engine, fan's 2D physics (FAN_PHYSICS_2D on the desktop), needs web/box2d.sh once
+# --shaders: with --engine, folders with the program's own shaders, folder@name where it loads them from another name. The page
+#   can't compile any while it runs: shader_compile finds these ready-made
 # --modules: folders with the program's own modules (.ixx). --data: files it finds at that path. What it saves in /data stays
 # --static: for a plain file server (GitHub Pages): web/isolate.js beside the page adds the headers threads need
 # --args: main's arguments, for --engine. What follows a # in the page's address is one more, at the end
@@ -206,8 +208,10 @@ if engine:
   shader_dir = os.path.join(out, 'shaders')
   shutil.rmtree(shader_dir, ignore_errors=True)
   shutil.copytree(os.path.join(root, 'shaders'), shader_dir)
-  shaders.main(os.path.join(out, 'wgsl'))
-  shutil.copytree(os.path.join(out, 'wgsl'), os.path.join(shader_dir, 'wgsl'), ignore=shutil.ignore_patterns('*.json'))
+  own_shaders = {(s if '@' in s else s + '@' + os.path.basename(os.path.abspath(s))).rsplit('@', 1)[1]: os.path.abspath(s.rsplit('@', 1)[0]) for s in listed('shaders')}
+  own_lines = shaders.main(os.path.join(out, 'wgsl'), own_shaders)
+  open(os.path.join(shader_dir, 'spirv.txt'), 'a', newline='\n').write(own_lines)
+  shutil.copytree(os.path.join(out, 'wgsl'), os.path.join(shader_dir, 'wgsl'), ignore=shutil.ignore_patterns('*.json', 'own'))
 
 # link
 fonts = ['Rosehand/Rosehand-Regular.ttf', 'Rosehand/Rosehand-Bold.ttf', 'JetBrainsMono/JetBrainsMono-Regular.ttf'] + (['twemoji/twemoji.ttf'] if engine else []) + [f for f in opts.get('fonts', '').split(',') if f]
@@ -222,7 +226,7 @@ if threads: link += ['-Wno-pthreads-mem-growth', '-sENVIRONMENT=web,worker']
 if physics: link.append(os.path.join(web_libs, 'lib/libbox2d.a'))
 if audio: link += [os.path.join(web_libs, 'lib/libopus.a'), '-sAUDIO_WORKLET=1', '-sWASM_WORKERS=1']
 if engine:
-  data = [d.rsplit('@', 1) for d in listed('data')]
+  data = [d.rsplit('@', 1) for d in listed('data')] + [[os.path.join(out, 'wgsl/own', s), '/data/' + s] for s in own_shaders]
   came = os.path.join(out, 'came.js')
   text = 'Module.fanCameWithPage = ' + json.dumps([at for _, at in data]) + ';\n' + \
     'Module.arguments = ' + json.dumps(shlex.split(opts.get('args', ''))) + ';\n'

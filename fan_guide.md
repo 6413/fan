@@ -1484,6 +1484,9 @@ co_await t.screenshot("shop");                 // look(), and saved as fan_tests
 
 - `web/build.py --engine` builds a desktop program as a page with the desktop's own engine (see `web/README.md`). Write no second version of anything for the browser.
 - `web\run.bat program.cpp` builds a program as a page and opens it, also from Visual Studio (`web/README.md`, "Build and run in one step").
+- A game in its own folder with its own shaders, one line at the top of its .cpp, then `web\run.bat` with that file:
+  `// web: --folder=../.. --shaders=custom_shaders --data=maps@/data/maps --release --fast` (the first two are explained in `web/README.md`).
+- There is no game sound (`fan.audio`, `FAN_AUDIO`) in a page yet, only `fan.audio.stream`. Put `#if defined(FAN_AUDIO)` around what uses it.
 - 2D physics: `--physics`, after `web/box2d.sh` has run once. It is `FAN_PHYSICS_2D` of the desktop.
 - A Vulkan call fan did not use before has to be added to `fan/web/vulkan/vulkan_web.cpp`, else the page does not link.
 - Tell Vulkan what was written to mapped memory (`vmaFlushAllocation`), or ask for coherent memory. The page sends exactly that.

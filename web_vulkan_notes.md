@@ -33,6 +33,23 @@ A page is the desktop program, with the same code. State of 29 December 2026.
   reload: font, ClearType switch, background picture and theme colour come back, a file nothing names is not kept. On the Pi.
 - Next: a real share with sound from a normal browser window, Firefox, a phone.
 
+## Fatherload in the browser (29 December 2026, without sound), being worked on
+Status, newest last. fan's and BCOL's part is pushed, the game's own changes are not committed.
+- Done: `--shaders` (web/shaders.py, web/build.py) and `--folder` (web/run.sh), instructions in web/README.md and fan_guide.md.
+- Done: the game (Documents/GitHub/fatherload) is silent without `FAN_AUDIO`, its page options are the first line of
+  dev/src/main.cpp, its tests are only in the test build.
+- Done: BCOL says `std::cos` and so on, in the BCOL repo, third_party and WSL's copy. bcontainer needs `<cstdlib>` before it.
+- Found: the game builds and runs as a page but the picture is black. Its sprite buffer is 208 MB, a page may have 128 MB:
+  fan makes room for 16384 shapes for every picture and depth (`shaper_set_MaxMaxElementPerBlock`, shapes_types.ixx).
+- Done: 1024 at a time on pages, and web/shell.html asks for the graphics card's own limits. The game draws right and can be
+  played: driving, digging, gauges, smoke, light.
+- Done: the pause menu, going on after a reload (tunnels, cargo, fuel), 165 fps (the game's own limit), no graphics errors.
+  The page takes 860 MB of memory, 33 MB to download, most of it TexturePack.
+- Done: the desktop test build, 12 of 12 tests passed.
+- Next: sound (fan.audio needs a way to play in a page). Not tried: a visible browser window, Firefox, a phone, lava and
+  the shops in the page. A fresh install gets BCOL's change from its own repo (7244/BCOL).
+- Build: `web\run.bat C:\Users\123\Documents\GitHub\fatherload\dev\src\main.cpp`
+
 ## Pages in general (29 December 2026)
 - `web/run.bat` copies and links only what changed: 1 s for an unchanged program, about 2 s after an edit. The browser
   opens when the page answers.

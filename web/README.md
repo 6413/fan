@@ -80,7 +80,11 @@ On Windows it builds in WSL, in a copy of fan at `~/webbuild/fan`, where the scr
   `"$(ItemPath)"`. It runs the .cpp that is open. The desktop program is built as always.
 - Pictures and other files the program reads go into a line in its .cpp: `// web: --data=images@/data/images --release --fast`.
   The working folder is `/data`. Without `--release --fast` it builds sooner, with them it runs faster.
-- After changing a shader run `shaders/compile.sh` first.
+- After changing one of fan's shaders run `shaders/compile.sh` first.
+- A program that is not in fan's folder names its own with `--folder`, seen from the .cpp. The other folders are seen from
+  there: `// web: --folder=../.. --data=maps@/data/maps --shaders=custom_shaders`.
+- `--shaders=custom_shaders`: the program's own shaders. The build compiles and translates them, `shader_compile` finds them
+  ready-made under the same name (`custom_shaders/sprite.frag`). Nothing else to run after changing one.
 
 ## A whole program (--engine)
 

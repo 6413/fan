@@ -73,7 +73,9 @@
     if (!adapter) return fail('WebGPU is not available in this browser');
     Module.preinitializedWebGPUDevice = await adapter.requestDevice({
       // coloured letter edges, and the pictures bloom works on
-      requiredFeatures: ['dual-source-blending', 'texture-formats-tier1', 'texture-formats-tier2'].filter(name => adapter.features.has(name))
+      requiredFeatures: ['dual-source-blending', 'texture-formats-tier1', 'texture-formats-tier2'].filter(name => adapter.features.has(name)),
+      // a page gets buffers of 128 MB unless it asks for what the graphics card can do
+      requiredLimits: Object.fromEntries(['maxStorageBufferBindingSize', 'maxBufferSize'].map(name => [name, adapter.limits[name]]))
     });
     Module.preinitializedWebGPUDevice.lost.then(info => info.reason != 'destroyed' && lost(info.message || 'no reason given'));
     Module.preinitializedWebGPUDevice.addEventListener('uncapturederror', e => {

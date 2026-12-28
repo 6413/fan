@@ -65,7 +65,12 @@ export namespace fan::graphics {
 
 export namespace fan::graphics::shaper {
   #define shaper_set_fan 1
+  // room is made for this many at a time, for every picture and depth on its own
+#if defined(FAN_WEB_ENGINE) // a page has little memory: 100 pictures would take 200 MB, a few times over
+  #define shaper_set_MaxMaxElementPerBlock 0x400
+#else
   #define shaper_set_MaxMaxElementPerBlock 0x4000
+#endif
     inline constexpr std::uint32_t MaxElementPerBlock = shaper_set_MaxMaxElementPerBlock;
 
     // sizeof(image_t) == 2

@@ -91,11 +91,45 @@ def translate(path, spv_name, work, out):
   if stage == 'vertex': wgsl = re.sub(r'(\w+\.gl_Position\w*) = (\w+);', r'\1 = \2 * vec4<f32>(1.0, -1.0, 1.0, 1.0);', wgsl)
   open(os.path.join(out, spv_name + '.wgsl'), 'w', newline='\n').write(f'// {" ".join(where)}\n{wgsl}')
 
-def main(out):
+# what the cksum program prints, as in shaders/spirv.txt
+def cksum(data):
+  n, length = len(data), b''
+  while n: length += bytes([n & 255]); n >>= 8
+  crc = 0
+  for byte in data + length:
+    crc ^= byte << 24
+    for _ in range(8): crc = (crc << 1 ^ 0x04c11db7 if crc & 0x80000000 else crc << 1) & 0xffffffff
+  return ~crc & 0xffffffff
+
+# A program's own shaders: compiled as shaders/compile.sh does fan's, into own/<name> beside their sources, for the program to
+# find. folders: where they are, by the name the program loads them from. Returns their SPIR-V and their lines for spirv.txt
+def compile_own(folders, out):
+  found, lines, own = {}, '', os.path.join(out, 'own')
+  tools = tool('glslc') if folders else ''
+  shutil.rmtree(own, ignore_errors=True)
+  for name, folder in folders.items():
+    for r, _, files in os.walk(folder):
+      for f in sorted(files):
+        if f[-5:] not in stages: continue
+        path = os.path.join(r, f)
+        named = name + '/' + os.path.relpath(path, folder).replace(os.sep, '/')
+        there = os.path.dirname(os.path.join(own, named))
+        os.makedirs(there, exist_ok=True)
+        source = open(path, 'rb').read()
+        open(os.path.join(there, f), 'wb').write(source)
+        try: run([tools, '--target-env=vulkan1.2', '-O', f, '-o', f + '.spv'], there)
+        except RuntimeError as e: sys.exit(f'{path}: {e}')
+        found[path] = open(os.path.join(there, f + '.spv'), 'rb').read()
+        lines += f'{cksum(source)} {len(source)} {named}\n'
+  return found, lines
+
+def main(out, own={}):
   global glslc, cross, slangc
   listed = [l.split()[2] for l in open(os.path.join(root, 'shaders/spirv.txt')) if not l.startswith('#')]
   listed = {p: open(os.path.join(root, p + '.spv'), 'rb').read() for p in listed if os.path.basename(p)[:-5] not in left_out} | dict(gui_shaders())
   os.makedirs(out, exist_ok=True)
+  own_spv, own_lines = compile_own(own, out)
+  listed |= own_spv
   made_path = os.path.join(out, 'made.json')
   made = json.load(open(made_path)) if os.path.exists(made_path) else {}
   todo, names = [], {}
@@ -116,5 +150,6 @@ def main(out):
     if failed: sys.exit(f'{len(failed)} shaders could not be translated')
     json.dump(names, open(made_path, 'w'))
   print(f'shaders for the browser: {len(todo)} of {len(listed)} translated')
+  return own_lines
 
 if __name__ == '__main__': main(os.path.abspath(sys.argv[1]))

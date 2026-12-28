@@ -3,6 +3,8 @@
 # usage: web/run.sh program.cpp [web/build.py options]
 # A line in the program can hold options of its own, its folders are seen from fan's folder:
 #   // web: --data=images@/data/images --release --fast
+# or, for a program that is not in fan, from the folder --folder names, seen from the program:
+#   // web: --folder=../.. --data=maps@/data/maps --shaders=custom_shaders
 # The page is built in a copy of fan (FAN_WEB_DIR), where web/setup.sh, openssl.sh, opus.sh and box2d.sh have run once
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,18 +21,19 @@ fi
 source "$copy/third_party/fan/emsdk/emsdk_env.sh" 2> /dev/null
 
 read -ra own <<< "$(sed -n 's|^// web: *||p' "$app" | head -1 | tr -d '\r')"
-data=icons@/data/icons; options=(); flags=
+data=$here/icons@/data/icons; options=(); flags=; folder=$here
 for o in "${own[@]}" "$@"; do
   case $o in
     --data=*) data+=,${o#--data=};;
-    --title=*|--args=*|--fonts=*) options+=("$o");;
+    --folder=*) folder=$(realpath "$(dirname "$app")/${o#--folder=}");;
+    --title=*|--args=*|--fonts=*|--shaders=*|--jobs=*) options+=("$o");;
     *) options+=("$o"); flags+=" $o";;
   esac
 done
 # one folder for all programs with the same options: the engine is compiled only once
 out=$copy/build/run$(tr -c 'a-zA-Z0-9\n' _ <<< "$flags")
 page=$copy/build/run_page
-cd "$here"
+cd "$folder"
 nice -n 19 python3 -u "$copy/web/build.py" "$app" --engine --physics --title="$(basename "$app" .cpp)" "${options[@]}" --data="$data" --out="$out" |
   grep -vE '^fan[./]' | grep -v '^$'
 [[ ${PIPESTATUS[0]} == 0 ]] || { echo "the build failed"; exit 1; }
