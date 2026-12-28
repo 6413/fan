@@ -153,8 +153,11 @@ namespace {
       gui::text(text);
     }
     static void hint(const char* keys, const char* what) {
+      const float font = gui::get_font_size(), top = gui::get_cursor_pos_y();
       gui::key_caps(keys);
-      gui::same_line();
+      // in one column, as high as the word on the key
+      gui::same_line(font * 5.f);
+      gui::set_cursor_pos_y(top + std::round((std::round(font * 1.5f) - 2.f - gui::calc_text_size(what).y) * 0.5f));
       gui::text_disabled(what);
     }
     std::string practiced() const { return std::format("{:.1f} hours", brain.steps * dp::STEP / 3600.); }
