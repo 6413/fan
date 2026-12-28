@@ -1,85 +1,45 @@
-#include <fan/pch.h>
+// a texture pack in a window: pick pictures to add to it
+import std;
+import fan;
 
-#include _FAN_PATH(io/directory.h)
+using namespace fan::graphics;
 
-// images will be written to texturepack_name
-// texturepack_path will include name of it
-void images_to_texturepack(const std::vector<std::string>& image_paths, const std::string& texturepack_path) {
-
-  loco_t::texture_packe0::open_properties_t open_properties;
-  open_properties.preferred_pack_size = 1024;
-  loco_t::texture_packe0 e;
-  e.open(open_properties);
-  loco_t::texture_packe0::texture_properties_t texture_properties;
-  texture_properties.visual_output = loco_t::image_sampler_address_mode::clamp_to_edge;
-  texture_properties.min_filter = loco_t::image_filter::nearest;
-  texture_properties.mag_filter = loco_t::image_filter::nearest;
-  texture_properties.group_id = 0;
-  e.load_compiled(texturepack_path.c_str());
-
-  for (std::size_t i = 0; i < image_paths.size(); ++i) {
-    std::string base_filename = image_paths[i].substr(image_paths[i].find_last_of("/\\") + 1);
-    std::string extension = base_filename.substr(base_filename.find_last_of('.') + 1);
-    base_filename = base_filename.substr(0, base_filename.find_last_of('.'));
-    texture_properties.image_name = base_filename;
-    
-    e.push_texture(image_paths[i], texture_properties);
+void add_to_pack(const std::vector<std::string_view>& paths, const std::string& file) {
+  texture_pack::internal_t pack;
+  pack.open({.preferred_pack_size = 1024});
+  pack.load_compiled(file.c_str());
+  texture_pack::internal_t::texture_properties_t p;
+  p.visual_output = image_sampler_address_mode_e::clamp_to_edge;
+  p.min_filter = p.mag_filter = image_filter_e::nearest;
+  for (auto path : paths) {
+    p.image_name = std::filesystem::path(path).stem().string();
+    pack.push_texture(std::string(path), p);
   }
-
-  e.process();
-  e.save_compiled(texturepack_path.c_str());
+  pack.process();
+  pack.save_compiled(file);
 }
 
-void gui_images_to_texturepack(loco_t::texturepack_t& tp) {
-  static fan::graphics::file_open_dialog_t open_file_dialog;
+int main(int argc, char** argv) {
+  std::string file = std::filesystem::absolute(argc > 1 ? argv[1] : "pack.ftp").string();
+  engine_t engine;
+  texture_pack_t pack;
+  if (std::filesystem::exists(file)) { pack.open_compiled(file); }
 
-
-  fan::graphics::gui::core::begin("Import images");
-
-  static std::vector<std::string> image_names;
-  if (fan::graphics::gui::core::button("select models")) {
-    image_names.clear();
-    open_file_dialog.load("webp", &image_names);
-  }
-  
-  if (open_file_dialog.is_finished()) {
-
-    if (image_names.size()) {
-      images_to_texturepack(image_names, tp.file_path);
-      tp.open_compiled(tp.file_path);
+  engine.loop([&] {
+    if (auto w = gui::window("Texture pack")) {
+      if (gui::button("Add pictures")) {
+        open_files("webp,png,jpg", [&](std::vector<std::string_view> paths) {
+          add_to_pack(paths, file);
+          pack.open_compiled(file);
+        });
+      }
+      int i = 0;
+      pack.iterate_loaded_images([&](const texture_pack_t::texture_minor_decoded_t& t) {
+        auto image = pack.get_pixel_data(t.unique_id).image;
+        fan::vec2 whole = image.get_size(), from = t.position, size = t.size;
+        if (i++ % 6) { gui::same_line(); }
+        gui::image(image, size * (128.f / std::max(size.x, size.y)), from / whole, (from + size) / whole);
+      });
     }
-    open_file_dialog.finished = false;
-  }
-
-  fan::graphics::gui::core::end();
-}
-
-void gui_render_texturepack(loco_t::texturepack_t& tp) {
-  fan::graphics::gui::core::begin("render texturepack");
-  int images_per_row = 4;
-  int image_width = 200;
-  int image_height = 200;
-
-  int image_count = 0;
-  for (auto& pd : tp.pixel_data_list) {
-    fan::graphics::gui::core::image(pd.image, fan::vec2(image_width, image_height));
-    image_count++;
-    if (image_count % images_per_row != 0) {
-      fan::graphics::gui::core::same_line();
-    }
-  }
-  fan::graphics::gui::core::end();
-}
-
-int main() {
-  loco_t loco;
-
-
-  loco_t::texturepack_t tp;
-  tp.open_compiled("test.ftp");
-
-  loco.loop([&] {
-    gui_images_to_texturepack(tp);
-    gui_render_texturepack(tp);
   });
 }

@@ -1,3 +1,4 @@
+import std;
 import fan;
 using namespace fan::graphics;
 
@@ -19,7 +20,7 @@ struct calculator_t {
   }
   void draw() {
     if (auto w = gui::window("Calculator")) {
-      gui::text_sized(formula, 28); gui::text_sized(display.empty() ? "0" : display, 48);
+      gui::text(formula, {.font_size = 28}); gui::text(display.empty() ? "0" : display, {.font_size = 48});
       gui::separator();
       if (auto cl = gui::button_grid({"7","8","9","4","5","6","1","2","3","0","."}, 3, {60, 60}, 48)) { dispatch((*cl)[0]); }
       if (auto cl = gui::button_grid({"+","-","*","/","C","="}, 4, {60, 60}, 48)) { dispatch((*cl)[0]); }

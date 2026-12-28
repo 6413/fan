@@ -1,55 +1,27 @@
+// cuts a picture into equal tiles and packs them as tile0, tile1, ...
+import std;
 import fan;
+
+using namespace fan::graphics;
 
 int main(int argc, char** argv) {
   if (argc != 5) {
-    fan::print("vertical horizontal input output; example: 2 2 *.png *fte");
-    return -1;
+    fan::print("usage: columns rows picture pack.ftp, for example: 2 2 tiles.png tiles.ftp");
+    return 1;
   }
-  loco_t loco;
+  engine_t engine;
+  image_t image = engine.image_load(argv[3]);
+  fan::vec2i tiles(std::stoi(argv[1]), std::stoi(argv[2]));
 
-  fan::graphics::image_divider_t image_divider;
-
-  std::string image_path = argv[3];
-
-  image_divider.root_image = gloco()->image_load(
-    image_path.c_str()
-  );
-  auto& img = gloco()->image_get_data(image_divider.root_image);
-  image_divider.open_properties.preferred_pack_size = img.size;
-
-  if (image_divider.root_image.iic() == false) {
-    auto& img = gloco()->image_get_data(image_divider.root_image);
-    fan::vec2i divider{std::stoi(argv[1]), std::stoi(argv[2])};
-    fan::vec2 uv_size = img.size / divider / img.size;
-
-    image_divider.images.resize(divider.y);
-    for (int i = 0; i < divider.y; ++i) {
-      image_divider.images[i].resize(divider.x);
-      for (int j = 0; j < divider.x; ++j) {
-        image_divider.images[i][j] = fan::graphics::image_divider_t::image_t{
-          .uv_pos = uv_size * fan::vec2(j, i),
-          .uv_size = uv_size,
-          .image = image_divider.root_image
-        };
-      }
-    }
-    image_divider.clicked_images.resize(divider.multiply());
-    for (auto& i : image_divider.clicked_images) {
-      i.highlight = 0;
-      i.count_index = 0;
-    }
+  texture_pack::internal_t pack;
+  pack.open({.preferred_pack_size = fan::vec2ui(image.get_size())});
+  texture_pack::internal_t::texture_properties_t p;
+  p.uv_size = fan::vec2(1) / fan::vec2(tiles);
+  for (int i = 0; i < tiles.x * tiles.y; ++i) {
+    p.image_name = "tile" + std::to_string(i);
+    p.uv_pos = p.uv_size * fan::vec2(i % tiles.x, i / tiles.x);
+    if (pack.push_texture(image, p)) { fan::print("left out, its size is odd:", p.image_name); }
   }
-
-  int index = 0;
-  for (auto& i : image_divider.images) {
-    for (auto& j : i) {
-      image_divider.texture_properties.image_name = fan::string("tile") + std::to_string(index);
-      image_divider.texture_properties.uv_pos = j.uv_pos;
-      image_divider.texture_properties.uv_size = j.uv_size;
-      image_divider.e.push_texture(j.image, image_divider.texture_properties);
-      ++index;
-    }
-  }
-  image_divider.e.process();
-  image_divider.e.save_compiled(argv[4]);
+  pack.process();
+  pack.save_compiled(argv[4]);
 }

@@ -8,7 +8,9 @@
 #include <ranges>
 #include <span>
 
+import std;
 import fan;
+import fan.log_dispatcher;
 using namespace fan::graphics;
 
 static constexpr const char* config_path = "ytdl_config.json";
@@ -184,7 +186,7 @@ struct ytdl_gui_t {
       config.save();
     gui::same_line();
     if (gui::button("Browse"))
-      dl_dialog.open(config.output_dir, [&]{ config.save(); });
+      open_folder([this](std::string_view path) { config.output_dir = path; config.save(); });
 
     {
       bool changed = false;
@@ -225,14 +227,12 @@ struct ytdl_gui_t {
     for (int i = 0; i < (int)jobs.size(); ++i)
       gui::text(jobs[i].info().color, jobs[i].display_label(i + 1));
 
-    dl_dialog.is_finished();
   }
 
   config_t config;
   std::string url_buf;
   bool url_focused = false;
   std::vector<download_job_t> jobs;
-  fan::graphics::folder_open_dialog_t dl_dialog;
   engine_t engine;
 };
 

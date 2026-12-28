@@ -1,13 +1,14 @@
 #include <coroutine>
 #include <expected>
 
+import std;
 import fan;
 
 struct user_db_t {
   std::unordered_map<int, fan::json> users;
   int next_id = 1;
 
-  fan::event::task_value_resume_t<std::expected<fan::json, fan::network::http::error_t>> get_user(int id) {
+  fan::event::runv_t<std::expected<fan::json, fan::network::http::error_t>> get_user(int id) {
     auto it = users.find(id);
     if (it == users.end()) {
       co_return std::unexpected(fan::network::http::error_t {fan::network::http::error_t::not_found_error, "User not found"});
@@ -15,7 +16,7 @@ struct user_db_t {
     co_return it->second;
   }
 
-  fan::event::task_value_resume_t<std::expected<fan::json, fan::network::http::error_t>> create_user(const fan::json& user_data) {
+  fan::event::runv_t<std::expected<fan::json, fan::network::http::error_t>> create_user(const fan::json& user_data) {
     if (!user_data.contains("name") || !user_data.contains("email")) {
       co_return std::unexpected(fan::network::http::error_t {fan::network::http::error_t::validation_error, "Missing required fields: name, email"});
     }
@@ -30,7 +31,7 @@ struct user_db_t {
     co_return users[created_id];
   }
 
-  fan::event::task_value_resume_t<std::expected<fan::json, fan::network::http::error_t>> get_all_users() {
+  fan::event::runv_t<std::expected<fan::json, fan::network::http::error_t>> get_all_users() {
     fan::json result = fan::json::array();
     for (const auto& [id, user] : users) {
       result.push_back(user);

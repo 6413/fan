@@ -1,6 +1,7 @@
 #include <string>
 #include <coroutine>
 
+import std;
 import fan;
 
 #include <fan/graphics/types.h>
@@ -25,7 +26,7 @@ static inline std::string lore_chapter1_answers[] = {
 fan::event::task_t chapter1_dialogue(fan::graphics::gui::dialogue_box_t& db) {
   for (int i = 0; i < std::size(lore_chapter1_dialogue); ++i) {
 
-    co_await db.text_delayed(lore_chapter1_dialogue[i]);
+    co_await db.text_delayed("Guide", lore_chapter1_dialogue[i]);
 
     if (i + 1 != std::size(lore_chapter1_dialogue)) {
       co_await db.wait_user_input();

@@ -2,6 +2,7 @@
 #include <numeric>
 #include <string>
 
+import std;
 import fan;
 
 using namespace fan::graphics;
@@ -46,10 +47,10 @@ int main(int argc, char** argv) {
     constexpr auto editor_name = "HexEditor";
     editor.render(editor_name, provider);
     if (user_data.empty()) {
-      auto* wnd_data = gui::find_window(editor_name);
+      auto* wnd = gui::find_window(editor_name);
       gui::text("Drop a file here to inspect it", {
-        .pos     = fan::vec2(wnd_data->Pos) + fan::vec2(wnd_data->Size) / 2.f,
-        .align   = gui::text_style_t::align_e::center,
+        .pos     = wnd->pos + wnd->size / 2.f,
+        .align   = align_e::center,
         .overlay = true
       });
     }

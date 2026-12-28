@@ -1,5 +1,6 @@
 #include <coroutine>
 
+import std;
 import fan;
 
 fan::event::task_t tcp_test() {
@@ -40,7 +41,7 @@ fan::event::task_t tcp_server_test() {
 
     co_await tcp.listen({.port=8080}, [&](auto&& client) -> fan::event::task_t{
       while (auto msg = co_await client.read()) {
-        fan::print_no_endline("server received buffer:", msg.buffer);
+        fan::printnln("server received buffer:", msg.buffer);
       }
       clients.push_back(std::move(client));
     });
@@ -60,7 +61,7 @@ fan::event::task_t tcp_client_test() {
     fan::print("sending:" + msg);
     co_await client.write(msg);
     while (auto msg = co_await client.read()) {
-      fan::print_no_endline("client received buffer:", msg.buffer);
+      fan::printnln("client received buffer:", msg.buffer);
     }
   }
   catch (std::exception& e) {

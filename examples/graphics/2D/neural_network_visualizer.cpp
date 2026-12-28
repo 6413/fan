@@ -5,6 +5,7 @@
 #include <sstream>
 #include <iomanip>
 
+import std;
 import fan;
 #include <fan/graphics/types.h>
 
@@ -260,7 +261,7 @@ struct neural_network_visualizer_t {
 
   void update_visualization() {
     static f32_t highlight_timer = 0.0f;
-    highlight_timer += engine.delta_time * 3.0f;
+    highlight_timer += engine.get_delta_time() * 3.0f;
     f32_t highlight_intensity = (sin(highlight_timer) + 1.0f) * 0.5f;
 
     int conn_idx = 0;
@@ -339,8 +340,11 @@ struct neural_network_visualizer_t {
     
     gui::push_font(gui::get_font(gui::get_font_size() * scale));
 
-    gui::set_cursor_pos(input_positions[0] + fan::vec2(0, -(input_radius * scale + label_offset * scale + dynamic_label_offset)));
-    gui::text_centered("Input", fan::colors::red);
+    gui::text("Input", {
+      .color = fan::colors::red,
+      .pos = input_positions[0] + fan::vec2(0, -(input_radius * scale + label_offset * scale + dynamic_label_offset)),
+      .align = align_e::center
+    });
 
     for (int i = 0; i < neural_network_t::input_size; ++i) {
       std::stringstream ss;
@@ -348,11 +352,14 @@ struct neural_network_visualizer_t {
       fan::vec2 text_size = gui::calc_text_size(ss.str());
       fan::vec2 text_pos = input_positions[i] - text_size / 2.0f;
       gui::set_cursor_pos(text_pos);
-      gui::text(ss.str(), fan::colors::white);
+      gui::text(fan::colors::white, ss.str());
     }
 
-    gui::set_cursor_pos(hidden_positions[0] + fan::vec2(0, -(hidden_radius * scale + label_offset * scale + dynamic_label_offset)));
-    gui::text_centered("Hidden", fan::colors::aqua);
+    gui::text("Hidden", {
+      .color = fan::colors::aqua,
+      .pos = hidden_positions[0] + fan::vec2(0, -(hidden_radius * scale + label_offset * scale + dynamic_label_offset)),
+      .align = align_e::center
+    });
 
     for (int i = 0; i < neural_network_t::hidden_size; ++i) {
     f32_t hidden_input = network.hidden_biases[i];
@@ -368,7 +375,7 @@ struct neural_network_visualizer_t {
     text_pos.x -= text_size.x * 2; // adjust above the hidden node
 
     gui::set_cursor_pos(text_pos);
-    gui::text(ss.str(), fan::colors::yellow); // different color to distinguish
+    gui::text(fan::colors::yellow, ss.str()); // different color to distinguish
 }
 
 
@@ -378,11 +385,14 @@ struct neural_network_visualizer_t {
       fan::vec2 text_size = gui::calc_text_size(ss.str());
       fan::vec2 text_pos = hidden_positions[i] - text_size / 2.0f;
       gui::set_cursor_pos(text_pos);
-      gui::text(ss.str(), fan::colors::white);
+      gui::text(fan::colors::white, ss.str());
     }
 
-    gui::set_cursor_pos(output_positions[0] + fan::vec2(0, -(output_radius * scale + label_offset * scale + dynamic_label_offset)));
-    gui::text_centered("Output", fan::colors::green);
+    gui::text("Output", {
+      .color = fan::colors::green,
+      .pos = output_positions[0] + fan::vec2(0, -(output_radius * scale + label_offset * scale + dynamic_label_offset)),
+      .align = align_e::center
+    });
 
     for (int i = 0; i < neural_network_t::output_size; ++i) {
       std::stringstream ss;
@@ -390,13 +400,12 @@ struct neural_network_visualizer_t {
       fan::vec2 text_size = gui::calc_text_size(ss.str());
       fan::vec2 text_pos = output_positions[i] - text_size / 2.0f;
       gui::set_cursor_pos(text_pos);
-      gui::text(ss.str(), fan::colors::white);
+      gui::text(fan::colors::white, ss.str());
 
       f32_t target_offset = window_size.x * 0.06f;
-      gui::set_cursor_pos(output_positions[i] + fan::vec2(target_offset, 0));
       std::stringstream target_ss;
       target_ss << std::fixed << std::setprecision(2) << network.targets[i];
-      gui::text_centered(target_ss.str(), fan::colors::yellow);
+      gui::text(target_ss.str(), {.color = fan::colors::yellow, .pos = output_positions[i] + fan::vec2(target_offset, 0), .align = align_e::center});
     }
 
     gui::pop_font();
@@ -404,7 +413,7 @@ struct neural_network_visualizer_t {
 
   void update() {
     if (auto_train) {
-      train_timer += engine.delta_time;
+      train_timer += engine.get_delta_time();
       if (train_timer >= train_interval) {
         network.train_step();
         train_timer = 0.0f;

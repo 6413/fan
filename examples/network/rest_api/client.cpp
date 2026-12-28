@@ -1,5 +1,6 @@
 #include <coroutine>
 
+import std;
 import fan;
 
 void print_test_result(const std::string& test_name, bool success, const std::string& message = "") {

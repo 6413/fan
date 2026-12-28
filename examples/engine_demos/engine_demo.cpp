@@ -404,7 +404,7 @@ struct engine_demo_t {
 
 #if defined(FAN_SHADERC)
     if (!data.shader_compiled) {
-      gui::text("Failed to compile shader", fan::colors::red);
+      gui::text(fan::colors::red, "Failed to compile shader");
     }
 
     fan::vec2 editor_size(gui::get_content_region_avail().x, engine_demo->panel_right_window_size.y / 2.f);
@@ -419,7 +419,7 @@ struct engine_demo_t {
       }
     }
 #else
-    gui::text("Live shader editing requires FAN_SHADERC", fan::colors::yellow);
+    gui::text(fan::colors::yellow, "Live shader editing requires FAN_SHADERC");
     gui::text_wrapped(data.shader_code);
 #endif
   }
@@ -597,7 +597,7 @@ struct engine_demo_t {
   }
 
   static void demo_physics_update_platformer(engine_demo_t* engine_demo) {
-    fan::graphics::gui::text("Controls:", fan::colors::yellow);
+    fan::graphics::gui::text(fan::colors::yellow, "Controls:");
     fan::graphics::gui::text("A or D - Move side ways");
     fan::graphics::gui::text("Space - Jump");
     fan::graphics::gui::text("Left Click - Place Block");

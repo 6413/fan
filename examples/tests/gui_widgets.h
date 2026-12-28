@@ -57,7 +57,7 @@ struct widgets_t {
     gui::begin_child("left", fan::vec2(500, 0), gui::child_flags_borders);
     gui::text("Plain text");
     gui::text_disabled("Quiet text");
-    gui::text("Red text", fan::colors::red);
+    gui::text(fan::colors::red, "Red text");
     gui::text_wrapped("A long text that does not fit on one line of this narrow part and so goes on below it.");
     gui::separator();
     if (gui::button("Press")) { ++presses; }

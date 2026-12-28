@@ -368,3 +368,45 @@ FAN_TEST_CASE("shape particles") {
     return shapes::shape_t(p);
   });
 }
+FAN_TEST_CASE("texture pack keeps its pictures when one is added") {
+  auto folder = std::filesystem::temp_directory_path() / "fan_pack_test";
+  std::filesystem::create_directories(folder);
+  std::string file = (folder / "test.ftp").string();
+  std::filesystem::remove(file);
+  // each picture goes in on its own, into what the earlier ones left in the file
+  auto add = [&](const std::string& name, const fan::color& c) {
+    std::vector<std::uint8_t> pixels;
+    for (int i = 0; i < 32 * 32; ++i) {
+      for (f32_t v : {c.r, c.g, c.b, 1.f}) { pixels.push_back(std::uint8_t(v * 255)); }
+    }
+    std::string path = (folder / (name + ".png")).string();
+    fan::image::write(path, pixels.data(), fan::vec2i(32), 4);
+    texture_pack::internal_t pack;
+    pack.open({.preferred_pack_size = 256});
+    pack.load_compiled(file.c_str());
+    t.check(!pack.push_texture(path, {.image_name = name}), "could not add " + name);
+    pack.process();
+    pack.save_compiled(file);
+  };
+  add("red", fan::colors::red);
+  add("green", fan::colors::green);
+  add("blue", fan::colors::blue);
+
+  texture_pack_t pack(file);
+  std::vector<unlit_sprite_t> sprites;
+  for (auto name : {"red", "green", "blue"}) {
+    texture_pack::ti_t picture;
+    t.require(!pack.qti(name, &picture), std::string(name) + " is not in the pack");
+    sprites.push_back(unlit_sprite_t{{.position = fan::vec3(200.f + sprites.size() * 200, 300, 1), .size = 60}});
+    sprites.back().load_tp(&picture);
+  }
+  co_await t.frames(3);
+  co_await t.look();
+  fan::vec2 window = fan::window::get_size();
+  for (int i = 0; i < 3; ++i) {
+    fan::color c = t.pixel(fan::vec2(200.f + i * 200, 300) / window);
+    t.check(c[i] > 0.8f && c[(i + 1) % 3] < 0.2f && c[(i + 2) % 3] < 0.2f, "picture " + std::to_string(i) + " has the wrong colour");
+  }
+  co_await t.screenshot("texture_pack");
+  std::filesystem::remove_all(folder);
+}

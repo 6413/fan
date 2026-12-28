@@ -63,10 +63,10 @@ export namespace fan::graphics {
         fan::vec2 uv_pos = 0;
         fan::vec2 uv_size = 1;
         std::string image_name;
-        std::uint32_t visual_output = -1;
-        std::uint32_t min_filter = -1;
-        std::uint32_t mag_filter = -1;
-        std::uint32_t group_id = -1;
+        std::uint32_t visual_output = static_cast<std::uint32_t>(-1);
+        std::uint32_t min_filter = static_cast<std::uint32_t>(-1);
+        std::uint32_t mag_filter = static_cast<std::uint32_t>(-1);
+        std::uint32_t group_id = static_cast<std::uint32_t>(-1);
       };
 
       void* internal_state = nullptr;

@@ -2,7 +2,10 @@
 #include <coroutine>
 #include <vector>
 
+import std;
 import fan.print;
+import fan.event;
+import fan.event.types;
 import fan.network;
 
 
@@ -11,7 +14,7 @@ fan::event::task_t tcp_server_test() {
   co_await network::tcp_listen({ .port = 7777 }, [](const fan::network::tcp_t& client) -> event::task_t {
     std::string json_data;
     network::message_t data;
-    fan::print("client connected", client.socket->socket);
+    fan::print("client connected", client.nr.NRI);
     while (data = co_await client.read()) {
       json_data.insert(json_data.end(), data.buffer.begin(), data.buffer.end());
       if (!data.done || json_data.empty()) {

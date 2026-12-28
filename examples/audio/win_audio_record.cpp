@@ -1,4 +1,5 @@
-#include <fan/pch.h>
+import std;
+import fan;
 #include <Windows.h>
 #include <mmsystem.h>
 #include <mmdeviceapi.h>

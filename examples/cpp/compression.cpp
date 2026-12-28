@@ -18,9 +18,9 @@ static void print_results(const fan::bytes_t& o, const fan::bytes_t& c, f64_t cm
 int main() {
   fan::bytes_t src = file::read_binary("compress.txt");
   fan::time::timer t;
-  fan::bytes_t cmp = fan::fcs::compress(src);
+  fan::bytes_t cmp = fan::fcs::compress({{"compress.txt", src}});
   f64_t cms = t.millis(); t.restart();
-  fan::bytes_t dec = fan::fcs::decompress(cmp);
+  fan::bytes_t dec = fan::fcs::decompress(cmp).at(0).data;
   f64_t dms = t.millis();
   auto [i0, i1] = std::ranges::mismatch(dec, src);
   std::ptrdiff_t m = (i0 != dec.end() || i1 != src.end()) ? i0 - dec.begin() : -1;

@@ -1,8 +1,10 @@
+#include <stdlib.h>
 #include <pty.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/wait.h>
 
+import std;
 import fan;
 using namespace fan::graphics;
 
@@ -57,7 +59,7 @@ struct terminal_t {
 
     // scrollable output
     gui::begin_child("output", {0, -30}, false);
-    gui::text_unformatted(output.c_str());
+    gui::text(output);
     if (gui::get_scroll_y() >= gui::get_scroll_max_y()) {
       gui::set_scroll_here_y(1.f);
     }
@@ -67,7 +69,7 @@ struct terminal_t {
     gui::separator();
     bool enter = false;
     gui::set_next_item_width(-1);
-    if (gui::input_text("##input", input_buf, sizeof(input_buf),
+    if (gui::input_text("##input", &input_buf,
           gui::input_text_flags_enter_returns_true)) {
       enter = true;
     }
@@ -77,7 +79,7 @@ struct terminal_t {
       std::string cmd = input_buf;
       cmd += "\n";
       write_input(cmd);
-      input_buf[0] = '\0';
+      input_buf.clear();
     }
 
     gui::end();
@@ -86,7 +88,7 @@ struct terminal_t {
   int master_fd = -1;
   pid_t pid = -1;
   std::string output;
-  char input_buf[1024] = {};
+  std::string input_buf;
 
   engine_t engine;
 };

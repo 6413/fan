@@ -1,44 +1,25 @@
-#include <fan/pch.h>
+// adds a folder's pictures to a texture pack. One with the same name takes the old one's place
+import std;
+import fan;
 
-#include _FAN_PATH(io/directory.h)
+using namespace fan::graphics;
 
-int main() {
-
-  loco_t::texture_packe0::open_properties_t open_properties;
-  open_properties.preferred_pack_size = 1024;
-  loco_t::texture_packe0 e;
-  e.open(open_properties);
-  if (fan::io::file::exists("../../TexturePack")) {
-    e.load("../../TexturePack");
-    fan::print(e.texture_list.size());
+int main(int argc, char** argv) {
+  if (argc != 3) {
+    fan::print("usage: folder pack.ftp");
+    return 1;
   }
-  loco_t::texture_packe0::texture_properties_t texture_properties;
-  texture_properties.visual_output = GL_CLAMP_TO_EDGE;
-  texture_properties.min_filter = GL_NEAREST;
-  texture_properties.mag_filter = GL_NEAREST;
-  texture_properties.group_id = 0;
-  fan::io::iterate_directory_by_image_size("../images_out", [&](fan::string path) {
-    if (std::size_t found = path.find("block") == std::string::npos) {
-      return;
-    }
-    fan::string p = path;
-    p = p.substr(strlen("../images_out/"), std::string::npos);
-    texture_properties.name = p;
-    e.push_texture(path, texture_properties);
-
-    });
-  texture_properties = loco_t::texture_packe0::texture_properties_t();
-  fan::io::iterate_directory_by_image_size("../images_out", [&] (fan::string path) {
-    if (std::size_t found = path.find("block") != std::string::npos) {
-      return;
-    }
-    fan::string p = path;
-    p = p.substr(strlen("../images_out/"), std::string::npos);
-
-    texture_properties.name = p;
-    e.push_texture(path, texture_properties);
-    });
-  e.process();
-  fan::print_no_space("pack size:", e.size());
-  e.save("../../TexturePack");
+  texture_pack::internal_t pack;
+  pack.open({.preferred_pack_size = 1024});
+  pack.load_compiled(argv[2]);
+  texture_pack::internal_t::texture_properties_t p;
+  p.visual_output = image_sampler_address_mode_e::clamp_to_edge;
+  p.min_filter = p.mag_filter = image_filter_e::nearest;
+  fan::io::iterate_directory_files(argv[1], [&](const std::string& path) {
+    p.image_name = std::filesystem::path(path).stem().string();
+    if (pack.push_texture(path, p)) { fan::print("left out, not a picture or its size is odd:", path); }
+  });
+  pack.process();
+  pack.save_compiled(argv[2]);
+  fan::print("packs in the file:", pack.size());
 }

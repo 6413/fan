@@ -1,4 +1,7 @@
-#include <fan/pch.h>
+#include <Windows.h>
+
+import std;
+import fan;
 
 struct gamma_ramp_t {
   WORD Red[256];

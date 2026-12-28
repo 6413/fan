@@ -39,7 +39,7 @@ int main(){
     }
   );
 
-  for (auto& i : bll) {
-    i(&bll);
+  for (auto it = bll.GetNodeFirst(); it != bll.dst; it = it.Next(&bll)) {
+    bll[it](&bll);
   }
 }

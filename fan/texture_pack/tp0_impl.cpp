@@ -382,10 +382,10 @@ namespace fan::graphics {
       fan::throw_error(std::string("failed to open file:") + filename);
     }
 
-    fan::write_to_file(f, s->pack_list.size());
+    fan::write_to_file(f, (std::uint64_t)s->pack_list.size()); // a browser's size_t is smaller
 
     for (std::size_t i = 0; i < s->pack_list.size(); i++) {
-      fan::write_to_file(f, s->pack_list[i].texture_list.size());
+      fan::write_to_file(f, (std::uint64_t)s->pack_list[i].texture_list.size());
       for (std::size_t k = 0; k < s->pack_list[i].texture_list.size(); k++) {
         internal_state_t::pack_t::texture_t& t = s->pack_list[i].texture_list[k];
         fan::write_to_file(f, t.image_name);
@@ -403,7 +403,48 @@ namespace fan::graphics {
     fan::io::file::close(f);
   }
 
-  void texture_pack::internal_t::load_compiled(const char* filename) { }
+  void texture_pack::internal_t::load_compiled(const char* filename) {
+    auto* s = static_cast<internal_state_t*>(internal_state);
+    std::string in;
+    if (fan::io::file::read(filename, &in) || in.empty()) return; // no pack yet, starts empty
+
+    std::size_t offset = 0;
+    std::uint64_t pack_count = fan::string_read_data<std::uint64_t>(in, offset);
+    for (std::uint64_t i = 0; i < pack_count; i++) {
+      std::vector<internal_state_t::texture_t> textures(fan::string_read_data<std::uint64_t>(in, offset));
+      std::vector<fan::vec2ui> positions;
+      for (auto& t : textures) {
+        t.image_name = fan::string_read_data<std::string>(in, offset);
+        positions.push_back(fan::string_read_data<fan::vec2ui>(in, offset));
+        t.size = fan::string_read_data<fan::vec2ui>(in, offset);
+      }
+
+      auto encoded = fan::string_read_data<std::vector<std::uint8_t>>(in, offset);
+      fan::webp::info_t image;
+      if (fan::webp::decode(encoded.data(), encoded.size(), &image)) {
+        fan::throw_error(std::string("failed to read texture pack:") + filename);
+      }
+      auto visual_output = fan::string_read_data<std::uint32_t>(in, offset);
+      auto min_filter = fan::string_read_data<std::uint32_t>(in, offset);
+      auto mag_filter = fan::string_read_data<std::uint32_t>(in, offset);
+
+      for (std::size_t k = 0; k < textures.size(); k++) {
+        auto& t = textures[k];
+        t.decoded_data.resize(t.size.multiply() * 4);
+        for (std::uint32_t y = 0; y < t.size.y; y++) {
+          std::size_t from = ((positions[k].y + y) * (std::size_t)image.size.x + positions[k].x) * 4;
+          std::memcpy(&t.decoded_data[y * t.size.x * 4], static_cast<std::uint8_t*>(image.data) + from, t.size.x * 4);
+        }
+        t.visual_output = visual_output;
+        t.min_filter = min_filter;
+        t.mag_filter = mag_filter;
+        t.group_id = -1; // not in the file
+        std::erase_if(s->texture_list, [&](const auto& o) { return o.image_name == t.image_name; });
+        s->texture_list.push_back(std::move(t));
+      }
+      fan::webp::free_image(image.data);
+    }
+  }
 
   std::size_t texture_pack::internal_t::size() const {
     return static_cast<internal_state_t*>(internal_state)->pack_list.size();
@@ -472,13 +513,13 @@ namespace fan::graphics {
     s->hash_to_unique.clear();
 
     std::size_t offset = 0;
-    std::size_t pack_list_size = fan::string_read_data<std::size_t>(in, offset);
+    std::size_t pack_list_size = (std::size_t)fan::string_read_data<std::uint64_t>(in, offset);
 
     s->image_list.resize(pack_list_size);
     s->texture_major_list.resize(pack_list_size);
 
     for (std::size_t i = 0; i < pack_list_size; i++) {
-      std::size_t texture_list_size = fan::string_read_data<std::size_t>(in, offset);
+      std::size_t texture_list_size = (std::size_t)fan::string_read_data<std::uint64_t>(in, offset);
       s->texture_major_list[i].minor_count = texture_list_size;
       s->texture_major_list[i].image_list_id = i;
 

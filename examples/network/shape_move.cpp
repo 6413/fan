@@ -4,6 +4,7 @@
 #include <string_view>
 #include <coroutine>
 
+import std;
 import fan;
 
 fan::graphics::engine_t engine;
@@ -46,7 +47,7 @@ fan::event::task_t tcp_client_test() {
 
       ssize_t error = network::error_code::ok;
       while (error == network::error_code::ok) {
-        error = co_await client.write(client_shape);
+        error = co_await client.write(std::string(client_shape));
         static constexpr f32_t fps = 144.f;
         co_await fan::co_sleep(1000.0 / fps);
       }
@@ -59,7 +60,7 @@ fan::event::task_t tcp_client_test() {
 }
 
 void split_screen(fan::graphics::line_t& splitter) {
-  auto size = engine.window.get_size();
+  fan::vec2 size = engine.window.get_size();
   f32_t mid_x = size.x / 2;
 
   splitter.set_line({mid_x, 0}, {mid_x, size.y});
@@ -72,7 +73,7 @@ void split_screen(fan::graphics::line_t& splitter) {
 
 void move_shape_based_on_input() {
   auto pos = client_shape.get_position();
-  f32_t speed = 500 * engine.delta_time;
+  f32_t speed = 500 * engine.get_delta_time();
   pos += engine.get_input_vector() * speed;
   client_shape.set_position(pos);
 }

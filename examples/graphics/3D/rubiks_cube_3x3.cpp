@@ -1,4 +1,5 @@
-#include <fan/pch.h>
+import std;
+import fan;
 
 int main() {
   loco_t loco{ {.window_size = 800} };

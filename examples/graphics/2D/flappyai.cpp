@@ -1,6 +1,7 @@
 #include <vector>
 #include <algorithm>
 
+import std;
 import fan;
 
 using namespace fan::graphics;
@@ -44,7 +45,7 @@ struct pipe_t {
       f32_t sign = i == 0 ? -1.f : 1.f;
       fan::vec2 p = fan::vec2(x_pos, gap_y + sign * (pipe_half.y + gap_half));
 
-      body[i] = pile->engine.physics_context.create_box(
+      body[i] = pile->engine.get_physics_context().create_box(
         p, pipe_half, 0.f,
         fan::physics::body_type_e::static_body,
         {.is_sensor = true, .filter = {.categoryBits = category_pipe, .maskBits = category_bird}}
@@ -90,7 +91,7 @@ struct bird_t {
   void init(fan::vec2 start) {
     randomize_weights();
 
-    body = pile->engine.physics_context.create_box(
+    body = pile->engine.get_physics_context().create_box(
       start, player_half, 0.f,
       fan::physics::body_type_e::dynamic_body,
       {.fixed_rotation = true, .filter = {.categoryBits = category_bird, .maskBits = category_pipe}}
@@ -148,7 +149,7 @@ struct bird_t {
     }
 
     bool output = nn[2][0] >= 0.f;
-    jump_cooldown = std::max(0., jump_cooldown - pile->engine.delta_time);
+    jump_cooldown = std::max(0., jump_cooldown - pile->engine.get_delta_time());
     if (output && jump_cooldown <= 0.f) {
       jump_cooldown = jump_cooldown_time;
       return true;

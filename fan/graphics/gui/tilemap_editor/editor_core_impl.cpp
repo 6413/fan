@@ -424,8 +424,8 @@ void fte_t::terrain_generator_t::render() {
       }
 
       if (gui::begin_popup_modal("Confirm Insert", gui::window_flags_always_auto_resize)) {
-        gui::text("Insert tiles into map at depth " + std::to_string((int)editor->brush.depth - shape_depths_t::max_layer_depth / 2) + "?", fan::colors::yellow);
-        gui::text("It might overwrite tiles at the depth level.", fan::colors::yellow);
+        gui::text(fan::colors::yellow, "Insert tiles into map at depth " + std::to_string((int)editor->brush.depth - shape_depths_t::max_layer_depth / 2) + "?");
+        gui::text(fan::colors::yellow, "It might overwrite tiles at the depth level.");
 
         if (gui::button("Cancel")) {
           gui::close_current_popup();
