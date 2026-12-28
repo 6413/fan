@@ -15,7 +15,7 @@
 <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
 <div id="msg"></div>
 <script>
-  var Module = { locateFile: (name, folder) => folder + name + '?v=3d409fb992fc', canvas: document.getElementById('canvas'), print: console.log, printErr: console.error };
+  var Module = { locateFile: (name, folder) => folder + name + '?v=77241ced4557', canvas: document.getElementById('canvas'), print: console.log, printErr: console.error };
   function fail(text) { var m = document.getElementById('msg'); m.textContent = text; m.style.display = 'grid'; }
   // a program with threads needs memory they share: only on https (or localhost), with the headers web_relay sends
   Module.onAbort = what => fail('The program stopped: ' + what);
@@ -64,6 +64,20 @@
   (async () => {
     if (!window.isSecureContext) return fail('This page needs https');
     fail('Loading');
+    if (!crossOriginIsolated) {
+      // once: the second time the browser has it, or won't
+      if (!navigator.serviceWorker || sessionStorage.fanIsolate) {
+        sessionStorage.removeItem('fanIsolate');
+        return fail('This browser does not let the page use threads. A private window may be why');
+      }
+      try {
+        await navigator.serviceWorker.register('isolate.js');
+        await navigator.serviceWorker.ready;
+      } catch (e) { return fail('This browser does not let the page use threads: ' + e.message); }
+      sessionStorage.fanIsolate = 1;
+      return location.reload();
+    }
+    sessionStorage.removeItem('fanIsolate');
     var adapter = navigator.gpu && await navigator.gpu.requestAdapter();
     // right after it was lost the browser may need a moment to have it again
     for (var i = 0; navigator.gpu && !adapter && sessionStorage.fanLost && i < 20; ++i) {
@@ -80,7 +94,7 @@
       Module.fanGpuError = e.error.constructor.name + ': ' + e.error.message.slice(0, 200);
     });
     var s = document.createElement('script');
-    s.src = 'index.js?v=3d409fb992fc';
+    s.src = 'index.js?v=77241ced4557';
     document.body.appendChild(s);
   })();
 </script>
