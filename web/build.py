@@ -215,12 +215,12 @@ if threads and 'static' in opts:
       // once: the second time the browser has it, or won't
       if (!navigator.serviceWorker || sessionStorage.fanIsolate) {
         sessionStorage.removeItem('fanIsolate');
-        return fail('This browser does not let the page use threads. A private window may be why');
+        return fail('This page requires threads, which are unavailable in this browser or in a private window');
       }
       try {
         await navigator.serviceWorker.register('isolate.js');
         await navigator.serviceWorker.ready;
-      } catch (e) { return fail('This browser does not let the page use threads: ' + e.message); }
+      } catch (e) { return fail('This page requires threads, which are unavailable: ' + e.message); }
       sessionStorage.fanIsolate = 1;
       return location.reload();
     }

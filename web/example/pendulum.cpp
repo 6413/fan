@@ -139,7 +139,7 @@ namespace {
 
       {
         gui::font_scope_t big(std::clamp(window.y / 14.f, 24.f, 56.f));
-        std::string say = hero.held > 0.5f ? std::format("Balanced for {:.1f} s", hero.held) : "Trying to swing up";
+        std::string say = hero.held > 0.5f ? std::format("Balanced: {:.1f} s", hero.held) : "Swinging up";
         fan::vec2 size = gui::calc_text_size(say);
         list->add_text(fan::vec2((window.x - size.x) * 0.5f, window.y - size.y * 1.8f), ink(hero.held > 0.5f ? green : grey), say.c_str());
       }
@@ -163,25 +163,25 @@ namespace {
       const float font = gui::get_font_size();
       gui::set_next_window_pos(fan::vec2(font, font), gui::cond_once);
       gui::begin("##panel", nullptr, gui::window_flags_always_auto_resize | gui::window_flags_no_title_bar);
-      gui::title("It learns while you watch", 1.3f);
-      gui::text_disabled("Nobody showed it how. The faint carts are its practice.");
+      gui::title("Double pendulum", 1.3f);
+      gui::text_disabled("Reinforcement learning, trained live in the browser");
       gui::spacing();
-      value("Practiced", practiced());
+      value("Training time", practiced());
       value("Longest balance", std::format("{:.1f} s", best));
       gui::spacing();
       fan::vec2 half((gui::get_content_region_avail().x - gui::get_style().ItemSpacing.x) * 0.5f, 0);
-      if (gui::primary_button("Drop again", half)) place_all();
+      if (gui::primary_button("Restart", half)) place_all();
       gui::same_line();
-      if (gui::button("Forget all", half)) want_forget = true;
+      if (gui::button("Reset training", half)) want_forget = true;
       gui::spacing();
-      hint("Mouse", "hold to pull the tip");
+      hint("Mouse", "pull the pendulum");
       hint("Wheel", "zoom");
       hint("Esc", "settings");
 
       if (std::exchange(want_forget, false)) gui::open_dialog("forget");
-      if (gui::begin_dialog("forget", gui::icon_e::trash, "Forget all it learned?",
-        std::format("It starts again from nothing, {} of practice will be gone.", practiced()), true)) {
-        auto answer = gui::dialog_buttons("Forget", "Keep", true, true);
+      if (gui::begin_dialog("forget", gui::icon_e::trash, "Reset training?",
+        std::format("All progress will be lost ({} of training).", practiced()), true)) {
+        auto answer = gui::dialog_buttons("Reset", "Cancel", true, true);
         if (answer == gui::dialog_answer_e::yes) {
           brain.reset(dp::task_e::swing_up, noise());
           best = 0;
