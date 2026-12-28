@@ -1,12 +1,47 @@
 # fan
 
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+A C++ library for making 2D games and desktop programs on Windows, Linux and the web.
 
-A C++ library for making 2D games and desktop programs. It draws with Vulkan, runs on Windows and Linux, and can also be built for the browser.
+![A forest at sunset, drawn with fan](https://github.com/user-attachments/assets/083bf9d6-396e-4d5e-9a5b-e73623984376)
 
-![Engine demo](https://github.com/user-attachments/assets/f37fbf05-5f37-426a-add7-cedfeb869b62)
+**[Try it in your browser](https://6413.github.io/fan/)**: a cart learns, while you watch, to balance two rods. fan draws
+the page and [the code](web/example/pendulum.cpp) is one file. Your browser needs WebGPU.
 
-## A first program
+[Example](#example) · [Building](#building) · [Made with fan](#made-with-fan) · [Guide](fan_guide.md) · [License](#license)
+
+## Features
+
+- **2D drawing** with Vulkan: sprites, shapes, particles, lighting and shadows
+- **GUI** built in: windows, buttons, text fields, tables, graphs and a text editor
+- **Physics** with Box2D: collisions, sensors, ray casts, and shapes that follow their bodies
+- **Editors** for tilemaps and particles
+- **Audio, video, networking and JSON**
+- **Runs in the browser** from the same code, with WebGPU
+
+You choose which parts to build.
+
+> fan is still changing, so a new version can break older code.
+
+## Example
+
+A circle you move with the keyboard:
+
+```cpp
+import fan;
+
+int main() {
+  fan::graphics::engine_t engine;
+  fan::vec2 position = engine.viewport_get_size() / 2.f;
+
+  engine.loop([&] {
+    // WASD moves it, 400 pixels a second
+    position += engine.get_input_vector(400.f) * engine.get_delta_time();
+    fan::graphics::circle(position, 30.f, fan::colors::aqua);
+  });
+}
+```
+
+What you draw inside the loop is there for one frame. To keep something, make it an object:
 
 ```cpp
 import fan;
@@ -27,75 +62,8 @@ int main() {
 }
 ```
 
-This opens a window with a red square in it. Sizes are half sizes, so the square is 400 pixels wide.
-
-## What's in it
-
-- **Drawing:** sprites, rectangles, circles, lines, particles and more, with depth sorting, batching and lighting
-- **GUI:** windows, buttons, text fields, tables, graphs and a text editor. It's fan's own, no other gui library is needed
-- **Physics:** 2D physics built on Box2D, with shapes that follow their bodies
-- **Images:** PNG, JPEG, WebP, GIF, BMP, TGA, PSD, HDR, PIC and PNM
-- **Audio:** plays [SAC](https://github.com/7244/SAC-container) files
-- **Also:** networking, video, JSON, 3D models and a tilemap editor
-
-Most parts can be switched off, so a small program doesn't have to build all of them.
-
-## Building
-
-You need a compiler with C++23 modules: Clang 20 or newer, a recent GCC, or Visual Studio. The build script also needs [xmake](https://xmake.io) 3.0.8 and Ninja 1.11.1, or newer.
-
-### Linux
-
-```sh
-git clone https://github.com/6413/fan.git
-cd fan
-./apt_install.sh      # system packages, only for distros that use apt
-./install.sh          # the other libraries, into third_party/fan
-./compile_main.sh     # builds the engine demo as a.exe
-```
-
-To build your own program, give its file:
-
-```sh
-./compile_main.sh --2d --release --main my_game.cpp
-```
-
-`--2d` picks the parts to build. Add `--gcc` to use GCC instead of Clang. `./compile_main.sh --help` lists the rest.
-
-### Windows
-
-Use Visual Studio, or run `./compile_main.sh --g++` in an MSYS2/MinGW shell. The libraries fan uses have to be installed separately, there is no install script for Windows yet.
-
-### Browser
-
-The same code runs in browsers that have WebGPU. See [web/README.md](web/README.md).
-
-## More examples
-
-### Moving a circle with the keyboard
-
-Shapes drawn inside the loop last for one frame.
-
-```cpp
-import fan;
-
-int main() {
-  fan::graphics::engine_t engine;
-  fan::vec2 pos = engine.viewport_get_size() / 2.f;
-
-  engine.loop([&] {
-    pos += engine.get_input_vector(400.f) * engine.get_delta_time();
-
-    // immediate shapes auto-manage lifetime and draw for one frame
-    // args: position(x, y, z), radius, color
-    fan::graphics::circle(pos, 30.f, fan::colors::aqua);
-  });
-}
-```
-
-### Physics
-
-A box falls on the ground, and a click makes it jump.
+<details>
+<summary><b>Physics:</b> a box that falls, and jumps when you click</summary>
 
 ```cpp
 import fan;
@@ -127,7 +95,10 @@ int main() {
 }
 ```
 
-### GUI and a camera that follows the player
+</details>
+
+<details>
+<summary><b>GUI and camera:</b> a window, and a camera that follows the player</summary>
 
 ```cpp
 import fan;
@@ -137,70 +108,94 @@ int main() {
   fan::graphics::sprite_t player{
     fan::vec3(0.f),
     fan::vec2(32.f),
-    "player.png"
+    "images/tire.webp"
   };
+  // the camera follows the player, 5 is how fast
+  engine.camera_set_target(player, 5.f);
 
   engine.loop([&] {
-    if (auto gui_wnd = fan::graphics::gui::window("Settings")) {
+    if (auto window = fan::graphics::gui::window("Settings")) {
       fan::graphics::gui::text("Use WASD to move.");
     }
 
-    fan::vec2 player_pos = player.get_position();
-    fan::vec2 new_player_pos = player_pos + engine.get_input_vector(300.f) * engine.get_delta_time();
-    player.set_position(new_player_pos);
-    // args: pos, dt
-    engine.camera_set_target(new_player_pos, 5.f);
+    fan::vec2 position = player.get_position();
+    position += engine.get_input_vector(300.f) * engine.get_delta_time();
+    player.set_position(position);
   });
 }
 ```
 
-There are more in [examples](examples). [fan_guide.md](fan_guide.md) goes through the library in detail.
+</details>
 
-## Sharing your program
+There are more in [examples](examples), and [fan_guide.md](fan_guide.md) explains each part.
 
-`export.py` copies your program and the images and shaders it needs into one folder:
+## Building
+
+fan uses C++23 modules, so it needs a new compiler: Clang 20, a recent GCC, or Visual Studio.
+
+### Linux
+
+You also need [xmake](https://xmake.io) 3.0.8 and Ninja 1.11.1, or newer.
+
+```sh
+git clone https://github.com/6413/fan.git
+cd fan
+./apt_install.sh    # system packages, only if your distro uses apt
+./install.sh        # other libraries, into third_party/fan
+./compile_main.sh   # builds the engine demo
+./a.exe
+```
+
+Your own program:
+
+```sh
+./compile_main.sh --2d --release --main my_game.cpp
+```
+
+`./compile_main.sh --help` lists the other options.
+
+### Windows
+
+Use Visual Studio, or run `./compile_main.sh --g++` in an MSYS2 shell. There is no install script for the libraries yet, you have to install them yourself.
+
+### Browser
+
+See [web/README.md](web/README.md).
+
+### Sharing your program
+
+This copies the program with the images and shaders it uses into one folder:
 
 ```sh
 python export.py my_game.exe my_game_folder
 ```
 
-On Windows you can also drag the exe onto `export.bat`. On Linux there is `./export.sh`. If the folder already has something in it, you are asked before it's cleared. `--force` skips the question.
+## Made with fan
 
-## Screenshots
+<table>
+  <tr>
+    <td width="50%"><img src="https://github.com/6413/fan/assets/56801084/973f2fa6-fcd7-4b6a-b66b-b92eefae9bba" alt="A side-scrolling game at night"><br>A game with lights and particles</td>
+    <td width="50%"><img src="https://github.com/user-attachments/assets/1b323519-50e4-4dd0-9012-b6b1fc18df40" alt="Particle editor"><br><a href="examples/graphics/gui/particle_editor.cpp">Particle editor</a></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="https://github.com/user-attachments/assets/623dacea-93b6-46e3-bd47-0a4b916c9aa9" alt="Tilemap editor"><br><a href="examples/graphics/gui/tilemap_editor.cpp">Tilemap editor</a></td>
+    <td width="50%"><img src="https://github.com/user-attachments/assets/fdb8ae2e-0c76-49bf-9ee4-088a1a582945" alt="A ray of light bouncing between shapes"><br>Reflecting mirrors, in the <a href="examples/engine_demos/engine_demo.cpp">engine demo</a></td>
+  </tr>
+</table>
 
-[Scenery](examples/graphics/random/scenery/main.cpp)
-
-![Scenery](https://github.com/user-attachments/assets/083bf9d6-396e-4d5e-9a5b-e73623984376)
-
-A game made with fan
-
-![Game](https://github.com/6413/fan/assets/56801084/973f2fa6-fcd7-4b6a-b66b-b92eefae9bba)
-
-Console
-
-![Console](https://github.com/user-attachments/assets/0e157c6c-7243-4828-8a94-4efe6397ebd3)
-
-![Console output](https://github.com/user-attachments/assets/fdb8ae2e-0c76-49bf-9ee4-088a1a582945)
-
-[Tilemap editor](examples/graphics/gui/tilemap_editor.cpp)
-
-![Tilemap editor](https://github.com/user-attachments/assets/623dacea-93b6-46e3-bd47-0a4b916c9aa9)
-
-[Particle editor](examples/graphics/gui/particle_editor.cpp)
-
-![Particle editor](https://github.com/user-attachments/assets/1b323519-50e4-4dd0-9012-b6b1fc18df40)
-
-![Particle editor](https://github.com/user-attachments/assets/4b7f863b-449b-433e-ba23-244acf28de07)
+The picture at the top is the [scenery example](examples/graphics/random/scenery/main.cpp).
 
 <details>
-<summary>Older versions of the tilemap editor</summary>
+<summary>Older pictures</summary>
 
+![Engine demo](https://github.com/user-attachments/assets/f37fbf05-5f37-426a-add7-cedfeb869b62)
+![Console](https://github.com/user-attachments/assets/0e157c6c-7243-4828-8a94-4efe6397ebd3)
+![Particles](https://github.com/user-attachments/assets/4b7f863b-449b-433e-ba23-244acf28de07)
 ![Older tilemap editor](https://github.com/user-attachments/assets/3d1b82d1-63d2-40d5-b3da-07821232ee0d)
-
 ![Older tilemap editor](https://github.com/6413/fan/assets/56801084/b41e7417-04fb-4d7f-be6a-2e13379cf521)
 
 </details>
 
 ## License
 
-fan is under the MIT License. Some of the libraries it uses have their own licenses, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The libraries fan uses have their own licenses.

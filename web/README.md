@@ -10,12 +10,14 @@ With `-DFAN_WEB`, `import fan;` exports only `fan.web` + `fan.graphics.gui.base`
 ./web/setup.sh                                   # emsdk 4.0.1 + libc++ std module source, once
 source third_party/fan/emsdk/emsdk_env.sh
 python3 web/build.py --release                   # web/example/main.cpp -> build/web_release
-python3 web/build.py path/to/app.cpp --release   # your app
+python3 web/build.py path/to/app.cpp --release   # your app, --fast too when it calculates a lot
 cd build/web_release && python3 -m http.server   # needs a WebGPU browser
 ```
 
 Release size of the example: wasm 623 KiB (257 KiB brotli), js 156 KiB (35 KiB), fonts 503 KiB (180 KiB).
 Serve with brotli/gzip.
+
+The [live demo](https://6413.github.io/fan/) is `web/example/pendulum.cpp`, its built page is in the branch `gh-pages`.
 
 Notes
 - emsdk is pinned to 4.0.1: newer emscripten removed `-sUSE_WEBGPU` (emdawnwebgpu port), which fan's build still uses.

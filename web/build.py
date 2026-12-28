@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # web build of fan's gui layer: em++ build of the module closure of the given roots
-# usage: python3 web/build.py [app.cpp ...] [--release] [--out=dir] [--shell=page.html] [--network] [--audio] [--threads] [--engine]
+# usage: python3 web/build.py [app.cpp ...] [--release] [--fast] [--out=dir] [--shell=page.html] [--network] [--audio] [--threads] [--engine]
 #   [--title=name] [--args="what main gets"] [--modules=dir,dir] [--include=dir,dir] [--define=A,B=1] [--data=folder@/data,...] [--jobs=n] [--ldflags="..."]
+# --fast: with --release, made to run fast instead of to be small
 # --network: fan.event and fan.network, needs web/openssl.sh once and fan's web_relay (fan.network.web_relay) to serve the page
 # --threads: std::thread, needs the page served with the headers for shared memory (web_relay sends them)
 # --audio: fan.audio.stream, needs web/opus.sh once. Includes --threads
@@ -38,7 +39,7 @@ if audio and not os.path.exists(os.path.join(web_libs, 'lib/libopus.a')): sys.ex
 if network or audio: inc.append(os.path.join(web_libs, 'include'))
 inc += [os.path.abspath(d) for d in listed('include')]
 common = ['-std=c++23', '-Wno-reserved-module-identifier', '-Wno-include-angled-in-module-purview',
-  '-Wno-deprecated-declarations', '-Wno-c++26-extensions', '-sUSE_GLFW=3', '-sUSE_WEBGPU=1'] + (['-Oz', '-flto'] if release else ['-O1', '-g2']) + (['-pthread'] if threads else []) + \
+  '-Wno-deprecated-declarations', '-Wno-c++26-extensions', '-sUSE_GLFW=3', '-sUSE_WEBGPU=1'] + ((['-O3', '-msimd128'] if 'fast' in opts else ['-Oz']) + ['-flto'] if release else ['-O1', '-g2']) + (['-pthread'] if threads else []) + \
   (['-fwasm-exceptions'] if engine else [])
 # std::jthread is behind this in emscripten's library
 experimental = ['-fexperimental-library'] if engine else []
@@ -157,7 +158,7 @@ with cf.ThreadPoolExecutor(jobs) as ex:
 
   # impls + app + plain sources
   plain = ([os.path.join(root, 'fan/web/uv_web.cpp')] if network else []) + \
-    ([os.path.join(root, 'fan/web/audio_web.cpp')] if audio else []) + (engine_plain if engine else [])
+    ([os.path.join(root, 'fan/web/audio_web.cpp')] if audio else []) + (engine_plain if engine else [os.path.join(engine_dir, 'emoji_web.cpp')])
   srcs = [(p, m) for m in deps for p in impls.get(m, [])] + [(p, None) for p in memory_profile + apps]
   def build_src(p, mod, own=None):
     o = obj(p)

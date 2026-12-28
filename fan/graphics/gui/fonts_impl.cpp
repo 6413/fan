@@ -7,7 +7,7 @@ module;
   #include <stdarg.h>
   #include <stddef.h>
   #include <stdint.h>
-  #if defined(FAN_WEB_ENGINE)
+  #if defined(FAN_WEB)
     #define STBTT_STATIC
     #define STB_TRUETYPE_IMPLEMENTATION
     #include <fan/stb/stb_truetype.h>
@@ -93,8 +93,13 @@ namespace fan::graphics::gui {
   }
 
   // how many real pixels one unit of the gui is: letters are drawn that much finer
-#if defined(FAN_WEB_ENGINE)
+#if defined(FAN_WEB)
+  #if defined(FAN_WEB_ENGINE)
   extern "C" float fan_web_content_scale();
+  #else
+  extern "C" double emscripten_get_device_pixel_ratio();
+  static f32_t fan_web_content_scale() { return (f32_t)emscripten_get_device_pixel_ratio(); }
+  #endif
   extern "C" void fan_web_draw_emojis(const unsigned char* font, unsigned int* characters, int count, int columns, int cell,
     unsigned int* to, int pitch);
   extern "C" void fan_web_draw_letters(const unsigned int* characters, int count, int columns, int width, int height, int em,
@@ -141,7 +146,7 @@ namespace fan::graphics::gui {
     int index = 0;                               // in a collection
   };
 
-#if !defined(FAN_WEB_ENGINE)
+#if !defined(FAN_WEB)
   #if !defined(_WIN32)
   // a font file of the system by how its name starts, the regular one of a family. The folders are looked through once,
   // when a text first needs it
@@ -409,7 +414,7 @@ namespace fan::graphics::gui {
 
   static const std::string& family_path(int family) { return get_font_paths()[family]; }
 
-#if !defined(FAN_WEB_ENGINE)
+#if !defined(FAN_WEB)
   static bool load_glyph(core::font_t* font, core::code_t c, core::font_glyph_t* out) {
     if (is_unseen(c)) {
       return true;
