@@ -77,7 +77,7 @@ On Windows it builds in WSL, in a copy of fan at `~/webbuild/fan`, where the scr
 `opus.sh`, `box2d.sh`) have to have run once.
 
 - Visual Studio: Tools > External Tools > Add. Title `Run in browser`, Command `C:\libs\fan\web\run.bat`, Arguments
-  `"$(ItemPath)"`. It runs the .cpp that is open. The desktop program is built as always.
+  `"$(ItemPath)"`. It runs the .cpp that is open, or the project's when none is. The desktop program is built as always.
 - Pictures and other files the program reads go into a line in its .cpp: `// web: --data=images@/data/images --release --fast`.
   The working folder is `/data`. Without `--release --fast` it builds sooner, with them it runs faster.
 - After changing one of fan's shaders run `shaders/compile.sh` first.

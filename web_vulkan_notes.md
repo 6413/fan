@@ -48,6 +48,7 @@ Status, newest last. fan's and BCOL's part is pushed, the game's own changes are
 - Done: the desktop test build, 12 of 12 tests passed.
 - Next: sound (fan.audio needs a way to play in a page). Not tried: a visible browser window, Firefox, a phone, lava and
   the shops in the page. A fresh install gets BCOL's change from its own repo (7244/BCOL).
+- Done: `Run in browser` in Visual Studio works with no file open too, it takes the project's own .cpp (web/run.sh).
 - Build: `web\run.bat C:\Users\123\Documents\GitHub\fatherload\dev\src\main.cpp`
 
 ## Pages in general (29 December 2026)

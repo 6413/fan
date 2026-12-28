@@ -1,6 +1,6 @@
 #!/bin/bash
 # builds a program as a page and shows it in the browser. On Windows web/run.bat starts this in WSL
-# usage: web/run.sh program.cpp [web/build.py options]
+# usage: web/run.sh program.cpp [web/build.py options], or a Visual Studio project in place of the .cpp
 # A line in the program can hold options of its own, its folders are seen from fan's folder:
 #   // web: --data=images@/data/images --release --fast
 # or, for a program that is not in fan, from the folder --folder names, seen from the program:
@@ -12,6 +12,18 @@ copy=${FAN_WEB_DIR:-$HOME/webbuild/fan}
 app=$1; shift
 [[ $app == ?:* ]] && app=$(wslpath -u "$app")
 app=$(realpath "$app")
+# Visual Studio gives the project when no file is open: its .cpp with a "// web:" line, or the only one that is not fan's
+if [[ $app == *.vcxproj ]]; then
+  project=$app; found=()
+  while read -r f; do
+    f=$(realpath -m "$(dirname "$project")/${f//\\//}")
+    [[ -f $f && $f != "$here"/fan/* ]] && found+=("$f")
+  done < <(grep -oP 'ClCompile Include="\K[^"$]+\.cpp(?=")' "$project")
+  with_line=$(grep -l '^// web:' "${found[@]}" /dev/null | head -1)
+  app=${with_line:-${found[0]}}
+  [[ -n $with_line || ${#found[@]} == 1 ]] || { echo "open the program's .cpp first: $project has ${#found[@]} and none has a \"// web:\" line"; exit 1; }
+  echo "running $app"
+fi
 [[ $app == *.cpp ]] || { echo "not a .cpp file: $app"; exit 1; }
 [[ -d $copy/third_party/fan/emsdk ]] || { echo "no $copy: copy fan there and run web/setup.sh, openssl.sh, opus.sh and box2d.sh in it"; exit 1; }
 
