@@ -1483,6 +1483,7 @@ co_await t.screenshot("shop");                 // look(), and saved as fan_tests
 - Build: xmake `--FAN_TEST=y`, `./compile_main.sh --test`. Visual Studio: put `<Import Project="C:\libs\fan\fan\test\fan_test.props" Condition="'$(FanTest)'=='true'" />` right before the import of `Microsoft.Cpp.targets`, then build with the environment variable `FanTest=true`. It goes to `x64\<Configuration>Test`, the normal build is untouched.
 - During a test `fan::time::now()`, `co_sleep`, delta time and gui time step 1/60 s a frame, and `fan::random` has a fixed seed. Not controlled: `std::chrono`, raw libuv timers, threads, async loading (use `t.until`). A loop that waits for `fan::time::now()` within one frame never ends.
 - `fan_settings.json` and `imgui.ini` are neither read nor written. The game's own save files are: run in a copy if that matters.
+- The test's timers run on the drawing thread. A program that runs its event loop on another thread (ECPS: the network on the main thread) then has two threads in one libuv loop: a double free that only the test has. Such a program needs the real timers in its test.
 - A test needs at least one `co_await`. Gamepad input can't be scripted yet.
 - A key pack struct in `kps_t` (`shapes_types.ixx`) must list its keys in the order `shape_add` gets them, else setters write into the wrong key (this broke `set_image` on particles).
 
