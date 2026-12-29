@@ -426,6 +426,11 @@ culling:
   engine.get_culling_stats(visible, culled)  // uint32_t& each
   engine.visualize_culling()            // draws frustum outline for debug
 
+loading screen (name, bar, text; the page's own one while it downloads looks the same):
+  engine.draw_loading("My game", "Loading pictures", 0.3f);   // draws one picture and returns, call it between the parts of loading
+  texture_pack.open_compiled("pack.ftp", [](f32_t part) { gloco()->draw_loading("My game", "Loading pictures", part * 0.7f); });
+  // only draws: no events, physics, stages or update callbacks run in it. Nothing to close, the first frame replaces it
+
 debug helpers:
   fan::graphics::aabb(min, max, thickness)
   fan::graphics::aabb(shape, depth, color, thickness)
@@ -888,6 +893,7 @@ images:
 texture packs:
   // pre-compile sprite sheets into .ftp binary for fast loading
   texture_pack.open_compiled("pack.ftp")  // call once at startup
+  texture_pack.open_compiled("pack.ftp", [](f32_t part) { /* 0 to 1, after each big picture */ });
   // images referenced in tilemaps/JSON refer to texture pack by name
 
 lighting:

@@ -975,6 +975,7 @@ public:
   void shapes_draw();
   void process_shapes();
   void process_gui();
+  void draw_engine_gui(); // log, console, settings menu, fps
   void get_vram_usage(int* total_mem_MB, int* used_MB);
 
   std::vector<std::function<void()>> draw_end_cb;
@@ -982,6 +983,10 @@ public:
   void process_render();
   bool should_close();
 
+  // Shows a loading screen, called between the parts of a program's loading. part: how much is done, 0 to 1.
+  // Only draws: no events, physics, stages or update callbacks run, so it can be called while things are half open.
+  // Called often with the same text it draws every 50 ms
+  void draw_loading(const std::string& title, const std::string& text, f32_t part);
   bool process_frame();
   bool process_frame(const std::function<void()>& cb);
   bool process_frame(const std::function<void(f32_t delta_time)>& cb);
@@ -1048,6 +1053,9 @@ public:
   // set by loop(): only then do the timer and idle handles above drive the frames. An app that calls process_frame
   // from its own thread (ECPS) leaves them alone, they would run frames on whatever thread runs the event loop
   bool runs_own_loop = false;
+  bool is_drawing_loading = false;
+  std::string loading_text;
+  fan::time::timer loading_drawn;
 
   std::function<void(f32_t delta_time)> main_loop;
   // bad, but forced

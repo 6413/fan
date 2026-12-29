@@ -6,6 +6,7 @@ export module fan.texture_pack.tp0;
 
 import std;
 
+import fan.types;
 import fan.types.vector;
 
 import fan.graphics.common_context;
@@ -124,7 +125,9 @@ export namespace fan::graphics {
     ~texture_pack_t();
 
     void open_compiled(const std::string& filename, const std::source_location& callers_path = std::source_location::current());
-    void open_compiled(const std::string& filename, fan::graphics::image_load_properties_t lp, const std::source_location& callers_path = std::source_location::current());
+    // loaded: called after each of its big pictures with how much is done, 0 to 1 (for loco_t::draw_loading)
+    void open_compiled(const std::string& filename, const std::function<void(f32_t part)>& loaded, const std::source_location& callers_path = std::source_location::current());
+    void open_compiled(const std::string& filename, fan::graphics::image_load_properties_t lp, const std::source_location& callers_path = std::source_location::current(), const std::function<void(f32_t part)>& loaded = {});
 
     pixel_data_t& get_pixel_data(fan::graphics::texture_pack::unique_t unique);
 

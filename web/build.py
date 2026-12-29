@@ -262,7 +262,7 @@ if not threads or 'static' in opts:
   page = page.replace('var Module = {', f"var Module = {{ locateFile: (name, folder) => folder + name + '?v={version}',", 1)
 if threads and 'static' in opts:
   shutil.copyfile(os.path.join(root, 'web/isolate.js'), os.path.join(out, 'isolate.js'))
-  ready = "    fail('Loading');\n"
+  ready = "    load('Loading');\n"
   if page.count(ready) != 1: sys.exit('--static: the page has no place to wait for isolate.js')
   page = page.replace(ready, ready + '''    if (!crossOriginIsolated) {
       // once: the second time the browser has it, or won't

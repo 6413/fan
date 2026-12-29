@@ -9,21 +9,44 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: #1a1a1a; }
   #canvas { display: block; outline: none; }
   #msg { position: fixed; inset: 0; display: none; place-items: center; color: #ddd; background: #1a1a1a; font: 16px sans-serif; }
+  /* only the download, fan can't draw before it is there. Looks as loco_t::draw_loading, which goes on from here */
+  #loading { --u: max(1px, 100vh / 900); position: fixed; inset: 0; color: #ddd; background: #1a1a1a; font: calc(14 * var(--u)) system-ui, sans-serif; }
+  #loading > * { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); white-space: nowrap; }
+  #loading b { margin-top: calc(-36 * var(--u)); font-size: calc(30 * var(--u)); font-weight: 400; color: #fff; }
+  #loading span { margin-top: calc(26 * var(--u)); }
+  #loading i { width: min(320 * var(--u), 70vw); height: calc(6 * var(--u)); border-radius: calc(3 * var(--u)); background: #333; overflow: hidden; }
+  #loading u { display: block; width: 0; height: 100%; border-radius: inherit; background: #5b9dff; transition: width .15s; }
+  #loading.busy u { width: 30%; animation: busy 1.1s ease-in-out infinite alternate; }
+  @keyframes busy { to { transform: translateX(233%); } }
 </style>
 </head>
 <body>
 <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<div id="loading"><b></b><i><u></u></i><span></span></div>
 <div id="msg"></div>
 <script>
   var Module = { canvas: document.getElementById('canvas'), print: console.log, printErr: console.error };
   function fail(text) { var m = document.getElementById('msg'); m.textContent = text; m.style.display = 'grid'; }
+  // Until the program has drawn: what the page waits for, and how much of it is there (0 to 1) when that is known
+  var loading = document.getElementById('loading');
+  loading.querySelector('b').textContent = document.title;
+  function load(text, part) {
+    loading.querySelector('span').textContent = text;
+    loading.className = part === undefined ? 'busy' : '';
+    loading.querySelector('u').style.width = part === undefined ? '' : 100 * part + '%';
+  }
+  function loaded() { loading.style.display = 'none'; }
   // a program with threads needs memory they share: only on https (or localhost), with the headers web_relay sends
   Module.onAbort = what => fail('The program stopped: ' + what);
   Module.setStatus = text => {
     var part = text.match(/\((\d+)\/(\d+)\)/);
-    if (part) fail('Loading ' + Math.floor(100 * part[1] / part[2]) + ' %');
+    if (part) load((part[1] / 1e6).toFixed(1) + ' of ' + (part[2] / 1e6).toFixed(1) + ' MB', part[1] / part[2]);
   };
-  Module.onRuntimeInitialized = () => document.getElementById('msg').style.display = 'none';
+  Module.onRuntimeInitialized = () => {
+    if (!Module.fanCameWithPage) return loaded(); // a page without --engine draws right away
+    load('Starting');
+    var wait = setInterval(() => { if (Module.fanFrames) { clearInterval(wait); loaded(); } }, 30);
+  };
   // The browser can lose the graphics card: its driver started over, or a game took all of its memory. Nothing made on
   // it is left then and the canvas stays black, so the page starts again. Not by itself while it shares a screen, that
   // would end, nor when it keeps happening
@@ -63,7 +86,7 @@
   }, 1000);
   (async () => {
     if (!window.isSecureContext) return fail('This page needs https');
-    fail('Loading');
+    load('Loading');
     var adapter = navigator.gpu && await navigator.gpu.requestAdapter();
     // right after it was lost the browser may need a moment to have it again
     for (var i = 0; navigator.gpu && !adapter && sessionStorage.fanLost && i < 20; ++i) {

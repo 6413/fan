@@ -1718,12 +1718,9 @@ void loco_t::process_shapes() {
   }
 }
 
-void loco_t::process_gui() {
-  using namespace fan::graphics;
-  timing.gui_draw_timer.start();
+void loco_t::draw_engine_gui() {
 #if defined(FAN_GUI)
-  ::gui::process_frame();
-
+  using namespace fan::graphics;
   if (auto h = ::gui::hud("##text_logger")) {
     gui.text_logger.render();
   }
@@ -1865,6 +1862,15 @@ void loco_t::process_gui() {
 
     ::gui::pop_font();
   }
+#endif
+}
+
+void loco_t::process_gui() {
+  timing.gui_draw_timer.start();
+#if defined(FAN_GUI)
+  ::gui::process_frame();
+
+  if (!is_drawing_loading) { draw_engine_gui(); }
 
   ::gui::enforce_topmost();
 
@@ -1998,6 +2004,56 @@ bool loco_t::should_close() {
   return window.should_close();
 }
 
+
+void loco_t::draw_loading(const std::string& title, const std::string& text, f32_t part) {
+#if defined(FAN_GUI)
+  // each picture waits for the screen's refresh: with one for every small part the loading itself took longer
+  if (text == loading_text && loading_drawn.millis() < 50) { return; }
+  loading_text = text;
+  window.handle_events();
+  if (should_close()) { return; }
+
+  if (gui.font_future.valid()) {
+    gui.font_future.get();
+    gui.font_future = {};
+  }
+
+  ::gui::new_frame();
+  // process_render closes it
+  ::gui::begin("##global_renderer", nullptr, ::gui::window_flags_no_saved_settings | ::gui::window_flags_no_background |
+    ::gui::window_flags_no_title_bar | ::gui::window_flags_no_inputs);
+
+  // looks as the page's own screen while it downloads (web/shell.html), so that one goes on as the other
+  fan::vec2 size = window.get_size();
+  fan::vec2 center = size / 2;
+  f32_t unit = std::max(size.y / 900, 1.f);
+  auto* dl = ::gui::get_foreground_draw_list();
+  auto rgb = [](std::uint32_t c) { return ::gui::screen_color(c).get_gui_color(); };
+  auto draw_text = [&](const std::string& str, f32_t y, f32_t pixels, std::uint32_t color) {
+    auto* font = ::gui::get_font(pixels);
+    fan::vec2 text_size = font->calc_text_size_a(pixels, std::numeric_limits<f32_t>::max(), 0, str.c_str());
+    dl->add_text(font, pixels, center + fan::vec2(0, y) - text_size / 2, rgb(color), str.c_str());
+  };
+  dl->add_rect_filled(fan::vec2(0), size, rgb(0x1a1a1a));
+  draw_text(title, -36 * unit, 30 * unit, 0xffffff);
+  draw_text(text, 26 * unit, 14 * unit, 0xdddddd);
+  fan::vec2 half(std::min(160 * unit, size.x * 0.35f), 3 * unit);
+  fan::vec2 from = center - half, to = center + half;
+  dl->add_rect_filled(from, to, rgb(0x333333), half.y);
+  part = std::clamp(part, 0.f, 1.f);
+  if (part > 0) {
+    dl->add_rect_filled(from, fan::vec2(from.x + std::max(half.x * 2 * part, half.y * 2), to.y), rgb(0x5b9dff), half.y);
+  }
+
+  // over the shapes that are there already
+  bool shapes_top = std::exchange(renderer_state.render_shapes_top, false);
+  is_drawing_loading = true;
+  process_render();
+  is_drawing_loading = false;
+  loading_drawn.start();
+  renderer_state.render_shapes_top = shapes_top;
+#endif
+}
 
 bool loco_t::process_frame() {
   return process_frame([](f32_t) { });

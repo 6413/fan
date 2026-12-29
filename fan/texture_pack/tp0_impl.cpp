@@ -484,7 +484,11 @@ namespace fan::graphics {
     open_compiled(filename, fan::graphics::image_presets::pixel_art(), callers_path);
   }
 
-  void texture_pack_t::open_compiled(const std::string& filename, fan::graphics::image_load_properties_t lp, const std::source_location& callers_path) {
+  void texture_pack_t::open_compiled(const std::string& filename, const std::function<void(f32_t part)>& loaded, const std::source_location& callers_path) {
+    open_compiled(filename, fan::graphics::image_presets::pixel_art(), callers_path, loaded);
+  }
+
+  void texture_pack_t::open_compiled(const std::string& filename, fan::graphics::image_load_properties_t lp, const std::source_location& callers_path, const std::function<void(f32_t part)>& loaded) {
     auto* s = static_cast<tp_runtime_state_t*>(internal_state);
 
     std::error_code ec;
@@ -554,6 +558,7 @@ namespace fan::graphics {
       fan::string_read_data<std::uint32_t>(in, offset);
       fan::string_read_data<std::uint32_t>(in, offset);
       fan::string_read_data<std::uint32_t>(in, offset);
+      if (loaded) { loaded(f32_t(i + 1) / pack_list_size); }
     }
   }
 

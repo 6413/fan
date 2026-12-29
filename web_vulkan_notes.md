@@ -55,6 +55,16 @@ Status, newest last. All of it is pushed: fan, BCOL and the game.
 - Done: the desktop tests with this, fan 25 of 25, Fatherload 12 of 12.
 - Done: `Run in browser` while an earlier window still serves the page: the second window waits until the browser is open, then
   closes after 5 s (web/serve.py). Before, it closed at once and may have taken the browser with it.
+- Decided by the user: fan draws the loading screen, the page only the download (nothing of fan is there before that).
+- Done: `loco_t::draw_loading(title, text, part)` draws one picture between the parts of loading, on the desktop too. It runs no
+  events, physics, stages or callbacks. `texture_pack.open_compiled(name, [](f32_t part) {...})` tells how far it is. The
+  game calls both in engine::open and main.cpp. web/shell.html has the same look and goes away at fan's first picture.
+- Measured in the page: fan's first picture 0.1 s after the download, the bar follows the 35 big pictures of TexturePack.
+  Drawn every 50 ms at most: each one waits for the screen's refresh.
+- Done: desktop tests with this, fan 25 of 25, Fatherload 12 of 12, normal Fatherload build. How to use it: fan_guide.md,
+  "loading screen". Not looked at: the loading screen in the desktop window, a visible browser.
+  Pushed: fan and the game.
+- ECPS step 1, the saved server list, is written and builds: Documents/ecps_notes.md.
 - Build: `web\run.bat C:\Users\123\Documents\GitHub\fatherload\dev\src\main.cpp`
 
 ## Pages in general (29 December 2026)
