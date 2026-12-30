@@ -57,7 +57,15 @@ EM_JS(void, fan_web_js_capture_open, (int id, int camera, const char* device, in
   // Chrome on Windows waits too long between two pictures of a screen: asked for 60 a second it brought 32, asked for 120
   // 56 (measured, a 4K screen). So it is asked for more, and what comes too early is left out here. The last one waits
   // for its turn: when the screen stands still after it, no other comes
-  const ask = !camera && navigator.userAgent.includes('Windows') && navigator.userAgent.includes('Chrome/') ? Math.max(fps, Math.min(fps * 2, 120)) : fps;
+  const asked = fps => !camera && navigator.userAgent.includes('Windows') && navigator.userAgent.includes('Chrome/') ? Math.max(fps, Math.min(fps * 2, 120)) : fps;
+  let ask = asked(fps);
+  // another framerate was picked while it is shared: it kept the one it was opened with
+  c.pace = wanted => {
+    if (wanted == fps || camera) return;
+    fps = wanted;
+    ask = asked(fps);
+    c.stream?.getVideoTracks()[0]?.applyConstraints({ frameRate: { ideal: ask, max: ask } }).catch(() => {});
+  };
   let due = 0, early = null, timer = 0;
   const came = frame => {
     early?.close();
@@ -231,6 +239,7 @@ EM_JS(void, fan_web_js_encode, (int id, int keyframe, int configure, int codec, 
   }
   if (configure) {
     c.wanted = { codec, width, height, bitrate, fps, constant, software };
+    c.pace(fps);
     if (!c.configuring) {
       c.configuring = (async () => {
         while (c.wanted) {
@@ -241,18 +250,25 @@ EM_JS(void, fan_web_js_encode, (int id, int keyframe, int configure, int codec, 
           let chosen;
           for (const hardware of w.software ? ['prefer-software'] : ['prefer-hardware', 'no-preference']) {
             for (const string of strings) {
-              const config = { codec: string, width: w.width & ~1, height: w.height & ~1, bitrate: w.bitrate, framerate: w.fps,
-                latencyMode: 'realtime', bitrateMode: w.constant ? 'constant' : 'variable', hardwareAcceleration: hardware };
+              const config = { codec: string, width: w.width & ~1, height: w.height & ~1, latencyMode: 'realtime', bitrateMode: w.constant ? 'constant' : 'variable', hardwareAcceleration: hardware };
               if (string.startsWith('avc1')) config.avc = { format: 'annexb' };
               if (string.startsWith('hev1')) config.hevc = { format: 'annexb' };
               // only the asked for codec is worth another round without the graphics card
               if (hardware == 'prefer-hardware' && w.codec && string.startsWith('avc1')) continue;
-              try {
-                if ((await VideoEncoder.isConfigSupported(config)).supported) {
-                  chosen = config;
-                  break;
-                }
-              } catch {}
+              // Chrome on Windows gives the graphics card's encoder up to 120 fps at 1080p and only 30 above that, and then
+              // the processor's, far too slow for a share. The card's takes more pictures than it was told of (measured, 144 a
+              // second told 30): it is told less. It spends bitrate / framerate on each picture, so the bitrate goes down with it
+              for (const rate of [w.fps, ...(hardware == 'prefer-hardware' ? [120, 60, 30].filter(r => r < w.fps) : [])]) {
+                config.framerate = rate;
+                config.bitrate = Math.round(w.bitrate * rate / w.fps);
+                try {
+                  if ((await VideoEncoder.isConfigSupported(config)).supported) {
+                    chosen = config;
+                    break;
+                  }
+                } catch {}
+              }
+              if (chosen) break;
             }
             if (chosen) break;
           }
@@ -263,6 +279,7 @@ EM_JS(void, fan_web_js_encode, (int id, int keyframe, int configure, int codec, 
           if (!c.encoder || c.encoder.state == 'closed') {
             c.encoder = new VideoEncoder({
               output: chunk => {
+                c.behind = 0;
                 const data = _malloc(chunk.byteLength);
                 chunk.copyTo(new Uint8Array(wasmMemory.buffer, data, chunk.byteLength));
                 _fan_web_encoded(id, data, chunk.byteLength, chunk.type == 'key', chunk.timestamp);
@@ -275,7 +292,8 @@ EM_JS(void, fan_web_js_encode, (int id, int keyframe, int configure, int codec, 
           c.encoder.configure(chosen);
           c.config = chosen;
           c.key = c.key || !same;
-          const name = stringToNewUTF8(chosen.codec.startsWith('av01') ? 'av1' : chosen.codec.startsWith('hev1') ? 'hevc' : 'h264');
+          const name = stringToNewUTF8((chosen.codec.startsWith('av01') ? 'av1' : chosen.codec.startsWith('hev1') ? 'hevc' : 'h264') +
+            (chosen.hardwareAcceleration == 'prefer-hardware' ? '_gpu' : ''));
           _fan_web_encoder_named(id, name);
           _free(name);
         }
@@ -287,8 +305,19 @@ EM_JS(void, fan_web_js_encode, (int id, int keyframe, int configure, int codec, 
     c.key = true;
     return;
   }
-  if (c.encoder.encodeQueueSize > 4 && !keyframe) {
+  // A keyframe goes in a bit longer: after it a still screen may bring no other picture
+  if (c.encoder.encodeQueueSize > (keyframe ? 8 : 4)) {
+    c.key = c.key || !!keyframe;
     ++c.count.full;
+    c.behind = c.behind || performance.now();
+    // The browser's encoder can stop without an error, the share stood still for good then: a new one is opened
+    if (performance.now() - c.behind > 2000) {
+      console.warn('video encoder: nothing came out of it for 2 s, opening it again');
+      c.behind = 0;
+      c.key = true;
+      c.encoder.close();
+      _fan_web_encoder_failed(id);
+    }
     return;
   }
   // the same picture again (a still screen, asked for a keyframe) needs a time of its own
@@ -308,7 +337,8 @@ EM_JS(void, fan_web_js_encode, (int id, int keyframe, int configure, int codec, 
   if (now - n.at > 1000) {
     const each = x => Math.round(x * 1000 / (now - n.at));
     Module['fanShare'] = { at: now, text: c.frame.displayWidth + 'x' + c.frame.displayHeight + ' to ' + c.config.width + 'x' + c.config.height + ', ' +
-      each(n.came) + ' pictures/s came, ' + each(n.sent) + ' sent, ' + each(n.full) + ' left out (encoder behind), slowest ' + n.slowest.toFixed(1) +
+      each(n.came) + ' pictures/s came, ' + each(n.sent) + ' sent, ' + each(n.full) + ' left out (encoder behind), ' +
+      (c.config.hardwareAcceleration == 'prefer-hardware' ? 'graphics card' : 'any encoder') + ' told ' + c.config.framerate + ' fps, slowest ' + n.slowest.toFixed(1) +
       ' ms, brightness ' + (c.bright ? 'of an HDR screen, corrected' : c.correct ? 'by the setting' : 'as it came') };
     c.count = { came: 0, sent: 0, full: 0, slowest: 0, at: now };
   }
@@ -515,22 +545,23 @@ namespace fan::graphics {
     if (update) {
       encoder_.active_bitrate_ = config_.bitrate;
     }
+    int fps = std::max(config_.frame_rate, 1);
     int bitrate = encoder_.active_bitrate_ > 0 ? (int)encoder_.active_bitrate_ : config_.bitrate;
     bool failed = std::exchange(s.encoder_failed, false);
     bool configure = failed || (update & ~codec_update_e::scaling_quality) || s.codec != config_.codec || s.configured_width != width ||
-      s.configured_height != height || s.bitrate != bitrate || s.fps != config_.frame_rate;
+      s.configured_height != height || s.bitrate != bitrate || s.fps != fps;
     if (configure) {
       s.codec = config_.codec;
       s.configured_width = width;
       s.configured_height = height;
       s.bitrate = bitrate;
-      s.fps = config_.frame_rate;
+      s.fps = fps;
       encoder_.active_bitrate_ = bitrate;
     }
     int id = s.id;
     lock.unlock();
     on_page([id, configure, keyframe = (bool)(flags & codec_update_e::force_keyframe), codec = (int)config_.codec, width, height, bitrate,
-      fps = config_.frame_rate, constant = config_.rate_control == codec_config_t::CBR, software = config_.software_only] {
+      fps, constant = config_.rate_control == codec_config_t::CBR, software = config_.software_only] {
       fan_web_js_encode(id, keyframe, configure, codec, width, height, bitrate, fps, constant, software);
     }, false);
     lock.lock();

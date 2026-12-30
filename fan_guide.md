@@ -1498,4 +1498,5 @@ co_await t.screenshot("shop");                 // look(), and saved as fan_tests
 - A Vulkan call fan did not use before has to be added to `fan/web/vulkan/vulkan_web.cpp`, else the page does not link.
 - Tell Vulkan what was written to mapped memory (`vmaFlushAllocation`), or ask for coherent memory. The page sends exactly that.
 - A shader may pick `textures[...]` only by a push constant or by `instance_texture_ids`, and may not use subgroups: a browser has neither.
+- A browser's video encoder on the graphics card has a framerate limit (Chrome on Windows: 120 at 1080p, 30 above) and `no-preference` falls to the processor without a word. Tell it a lower `framerate`, scale `bitrate` with it, and give it all pictures (`fan_web_js_encode`).
 - `size_t` and `uintptr_t` have 32 bits there: pass a `std::size_t&` where one is wanted, not a `std::uint64_t&`.

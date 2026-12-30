@@ -20264,7 +20264,7 @@ static ma_result ma_context_get_device_info_from_IAudioClient__wasapi(ma_context
                     ma_channel_map_init_standard(ma_standard_channel_map_microsoft, defaultChannelMap, ma_countof(defaultChannelMap), channels);
 
                     MA_ZERO_OBJECT(&wf);
-                    wf.Format.cbSize     = sizeof(wf);
+                    wf.Format.cbSize     = sizeof(wf) - sizeof(wf.Format); /* what follows Format, Windows read past the end with all of it */
                     wf.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
                     wf.Format.nChannels  = (WORD)channels;
                     wf.dwChannelMask     = ma_channel_map_to_channel_mask__win32(defaultChannelMap, channels);
@@ -23355,7 +23355,7 @@ static ma_result ma_config_to_WAVEFORMATEXTENSIBLE(ma_format format, ma_uint32 c
     }
 
     MA_ZERO_OBJECT(pWF);
-    pWF->Format.cbSize               = sizeof(*pWF);
+    pWF->Format.cbSize               = sizeof(*pWF) - sizeof(pWF->Format); /* what follows Format, Windows read past the end with all of it */
     pWF->Format.wFormatTag           = WAVE_FORMAT_EXTENSIBLE;
     pWF->Format.nChannels            = (WORD)channels;
     pWF->Format.nSamplesPerSec       = (DWORD)sampleRate;
@@ -24391,7 +24391,7 @@ static ma_result ma_formats_flags_to_WAVEFORMATEX__winmm(DWORD dwFormats, WORD c
     MA_ASSERT(pWF != NULL);
 
     MA_ZERO_OBJECT(pWF);
-    pWF->cbSize     = sizeof(*pWF);
+    pWF->cbSize     = 0; /* nothing follows it */
     pWF->wFormatTag = WAVE_FORMAT_PCM;
     pWF->nChannels  = (WORD)channels;
     if (pWF->nChannels > 2) {

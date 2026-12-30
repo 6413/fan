@@ -48,7 +48,8 @@ EM_JS(char*, fan_web_js_audio_debug, (int context), {
 // sound may start only after the person did something on the page
 EM_JS(void, fan_web_js_audio_unlock, (int context), {
   const audio = emscriptenGetAudioObject(context);
-  const resume = () => audio.state == 'suspended' && audio.resume();
+  // not only 'suspended': an iPhone's is 'interrupted' after a call
+  const resume = () => audio.state != 'running' && audio.state != 'closed' && audio.resume().catch(() => {});
   audio.addEventListener('statechange', () => (Module.fanAudioLog ??= []).push([performance.now(), 'the browser sound is ' + audio.state]));
   for (const event of ['pointerdown', 'pointerup', 'keydown', 'touchend']) {
     document.addEventListener(event, resume, true);
@@ -61,9 +62,54 @@ EM_JS(void, fan_web_js_audio_sink, (int context, const char* id), {
   const log = Module.fanAudioLog ??= [];
   // The browser knows the outputs by their id only once the page has a microphone: a picked one is refused until then,
   // so it is asked for again when one opens
-  const set = Module.fanSetSink = () => audio.setSinkId && (audio.sinkId || '') != wanted && audio.setSinkId(wanted).then(() => log.push([performance.now(), 'output changed to ' + (wanted ? 'the picked one' : 'the default')]))
-      .catch(e => log.push([performance.now(), 'output not changed: ' + e.message]));
+  const set = Module.fanSetSink = () => {
+    // a picked one that is unplugged: the default until it is back. The ids are empty while the browser doesn't tell them
+    const outputs = (Module.fanAudioDevices?.list ?? []).filter(d => d.kind == 'audiooutput' && d.deviceId);
+    const to = wanted && outputs.length && !outputs.some(d => d.deviceId == wanted) ? '' : wanted;
+    if (audio.setSinkId && (audio.sinkId || '') != to) {
+      audio.setSinkId(to).then(() => {
+        log.push([performance.now(), 'output changed to ' + (to ? 'the picked one' : wanted ? 'the default, the picked one is gone' : 'the default')]);
+        audio.state == 'running' || audio.resume().catch(() => {}); // losing its device may have stopped it
+      }).catch(e => log.push([performance.now(), 'output not changed: ' + e.message]));
+    }
+  };
   set();
+});
+// Firefox refuses a microphone that isn't at the page's 48 kHz (its bug 1674892). Then it is taken at its own rate by a second
+// context and brought to 48 kHz here, on the main thread: a slow frame can be heard, better than no microphone
+EM_JS(void, fan_web_js_mic_slow, (), {
+  Module.fanMicSlow = (mic, stream, slot, generation) => {
+    const own = mic.own = new AudioContext();
+    const source = own.createMediaStreamSource(stream);
+    const node = own.createScriptProcessor(1024, 2, 2);
+    const step = own.sampleRate / 48000;
+    const most = Math.ceil(1024 / step) + 2;
+    const buffer = mic.buffer = _malloc(most * 8);
+    let at = 0; // of the next frame, counted from the last one of the block before
+    let last = [0, 0];
+    node.onaudioprocess = e => {
+      if (mic.closed) return;
+      const sides = [e.inputBuffer.getChannelData(0), e.inputBuffer.getChannelData(1)];
+      const length = sides[0].length;
+      let count = 0;
+      for (; at < length && count < most; at += step, ++count) {
+        const i = Math.floor(at);
+        const part = at - i;
+        for (let c = 0; c < 2; ++c) {
+          const from = i ? sides[c][i - 1] : last[c];
+          HEAPF32[(buffer >> 2) + count * 2 + c] = from + (sides[c][i] - from) * part;
+        }
+      }
+      at -= length;
+      last = [sides[0][length - 1], sides[1][length - 1]];
+      _fan_web_mic_samples(slot, generation, buffer, count);
+    };
+    source.connect(node);
+    node.connect(own.destination); // it runs only when connected, and gives out silence
+    own.resume().catch(() => {});
+    (Module.fanAudioLog ??= []).push([performance.now(), 'microphone at ' + own.sampleRate + ' Hz, brought to 48000 by the page']);
+    return source;
+  };
 });
 // fan has its own noise suppression, echo cancelling and gain: the browser's would work against them
 EM_JS(void, fan_web_js_mic_open, (int context, int node, int slot, int generation, const char* id), {
@@ -90,8 +136,14 @@ EM_JS(void, fan_web_js_mic_open, (int context, int node, int slot, int generatio
       return;
     }
     mic.stream = stream;
-    mic.source = audio.createMediaStreamSource(stream);
-    mic.source.connect(target);
+    try {
+      mic.source = audio.createMediaStreamSource(stream);
+      mic.source.connect(target);
+    }
+    catch (e) {
+      if (e.name != 'NotSupportedError') throw e;
+      mic.source = Module.fanMicSlow(mic, stream, slot, generation);
+    }
     const track = stream.getAudioTracks()[0];
     const log = Module.fanAudioLog ??= [];
     log.push([performance.now(), 'microphone open' + (track.muted ? ', MUTED' : '')]);
@@ -130,7 +182,10 @@ EM_JS(void, fan_web_js_mic_close, (int slot), {
   const mic = Module.fanMics?.[slot];
   if (mic) {
     delete Module.fanMics[slot];
+    mic.closed = true;
     mic.source?.disconnect();
+    mic.own?.close();
+    mic.buffer && _free(mic.buffer);
     mic.stream?.getTracks().forEach(t => { t.onended = null; t.stop(); });
   }
 });
@@ -417,6 +472,7 @@ namespace fan::web_audio {
       return false;
     }
     fan_web_js_audio_unlock(context);
+    fan_web_js_mic_slow();
     std::free(fan_web_js_audio_device(false, 0, 0)); // the browser answers later: the list is there when it is asked for
     std::thread(run).detach();
     emscripten_start_wasm_audio_worklet_thread_async(context, worklet_stack, sizeof(worklet_stack), [](EMSCRIPTEN_WEBAUDIO_T context, bool ok, void*) {
@@ -567,6 +623,26 @@ extern "C" EMSCRIPTEN_KEEPALIVE void fan_web_mic_failed(int slot, int generation
   if (d.used && d.generation == generation && d.failed) {
     d.failed(d.user, reason);
   }
+}
+
+// from fan_web_js_mic_slow, 48 kHz stereo. The audio thread writes nothing then, no source is connected to its node
+extern "C" EMSCRIPTEN_KEEPALIVE void fan_web_mic_samples(int slot, int generation, const float* samples, int frames) {
+  using namespace fan::web_audio;
+  auto& d = devices[slot];
+  if (!d.used || !d.microphone || d.generation != generation) {
+    return;
+  }
+  std::uint32_t at = d.written.load(std::memory_order_relaxed);
+  if (ring_frames - (at - d.read.load(std::memory_order_acquire)) < (std::uint32_t)frames) {
+    d.skipped.fetch_add(1, std::memory_order_relaxed);
+    return;
+  }
+  for (int i = 0; i < frames; ++i) {
+    std::memcpy(d.ring + ((at + i) % ring_frames) * channels, samples + i * channels, channels * sizeof(float));
+  }
+  d.written.store(at + frames, std::memory_order_release);
+  recorded.fetch_add(frames, std::memory_order_relaxed);
+  wake();
 }
 
 #else
