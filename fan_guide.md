@@ -87,6 +87,7 @@ engine properties / lifecycle:
   props.window_flags = fan::window_t::flags::hidden;  // window never shown (headless runs, tests)
   // the flag taken away: shown with the next frame. window.hide() hides it again, the program draws on
   // Linux: a hidden window gives no picture to the desktop (Wayland forbids it before the window is shown)
+  // Wayland: a program can't place its window. On KDE window.take_place_of(process) before showing it puts it where that process' window is
   engine.set_target_fps(60)                 // 0 = unlimited (idle mode)
   engine.set_vsync(bool)
   engine.set_window_name(str)

@@ -463,6 +463,12 @@ export namespace fan {
     // the window has the keyboard focus (false while another program is in front)
     bool is_focused();
     bool is_wayland() const;
+    // Wayland opens a window where the desktop likes. KDE's window manager can be asked to put this one, once it shows,
+    // where the window of another process is: the same screen, desktop, place and size, and the focus stays where it
+    // was. Called before the window is shown, end_take_place a few seconds after. False on every other desktop
+    bool can_take_place() const;
+    bool take_place_of(int process);
+    void end_take_place();
     // the screen's refresh rate (draws a second) the window is on. Wayland doesn't tell where a window is: the
     // fastest screen there, so pacing to it never shows a frame late
     int get_refresh_rate();

@@ -33,6 +33,10 @@ module;
 #if defined(fan_platform_unix)
   #include <stdio.h> // popen
   #include <X11/Xlib.h>
+  #if defined(__HAVE_WAYLAND)
+    #include <dbus/dbus.h>
+    #include <unistd.h>
+  #endif
 #endif
 
 #endif
@@ -1279,6 +1283,164 @@ namespace fan {
     return false;
   #endif
   }
+
+#if defined(fan_platform_unix) && defined(__HAVE_WAYLAND)
+  // KWin runs a small script given to it over D-Bus, that is its way to move windows from outside
+  namespace kwin {
+    // a connection of its own: the screen capture uses the shared one in another thread
+    struct bus_t {
+      DBusConnection* bus = dbus_bus_get_private(DBUS_BUS_SESSION, nullptr);
+      bus_t() {
+        if (bus) {
+          dbus_connection_set_exit_on_disconnect(bus, FALSE);
+        }
+      }
+      bus_t(const bus_t&) = delete;
+      bus_t& operator=(const bus_t&) = delete;
+      ~bus_t() {
+        if (bus) {
+          dbus_connection_close(bus);
+          dbus_connection_unref(bus);
+        }
+      }
+      // the number it answers with (0 without one), nothing when it did not work
+      std::optional<int> call(const std::string& path, const char* interface, const char* method, std::initializer_list<std::string> texts = {}, const char* to = "org.kde.KWin") {
+        if (!bus) {
+          return {};
+        }
+        DBusMessage* message = dbus_message_new_method_call(to, path.c_str(), interface, method);
+        if (!message) {
+          return {};
+        }
+        dbus_message_set_auto_start(message, FALSE);
+        DBusMessageIter in;
+        dbus_message_iter_init_append(message, &in);
+        for (const std::string& text : texts) {
+          const char* p = text.c_str();
+          dbus_message_iter_append_basic(&in, DBUS_TYPE_STRING, &p);
+        }
+        DBusMessage* answer = dbus_connection_send_with_reply_and_block(bus, message, 500, nullptr);
+        dbus_message_unref(message);
+        if (!answer) {
+          return {};
+        }
+        int number = 0;
+        DBusMessageIter out;
+        if (dbus_message_iter_init(answer, &out)) {
+          if (int type = dbus_message_iter_get_arg_type(&out); type == DBUS_TYPE_INT32) {
+            dbus_int32_t value = 0;
+            dbus_message_iter_get_basic(&out, &value);
+            number = value;
+          }
+          else if (type == DBUS_TYPE_BOOLEAN) {
+            dbus_bool_t value = FALSE;
+            dbus_message_iter_get_basic(&out, &value);
+            number = value;
+          }
+        }
+        dbus_message_unref(answer);
+        return number;
+      }
+    };
+    static std::string script_name() {
+      return "fan_window_place_" + std::to_string(getpid());
+    }
+    // KDE 6 and 5 name things differently
+    static constexpr const char* script = R"((function () {
+  const six = typeof workspace.windowList === 'function';
+  const all = () => Array.from(six ? workspace.windowList() : workspace.clientList());
+  const active = () => six ? workspace.activeWindow : workspace.activeClient;
+  const activate = w => { if (six) workspace.activeWindow = w; else workspace.activeClient = w; };
+  const added = six ? workspace.windowAdded : workspace.clientAdded;
+  const activated = six ? workspace.windowActivated : workspace.clientActivated;
+  const is_new = w => w && w.pid === new_process && w.normalWindow;
+  const old = all().find(w => w.pid === old_process && w.normalWindow);
+  if (!old) return;
+  const near = (a, b) => Math.abs(a - b) < 2;
+  const g = old.frameGeometry, area = workspace.clientArea(KWin.MaximizeArea, old);
+  const place = { x: g.x, y: g.y, width: g.width, height: g.height };
+  const maximized = near(g.x, area.x) && near(g.y, area.y) && near(g.width, area.width) && near(g.height, area.height);
+  const full = old.fullScreen, minimized = old.minimized;
+  const screen = six ? old.output : old.screen, desktops = six ? old.desktops : old.desktop;
+  // had another window the focus, it keeps it
+  let other = active();
+  if (other && (other.pid === old_process || other.pid === new_process)) other = null;
+  const give_back = w => {
+    if (!other || !is_new(w)) return;
+    const back = other;
+    other = null;
+    activate(back);
+  };
+  let done = false;
+  const put = w => {
+    if (done || !is_new(w)) return;
+    done = true;
+    if (six) w.desktops = desktops; else w.desktop = desktops;
+    if ((six ? w.output : w.screen) !== screen) workspace.sendClientToScreen(w, screen);
+    if (full) w.fullScreen = true;
+    else if (maximized) w.setMaximize(true, true);
+    else {
+      w.setMaximize(false, false);
+      w.frameGeometry = place;
+    }
+    if (minimized) w.minimized = true;
+    give_back(active());
+  };
+  added.connect(put);
+  activated.connect(give_back);
+  all().forEach(put);
+})();
+)";
+  }
+
+  bool window_t::can_take_place() const {
+    if (!is_wayland()) {
+      return false;
+    }
+    static const bool there = kwin::bus_t().call("/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", {"org.kde.KWin"},
+      "org.freedesktop.DBus").value_or(0) != 0;
+    return there;
+  }
+
+  bool window_t::take_place_of(int process) {
+    if (process <= 0 || !can_take_place()) {
+      return false;
+    }
+    const char* folder = std::getenv("XDG_RUNTIME_DIR");
+    if (!folder || !*folder) {
+      return false;
+    }
+    std::string name = kwin::script_name(), file = std::string(folder) + "/" + name + ".js";
+    {
+      std::ofstream out(file, std::ios::trunc);
+      out << "const old_process = " << process << ", new_process = " << getpid() << ";\n" << kwin::script;
+      out.close();
+      if (!out) {
+        return false;
+      }
+    }
+    kwin::bus_t bus;
+    int id = bus.call("/Scripting", "org.kde.kwin.Scripting", "loadScript", {file, name}).value_or(-1);
+    bool runs = id >= 0 && (bus.call("/Scripting/Script" + std::to_string(id), "org.kde.kwin.Script", "run") ||
+      bus.call("/" + std::to_string(id), "org.kde.kwin.Script", "run")); // KDE 5
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
+    if (!runs) {
+      bus.call("/Scripting", "org.kde.kwin.Scripting", "unloadScript", {name});
+    }
+    return runs;
+  }
+
+  void window_t::end_take_place() {
+    if (can_take_place()) {
+      kwin::bus_t().call("/Scripting", "org.kde.kwin.Scripting", "unloadScript", {kwin::script_name()});
+    }
+  }
+#else
+  bool window_t::can_take_place() const { return false; }
+  bool window_t::take_place_of(int) { return false; }
+  void window_t::end_take_place() {}
+#endif
 
   int window_t::get_refresh_rate() {
     int rate = 0;
