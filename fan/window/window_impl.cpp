@@ -32,6 +32,13 @@ module;
 
 #if defined(fan_platform_unix)
   #include <stdio.h> // popen
+  #if defined(fan_platform_linux)
+    #include <fcntl.h>
+    #include <unistd.h>
+    #include <errno.h>
+    #include <sys/ioctl.h>
+    #include <linux/hidraw.h>
+  #endif
   #include <X11/Xlib.h>
   #if defined(__HAVE_WAYLAND)
     #include <dbus/dbus.h>
@@ -47,6 +54,9 @@ module fan.window;
 
 //import fan.print;
 import fan.print.error;
+#if defined(fan_platform_linux)
+#include <fan/window/steam_controller.h>
+#endif
 #if defined(FAN_TEST)
 import fan.test.mode;
 #endif
@@ -1123,14 +1133,134 @@ namespace fan {
   #endif
   }
 
-  bool window_t::get_gamepad(fan::gamepad_state_t& state) const {
-    state = {};
-    GLFWgamepadstate pad;
-    int id = GLFW_JOYSTICK_1;
-    while (!glfwJoystickIsGamepad(id) || !glfwGetGamepadState(id, &pad)) {
-      if (++id > GLFW_JOYSTICK_LAST) {
-        return false;
+  static int used_gamepad = GLFW_JOYSTICK_1;
+
+#if defined(fan_platform_linux)
+  // Valve's controllers by their raw messages, read when the gamepad is asked for
+  struct steam_pads_t {
+    using clock_t = std::chrono::steady_clock;
+    struct pad_t {
+      std::string path;
+      steam_controller::kind_e kind;
+      int fd = -1;
+      bool here = false;
+      fan::gamepad_state_t state;
+      clock_t::time_point told, heard;
+    };
+    std::vector<pad_t> pads;
+    bool forbidden = false;
+    clock_t::time_point looked;
+
+    static void tell(pad_t& pad, const steam_controller::command_t& c) {
+      ioctl(pad.fd, HIDIOCSFEATURE(c.size), c.bytes);
+    }
+    void look() {
+      auto now = clock_t::now();
+      if (now - looked < std::chrono::seconds(2)) {
+        return;
       }
+      looked = now;
+      forbidden = false;
+      std::error_code ec;
+      for (std::filesystem::directory_iterator it("/sys/class/hidraw", ec), end; !ec && it != end; it.increment(ec)) {
+        std::string path = "/dev/" + it->path().filename().string();
+        if (std::any_of(pads.begin(), pads.end(), [&](const pad_t& pad) { return pad.path == path; })) {
+          continue;
+        }
+        std::ifstream about(it->path() / "device/uevent");
+        unsigned bus = 0, vendor = 0, product = 0;
+        for (std::string line; std::getline(about, line); ) {
+          if (line.starts_with("HID_ID=") && std::sscanf(line.c_str() + 7, "%x:%x:%x", &bus, &vendor, &product) == 3) {
+            break;
+          }
+        }
+        auto kind = steam_controller::kind_of(vendor, product);
+        if (kind == steam_controller::kind_e::none) {
+          continue;
+        }
+        std::ifstream in(it->path() / "device/report_descriptor", std::ios::binary);
+        std::string descriptor((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (!steam_controller::is_controller_interface((const std::uint8_t*)descriptor.data(), descriptor.size())) {
+          continue;
+        }
+        int fd = ::open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0) {
+          forbidden |= errno == EACCES || errno == EPERM;
+          continue;
+        }
+        pads.push_back({.path = path, .kind = kind, .fd = fd});
+      }
+    }
+    void read() {
+      look();
+      auto now = clock_t::now();
+      for (auto& pad : pads) {
+        std::uint8_t data[128];
+        ssize_t n;
+        // a few at most, so a flood of them holds nothing up
+        for (int i = 0; i < 64 && (n = ::read(pad.fd, data, sizeof(data))) != 0; ++i) {
+          if (n < 0) {
+            if (errno != EAGAIN && errno != EINTR) {
+              ::close(pad.fd);
+              pad.fd = -1;
+            }
+            break;
+          }
+          auto said = steam_controller::read(pad.kind, data, (std::size_t)n, pad.state);
+          if (said == steam_controller::said_e::nothing) {
+            continue;
+          }
+          pad.here = said == steam_controller::said_e::state;
+          if (!pad.here) {
+            pad.state = {};
+            pad.told = {};
+          }
+          else if (now - pad.heard > std::chrono::seconds(1)) {
+            pad.told = {}; // it slept or is a new one at the same receiver
+          }
+          pad.heard = now;
+        }
+        // said again now and then: they fall back on their own, and Steam may have changed it
+        if (pad.fd >= 0 && pad.here && now - pad.heard < std::chrono::seconds(1) && now - pad.told > std::chrono::seconds(3)) {
+          pad.told = now;
+          tell(pad, steam_controller::no_keys(pad.kind));
+          tell(pad, steam_controller::no_mouse(pad.kind));
+        }
+      }
+      std::erase_if(pads, [](const pad_t& pad) { return pad.fd < 0; });
+    }
+    void release() {
+      for (auto& pad : pads) {
+        if (pad.told != clock_t::time_point {}) {
+          tell(pad, steam_controller::keys_again(pad.kind));
+          tell(pad, steam_controller::mouse_again(pad.kind));
+        }
+        ::close(pad.fd);
+      }
+      pads.clear();
+      looked = {};
+    }
+    ~steam_pads_t() { release(); }
+  };
+  static steam_pads_t steam_pads;
+#endif
+  static constexpr int steam_gamepad = GLFW_JOYSTICK_LAST + 1, last_gamepad = steam_gamepad + 7;
+
+  static bool read_gamepad(int id, fan::gamepad_state_t& state) {
+    state = {};
+    if (id >= steam_gamepad) {
+    #if defined(fan_platform_linux)
+      std::size_t at = id - steam_gamepad;
+      if (at < steam_pads.pads.size() && steam_pads.pads[at].here) {
+        state = steam_pads.pads[at].state;
+        return true;
+      }
+    #endif
+      return false;
+    }
+    GLFWgamepadstate pad;
+    if (!glfwJoystickIsGamepad(id) || !glfwGetGamepadState(id, &pad)) {
+      return false;
     }
     using pad_t = fan::gamepad_state_t;
     static constexpr std::pair<int, std::uint16_t> buttons[] = {
@@ -1153,6 +1283,61 @@ namespace fan {
     state.right_x = stick(GLFW_GAMEPAD_AXIS_RIGHT_X, 1.f);
     state.right_y = stick(GLFW_GAMEPAD_AXIS_RIGHT_Y, -1.f);
     return true;
+  }
+
+  void window_t::release_gamepad() {
+  #if defined(fan_platform_linux)
+    steam_pads.release();
+  #endif
+  }
+
+  bool window_t::get_gamepad(fan::gamepad_state_t& state) const {
+  #if defined(fan_platform_linux)
+    steam_pads.read();
+  #endif
+    bool found = read_gamepad(used_gamepad, state);
+    if (found && state.is_used()) {
+      return true;
+    }
+    for (int id = GLFW_JOYSTICK_1; id <= last_gamepad; ++id) {
+      fan::gamepad_state_t other;
+      if (id != used_gamepad && read_gamepad(id, other) && (!found || other.is_used())) {
+        used_gamepad = id;
+        state = other;
+        found = true;
+        if (other.is_used()) {
+          break;
+        }
+      }
+    }
+    return found;
+  }
+
+  std::string window_t::gamepad_names() const {
+    std::string names;
+    for (int id = GLFW_JOYSTICK_1; id <= GLFW_JOYSTICK_LAST; ++id) {
+      if (glfwJoystickIsGamepad(id)) {
+        const char* name = glfwGetGamepadName(id);
+        names += (names.empty() ? "" : ", ") + std::string(name ? name : "?") + (id == used_gamepad ? " (in use)" : "");
+      }
+    #if !defined(FAN_WEB_ENGINE)
+      else if (glfwJoystickPresent(id)) {
+        const char* name = glfwGetJoystickName(id), *kind = glfwGetJoystickGUID(id);
+        names += (names.empty() ? "" : ", ") + std::string(name ? name : "?") + " (not known, " + (kind ? kind : "") + ")";
+      }
+    #endif
+    }
+  #if defined(fan_platform_linux)
+    for (std::size_t i = 0; i < steam_pads.pads.size(); ++i) {
+      if (steam_pads.pads[i].here) {
+        names += (names.empty() ? "" : ", ") + std::string("Steam's controller, read here") + (steam_gamepad + (int)i == used_gamepad ? " (in use)" : "");
+      }
+    }
+    if (steam_pads.forbidden) {
+      names += (names.empty() ? "" : ", ") + std::string("Steam's controller, not allowed to read it (the udev rules of steam-devices are missing)");
+    }
+  #endif
+    return names;
   }
 
   fan::vec2 window_t::get_gamepad_axis(int key) const {

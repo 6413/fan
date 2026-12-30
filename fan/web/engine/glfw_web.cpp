@@ -956,6 +956,7 @@ extern "C" {
     std::lock_guard<std::mutex> guard(mutex);
     return id == GLFW_JOYSTICK_1 && gamepad_connected;
   }
+  const char* glfwGetGamepadName(int id) { return glfwJoystickIsGamepad(id) ? "the browser's gamepad" : nullptr; }
   int glfwGetGamepadState(int id, GLFWgamepadstate* state) {
     std::lock_guard<std::mutex> guard(mutex);
     if (id != GLFW_JOYSTICK_1 || !gamepad_connected) {

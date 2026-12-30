@@ -440,8 +440,14 @@ export namespace fan {
     bool late_frames = false;
     // when the last frame was drawn on the screen, steady_clock's ns. 0: not known
     std::uint64_t frame_drawn_ns = 0;
-    // the first one of a known kind, also while another window is in front. False: there is none
+    // The one of a known kind that is played with, also while another window is in front. False: there is none. With
+    // several (Steam adds one of its own that may stay silent) the last one used, the first until one is
     bool get_gamepad(fan::gamepad_state_t& state) const;
+    // On Linux Valve's controllers are read without Steam: they stop being a mouse and keyboard with the first call,
+    // until this
+    void release_gamepad();
+    // the names of all of them, the one in use marked, and of those that can't be used
+    std::string gamepad_names() const;
     std::uint8_t get_antialiasing() const;
     void set_antialiasing(int samples);
     void set_name(const std::string& name);
