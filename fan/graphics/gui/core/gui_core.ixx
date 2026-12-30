@@ -187,6 +187,7 @@ export namespace fan::graphics::gui::core {
     input_text_flags_callback_char_filter = 1 << 21,
     input_text_flags_callback_resize = 1 << 22,
     input_text_flags_callback_edit = 1 << 23,
+    input_text_flags_caret_at_end = 1 << 24, // set_keyboard_focus_here goes on after the text that is there
   };
   enum tree_node_flags_e {
     tree_node_flags_none = 0,
@@ -2142,6 +2143,7 @@ export namespace fan::graphics::gui::core {
   float get_window_height();
   void set_next_window_pos(const fan::vec2& pos, cond_t cond = 0, const fan::vec2& pivot = fan::vec2(0, 0));
   void set_next_window_size(const fan::vec2& size, cond_t cond = 0);
+  void set_next_window_content_size(const fan::vec2& size);
   void set_next_window_focus();
   void set_next_window_scroll(const fan::vec2& scroll);
   void set_next_window_bg_alpha(float alpha);
@@ -2455,7 +2457,6 @@ namespace fan::graphics::gui::core {
   bool is_window_content_hoverable(window_t* window, hovered_flags_t flags = 0);
   bool begin_child_ex(const char* name, id_t id, const fan::vec2& size, child_flags_t child_flags, window_flags_t flags);
   void set_next_window_size_constraints(const fan::vec2& min, const fan::vec2& max);
-  void set_next_window_content_size(const fan::vec2& size);
   void set_next_window_collapsed(bool collapsed, cond_t cond = 0);
   std::uint32_t get_window_bg_color(window_t* window);
   window_t* get_top_most_popup_modal();

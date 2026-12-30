@@ -239,6 +239,7 @@ export namespace fan {
         reading = -1;
         open_result = 1;
         opened = false;
+        lost = false;
         thread = std::thread([this, scr] { run(scr); });
         std::unique_lock<std::mutex> lock(mutex);
         ready.wait(lock, [this] { return opened; });
@@ -255,7 +256,10 @@ export namespace fan {
         if (!thread.joinable()) {
           return;
         }
-        running = false;
+        {
+          std::lock_guard<std::mutex> lock(mutex);
+          running = false;
+        }
         ready.notify_all();
         thread.join();
       }
@@ -274,6 +278,7 @@ export namespace fan {
         fresh = false;
         reading = latest;
         reading_ns = latest_ns;
+        reading_size = slot_picture[reading];
         return slots[reading];
       }
 
@@ -349,7 +354,16 @@ export namespace fan {
           auto start = std::chrono::steady_clock::now();
           std::uint8_t* frame = MD_SCR_read(scr);
           if (!frame) {
-            // no frame within the read's timeout, or the capture failed: the encoder repeats the last one meanwhile
+            // the desktop ended the share (the shared window closed, or it was stopped from the desktop). Nothing is
+            // freed yet, the encoder may still read the last frame: that is done when stop() is called
+            if (scr->pw_ctx && scr->pw_ctx->capture_failed) {
+              std::unique_lock<std::mutex> lock(mutex);
+              lost = true;
+              ready.notify_all();
+              ready.wait(lock, [this] { return !running; });
+              break;
+            }
+            // no frame within the read's timeout: the encoder repeats the last one meanwhile
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
             continue;
           }
@@ -365,6 +379,12 @@ export namespace fan {
           if (size == 0 || frame != scr->pw_ctx->frame_data) {
             continue;
           }
+          // A shared window changes size while it is shared, and can shrink to nothing as it closes. The size goes with
+          // the frame: the encoder used the first one's for all of them and read past the end of the smaller ones
+          picture_size_t picture{scr->pw_ctx->width, scr->pw_ctx->height, scr->pw_ctx->stride};
+          if (picture.width < 16 || picture.height < 16) {
+            continue;
+          }
           if (slots[target] == nullptr || slot_size[target] != size) {
             std::free(slots[target]);
             slots[target] = (std::uint8_t*)std::malloc(size);
@@ -375,6 +395,7 @@ export namespace fan {
           }
           std::uint8_t* spare = slots[target];
           slots[target] = frame;
+          slot_picture[target] = picture;
           scr->pw_ctx->frame_data = spare;
           auto arrived = std::chrono::steady_clock::now();
           std::uint64_t took = std::chrono::duration_cast<std::chrono::nanoseconds>(arrived - start).count();
@@ -418,6 +439,13 @@ export namespace fan {
       // malloc'd, like WITCH's frame buffer they are swapped with
       std::uint8_t* slots[3] = {};
       std::size_t slot_size[3] = {};
+      struct picture_size_t {
+        std::uint32_t width = 0, height = 0, stride = 0;
+      };
+      picture_size_t slot_picture[3];
+      picture_size_t reading_size; // of the frame take() gave last
+      // the desktop ended the share, no more frames come
+      std::atomic<bool> lost = false;
       int writing = 0, latest = -1, reading = -1;
       bool fresh = false;
       bool opened = false;
@@ -753,8 +781,14 @@ export namespace fan {
             due_ns_ = passed_at + step;
           }
           screen_buffer = frame;
+          mdscr.Geometry.Resolution.x = capture_thread_.reading_size.width;
+          mdscr.Geometry.Resolution.y = capture_thread_.reading_size.height;
+          mdscr.Geometry.LineSize = capture_thread_.reading_size.stride;
           last_read = now;
           return true;
+        }
+        if (capture_thread_.lost) {
+          return false;
         }
         if (!screen_buffer || (!(encode_write_flags & codec_update_e::force_keyframe) && now - last_read < std::chrono::milliseconds(100))) {
           return false;
@@ -803,6 +837,10 @@ export namespace fan {
       std::atomic<bool> capture_open_failed{false};
 
       // read and clear by the cli after a failed screen_read: the portal was cancelled or the capture could not open
+    #if !defined(_WIN32)
+      // the shared window closed, or the desktop stopped the share: true until the capture is closed (close_screen)
+      bool capture_lost() const { return mdscr_initialized_ && !camera_active_ && capture_thread_.lost; }
+    #endif
       bool take_capture_open_failed() { return capture_open_failed.exchange(false); }
       // from another thread: stop waiting for a share dialog that is open (the share stopped, the app closes)
       void cancel_capture_open() {

@@ -1928,7 +1928,7 @@ VkResult fan::vulkan::context_t::end_render(fan::window_t* window) {
 
   VkSemaphore waitSemaphores[] = {current_acquire_semaphore};
   VkPipelineStageFlags waitStages[] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
-  submitInfo.waitSemaphoreCount = 1;
+  submitInfo.waitSemaphoreCount = current_acquire_semaphore != VK_NULL_HANDLE;
   submitInfo.pWaitSemaphores = waitSemaphores;
   submitInfo.pWaitDstStageMask = waitStages;
 
@@ -1936,7 +1936,12 @@ VkResult fan::vulkan::context_t::end_render(fan::window_t* window) {
   submitInfo.pCommandBuffers = &command_buffers[current_frame];
 
   VkSemaphore signalSemaphores[] = {render_finished_semaphores[image_index]};
-  submitInfo.signalSemaphoreCount = 1;
+#if defined(fan_platform_windows)
+  image_held = false;
+#else
+  image_held = window->flags & fan::window_t::flags::hidden;
+#endif
+  submitInfo.signalSemaphoreCount = !image_held;
   submitInfo.pSignalSemaphores = signalSemaphores;
 
   VkResult submit_result = vkQueueSubmit(graphics_queue, 1, &submitInfo, in_flight_fences[current_frame]);
@@ -1966,6 +1971,13 @@ VkResult fan::vulkan::context_t::end_render(fan::window_t* window) {
     fan::test::picture_wanted() = false;
   }
 #endif
+
+  if (image_held) {
+    window_shown = false;
+    vkQueueWaitIdle(graphics_queue); // the next frame draws into the same image
+    current_frame = (current_frame + 1) % max_frames_in_flight;
+    return VK_SUCCESS;
+  }
 
   VkPresentInfoKHR presentInfo {};
   presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;

@@ -574,7 +574,8 @@ namespace fan::graphics::gui::core {
         s->wanted_x = -1.0f;
         s->keep_all_selected = false;
       }
-      if (!is_multiline) {
+      if (by_keyboard && (flags & input_text_flags_caret_at_end)) { s->caret = s->from = s->to = s->len; }
+      else if (!is_multiline) {
         const bool by_tab =
           g.nav_activate_is_typing && !is_key_pressed(key_enter, false) && !is_key_pressed(key_keypad_enter, false);
         select_all = (flags & input_text_flags_auto_select_all) || (by_keyboard && !(same && by_tab)) || (clicked && io.KeyCtrl);

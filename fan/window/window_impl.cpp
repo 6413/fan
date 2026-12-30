@@ -1260,6 +1260,11 @@ namespace fan {
     glfwShowWindow(*this);
   }
 
+  void window_t::hide() {
+    flags |= flags::hidden;
+    glfwHideWindow(*this);
+  }
+
   bool window_t::is_focused() {
     return glfwGetWindowAttrib(*this, GLFW_FOCUSED) == GLFW_TRUE;
   }
@@ -1422,6 +1427,16 @@ bool fan::window_t::is_mouse_down(int button) {
   if (button < fan::mouse_first || button > fan::mouse_last) return false;
   return key_states[button] == fan::keyboard_state::press ||
     key_states[button] == fan::keyboard_state::repeat;
+}
+#if defined(FAN_WEB_ENGINE)
+extern "C" bool fan_web_touched();
+#endif
+bool fan::window::is_touch_used() {
+#if defined(FAN_WEB_ENGINE)
+  return fan_web_touched();
+#else
+  return false;
+#endif
 }
 bool fan::window_t::is_gamepad_button_down(int key) {
   int jid = 0;

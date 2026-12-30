@@ -73,6 +73,10 @@ namespace fan {
 }
 
 export namespace fan {
+  namespace window {
+    // the browser: a finger touched the page. There a sideways swipe drags and an up-down one is the wheel
+    bool is_touch_used();
+  }
   struct resolutions_t {
     struct res_t {
       constexpr operator fan::vec2() const { return size; }
@@ -452,6 +456,8 @@ export namespace fan {
     void set_error_callback(GLFWerrorfun callback);
 
     void show();
+    // off the screen until flags::hidden is taken away again, the program draws on
+    void hide();
     // false: showing the window (the engine does it at the first frame) doesn't take the focus from another program
     void set_focus_on_show(bool focus);
     // the window has the keyboard focus (false while another program is in front)

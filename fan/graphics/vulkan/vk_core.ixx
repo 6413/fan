@@ -615,6 +615,10 @@ export namespace fan {
 #endif
 
       bool window_shown = false;
+      // A hidden window on Linux draws into one image over and over and gives it to nobody. Wayland forbids giving a
+      // window pictures before it is shown, and an X11 one that isn't shown gets a picture out once a second. The
+      // image goes to the screen with the first frame after flags::hidden is gone
+      bool image_held = false;
       fan::vulkan::context_t::memory_write_queue_t memory_queue;
       fan::vulkan::shader_subsystem_t shaders;
       fan::vulkan::camera_subsystem_t cameras;

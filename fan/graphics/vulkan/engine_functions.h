@@ -1245,9 +1245,11 @@ void begin_draw() {
       close_swapchain_resources();
       context.recreate_swap_chain(&loco.window, VK_SUCCESS);
       open_swapchain_resources();
+      context.image_held = false;
     }
 
-    loco.vk->image_error = vkAcquireNextImageKHR(
+    // still there from the hidden window's last frame
+    loco.vk->image_error = context.image_held ? VK_SUCCESS : vkAcquireNextImageKHR(
       context.device,
       context.swap_chain,
       UINT64_MAX,
@@ -1280,8 +1282,13 @@ void begin_draw() {
     return;
   }
 
-  context.current_acquire_semaphore = context.image_available_semaphores[context.acquire_semaphore_index];
-  context.acquire_semaphore_index = (context.acquire_semaphore_index + 1) % (std::uint32_t)context.image_available_semaphores.size();
+  if (context.image_held) {
+    context.current_acquire_semaphore = VK_NULL_HANDLE;
+  }
+  else {
+    context.current_acquire_semaphore = context.image_available_semaphores[context.acquire_semaphore_index];
+    context.acquire_semaphore_index = (context.acquire_semaphore_index + 1) % (std::uint32_t)context.image_available_semaphores.size();
+  }
 
   {
     fan::time::scope_profiler_t profiler{"Begin Draw: Command Buffer Reset"};

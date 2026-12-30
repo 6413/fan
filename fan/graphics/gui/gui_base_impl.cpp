@@ -429,6 +429,11 @@ namespace fan::graphics::gui {
 
   void set_tooltip(std::string_view tooltip) {
     // one long line (the phone upload hint, an update notice) ran off the screen: wrap it before it gets there
+    // sized for its own text: a window has the size of what it held a frame ago, so going from one tooltip to another
+    // the box of the old one flashed around the new text
+    if (!tooltip.empty()) {
+      core::set_next_window_content_size(core::calc_text_size(tooltip.data(), tooltip.data() + tooltip.size(), false, 700.f));
+    }
     core::begin_tooltip();
     core::push_text_wrap_pos(core::get_cursor_pos_x() + 700.f);
     core::text_unformatted(tooltip.data(), tooltip.data() + tooltip.size());

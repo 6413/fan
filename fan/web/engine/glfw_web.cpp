@@ -238,7 +238,7 @@ EM_JS(void, fan_web_js_input_open, (), {
   };
   const click = b => { send(2, b, 1, 0, 0); send(2, b, 0, 0, 0); };
   const finger_down = e => {
-    if (!touched) { touched = true; field.blur(); resize(); }
+    if (!touched) { touched = Module.fanTouched = true; field.blur(); resize(); }
     if (finger) return; // a second one
     place(e);
     finger = { id: e.pointerId, x: e.clientX, y: e.clientY, last: e.clientY, does: '' };
@@ -475,6 +475,8 @@ EM_JS(void, fan_web_js_icon, (const unsigned char* pixels, int width, int height
   }
   link.href = c.toDataURL();
 });
+EM_JS(int, fan_web_js_touched, (), { return Module.fanTouched ? 1 : 0; });
+extern "C" bool fan_web_touched() { return fan_web_js_touched() != 0; }
 EM_JS(int, fan_web_js_screen, (int field), {
   const scale = window.devicePixelRatio || 1;
   return Math.round((field ? screen.height : screen.width) * scale);

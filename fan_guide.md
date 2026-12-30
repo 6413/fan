@@ -85,6 +85,8 @@ engine properties / lifecycle:
   engine_t engine{props};
 
   props.window_flags = fan::window_t::flags::hidden;  // window never shown (headless runs, tests)
+  // the flag taken away: shown with the next frame. window.hide() hides it again, the program draws on
+  // Linux: a hidden window gives no picture to the desktop (Wayland forbids it before the window is shown)
   engine.set_target_fps(60)                 // 0 = unlimited (idle mode)
   engine.set_vsync(bool)
   engine.set_window_name(str)
@@ -1393,6 +1395,7 @@ Words and numbers:
 - Show a unit and only the digits that matter: `"%d min"`, not `45.00`. Round or slow down numbers that change every frame.
 - Say it in plain words. Buttons name what they do: "Add task", "Delete", not "OK".
 - `fit_title` for names that can be long, and the whole name in a tooltip.
+- Two buttons in a narrow panel: measure the second with `calc_text_size(label, nullptr, true)` and call `same_line` only when it fits, else it is cut off.
 
 What it does:
 - One filled button (`primary_button`) for the main thing, the others plain. Red only for what can't be taken back, and ask first with a dialog that names what will be lost.
@@ -1499,4 +1502,7 @@ co_await t.screenshot("shop");                 // look(), and saved as fan_tests
 - Tell Vulkan what was written to mapped memory (`vmaFlushAllocation`), or ask for coherent memory. The page sends exactly that.
 - A shader may pick `textures[...]` only by a push constant or by `instance_texture_ids`, and may not use subgroups: a browser has neither.
 - A browser's video encoder on the graphics card has a framerate limit (Chrome on Windows: 120 at 1080p, 30 above) and `no-preference` falls to the processor without a word. Tell it a lower `framerate`, scale `bitrate` with it, and give it all pictures (`fan_web_js_encode`).
+- Touch screen or mouse: `window.is_touch_used()` is true once the page was touched, always false on the desktop.
+- `web/run.sh` given another file than a .cpp takes the .cpp with a `// web:` line from the folders above, else the last one it ran.
+- A new function in `fan/video/screen.ixx` or another file that has its own version in `fan/web/engine` must be added there too, else pages do not compile.
 - `size_t` and `uintptr_t` have 32 bits there: pass a `std::size_t&` where one is wanted, not a `std::uint64_t&`.

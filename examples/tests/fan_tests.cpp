@@ -148,6 +148,7 @@ struct graphs_t {
 } graphs;
 
 #include "gui_widgets.h"
+#include "gui_tooltip_caret.h"
 
 int main() {
   engine_t engine;
@@ -159,6 +160,8 @@ int main() {
     pad_menu.draw();
     draw_small_button();
     key_grid.draw();
+    tooltip_change.draw();
+    caret_fields.draw();
   });
 }
 

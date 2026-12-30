@@ -90,6 +90,8 @@ export namespace fan {
       void set_user_resolution(std::uint32_t width, std::uint32_t height);
 
       bool capture_ready() const { return capturing_.load(std::memory_order_relaxed); }
+      // the browser tells of an ended share itself (capture_open_failed)
+      bool capture_lost() const { return false; }
       bool take_capture_open_failed() { return capture_open_failed.exchange(false); }
       void cancel_capture_open();
       // the browser asks each time, it gives nothing to skip that with

@@ -24,12 +24,25 @@ if [[ $app == *.vcxproj ]]; then
   [[ -n $with_line || ${#found[@]} == 1 ]] || { echo "open the program's .cpp first: $project has ${#found[@]} and none has a \"// web:\" line"; exit 1; }
   echo "running $app"
 fi
-[[ $app == *.cpp ]] || { echo "not a .cpp file: $app"; exit 1; }
+# another file of the program is open (a .h, a .cpp without main): its .cpp with a "// web:" line is in one of the folders
+# above. A file that has none there, one of fan's: the program that ran last
+last=$copy/build/run_last
+if [[ $app != *.cpp ]] || ! grep -qE '^// web:|\bmain *\(' "$app"; then
+  opened=$app; app=; dir=$opened; [[ -d $dir ]] || dir=$(dirname "$dir")
+  while [[ -z $app && $dir != / ]]; do
+    app=$(grep -l '^// web:' "$dir"/*.cpp /dev/null 2> /dev/null | head -1) || true
+    dir=$(dirname "$dir")
+  done
+  [[ -n $app || ! -f $last ]] || app=$(< "$last")
+  [[ -f $app ]] || { echo "no program found for $opened: open its .cpp, the one with main"; exit 1; }
+  echo "running $app"
+fi
 [[ -d $copy/third_party/fan/emsdk ]] || { echo "no $copy: copy fan there and run web/setup.sh, openssl.sh, opus.sh and box2d.sh in it"; exit 1; }
 
 if [[ $here != "$copy" ]]; then
   python3 "$here/web/sync.py" "$here" "$copy" fan shaders fonts icons web
 fi
+mkdir -p "$copy/build"; echo "$app" > "$last"
 source "$copy/third_party/fan/emsdk/emsdk_env.sh" 2> /dev/null
 
 read -ra own <<< "$(sed -n 's|^// web: *||p' "$app" | head -1 | tr -d '\r')"
