@@ -914,6 +914,7 @@ if has_config("FAN_2D") then
     end
 
     if has_config("FAN_AUDIO") then add_links("opus", "pulse-simple", "pulse") end
+    if has_config("FAN_AUDIO") or has_config("FAN_AUDIO_STREAM") then add_files("fan/audio/midi_input_linux.cpp") end
     if has_config("FAN_AUDIO_STREAM") then add_links("opus", "dl") end
     if has_config("FAN_NETWORK") then add_links("ssl", "curl") end
     if has_config("FAN_PHYSICS_2D") then add_packages("box2d") end
