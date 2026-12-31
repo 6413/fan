@@ -429,6 +429,28 @@ EM_JS(void, fan_web_js_fullscreen, (int on), {
   if (on && !document.fullscreenElement) document.documentElement.requestFullscreen?.()?.catch(() => {});
   if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
 });
+// the browser lets go of it when the page is hidden: asked for again once it shows
+EM_JS(void, fan_web_js_awake, (int on), {
+  const m = Module.fanAwake || (Module.fanAwake = {});
+  m.on = on;
+  const take = async () => {
+    if (!m.on || m.lock || m.asks || document.hidden || !navigator.wakeLock) return;
+    m.asks = true;
+    try {
+      const lock = await navigator.wakeLock.request('screen');
+      m.lock = lock;
+      lock.addEventListener('release', () => { if (m.lock == lock) m.lock = null; });
+      if (!m.on) lock.release();
+    } catch (e) { console.log('the screen may go dark: ' + e.message); }
+    m.asks = false;
+  };
+  if (!m.listens) {
+    m.listens = true;
+    document.addEventListener('visibilitychange', take);
+  }
+  if (on) take();
+  else m.lock?.release();
+});
 EM_JS(void, fan_web_js_copy, (const char* text), {
   const s = UTF8ToString(text);
   const old = () => {
@@ -930,6 +952,9 @@ extern "C" {
       shown = css;
       on_page([css] { fan_web_js_cursor(css); });
     }
+  }
+  void fan_web_keep_screen_on(int on) {
+    on_page([on] { fan_web_js_awake(on); });
   }
   void fan_web_open(const char* path) {
     on_page([path = std::string(path)] { fan_web_js_open(path.c_str()); });

@@ -367,6 +367,9 @@ namespace fan::window {
   }
 }
 
+#if defined(FAN_WEB_ENGINE)
+extern "C" void fan_web_keep_screen_on(int on);
+#endif
 namespace fan {
 
   void window_t::open() {
@@ -1626,6 +1629,48 @@ namespace fan {
   bool window_t::take_place_of(int) { return false; }
   void window_t::end_take_place() {}
 #endif
+
+  bool window_t::keep_screen_on(bool on, const std::string& reason) {
+    static std::mutex mutex;
+    std::lock_guard<std::mutex> lock(mutex);
+  #if defined(FAN_WEB_ENGINE)
+    fan_web_keep_screen_on(on);
+    return true;
+  #elif defined(fan_platform_windows)
+    // the program's own request: SetThreadExecutionState is one of the calling thread, and glfw uses that
+    static HANDLE request = INVALID_HANDLE_VALUE;
+    if (request != INVALID_HANDLE_VALUE) {
+      CloseHandle(request); // ends it
+      request = INVALID_HANDLE_VALUE;
+    }
+    if (!on) {
+      return true;
+    }
+    std::wstring wide(reason.begin(), reason.end());
+    REASON_CONTEXT context {};
+    context.Version = POWER_REQUEST_CONTEXT_VERSION;
+    context.Flags = POWER_REQUEST_CONTEXT_SIMPLE_STRING;
+    context.Reason.SimpleReasonString = wide.data();
+    request = PowerCreateRequest(&context);
+    return request != INVALID_HANDLE_VALUE && PowerSetRequest(request, PowerRequestDisplayRequired) &&
+      PowerSetRequest(request, PowerRequestSystemRequired);
+  #elif defined(fan_platform_unix) && defined(__HAVE_WAYLAND)
+    // the desktop forgets it when the connection ends, also after a crash
+    static std::unique_ptr<kwin::bus_t> held;
+    held.reset();
+    if (!on) {
+      return true;
+    }
+    held = std::make_unique<kwin::bus_t>();
+    if (held->call("/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver", "Inhibit", {"fan", reason}, "org.freedesktop.ScreenSaver")) {
+      return true;
+    }
+    held.reset();
+    return false;
+  #else
+    return !on;
+  #endif
+  }
 
   int window_t::get_refresh_rate() {
     int rate = 0;

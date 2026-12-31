@@ -1498,6 +1498,7 @@ co_await t.screenshot("shop");                 // look(), and saved as fan_tests
 - A game in its own folder with its own shaders, one line at the top of its .cpp, then `web\run.bat` with that file:
   `// web: --folder=../.. --shaders=custom_shaders --data=maps@/data/maps --release --fast` (the first two are explained in `web/README.md`).
 - There is no game sound (`fan.audio`, `FAN_AUDIO`) in a page yet, only `fan.audio.stream`. Put `#if defined(FAN_AUDIO)` around what uses it.
+- No screen saver while something plays: `fan::window_t::keep_screen_on(true, "a video plays")`, then `false`. Windows, Linux with D-Bus (KDE, GNOME; not a bare window manager), browser.
 - MIDI keyboards: `#include <fan/audio/midi_input.h>`, `midi_input_t`, everywhere. In a page the first `open` asks the user, `asks_first()` says so, listing never asks. On Linux the callback comes inside `midi_os::wait`.
 - 2D physics: `--physics`, after `web/box2d.sh` has run once. It is `FAN_PHYSICS_2D` of the desktop.
 - A Vulkan call fan did not use before has to be added to `fan/web/vulkan/vulkan_web.cpp`, else the page does not link.

@@ -469,6 +469,10 @@ export namespace fan {
     // the window has the keyboard focus (false while another program is in front)
     bool is_focused();
     bool is_wayland() const;
+    // the screen saver, the lock after some idle time and the screen's going dark wait until it is called with false or
+    // the program ends. reason: some desktops show it. False: this desktop has no way to ask (Linux without
+    // org.freedesktop.ScreenSaver on D-Bus, or built without D-Bus)
+    static bool keep_screen_on(bool on, const std::string& reason = "a video plays");
     // Wayland opens a window where the desktop likes. KDE's window manager can be asked to put this one, once it shows,
     // where the window of another process is: the same screen, desktop, place and size, and the focus stays where it
     // was. Called before the window is shown, end_take_place a few seconds after. False on every other desktop
