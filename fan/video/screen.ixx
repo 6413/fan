@@ -34,6 +34,10 @@ import fan.time;
 import fan.print;
 import fan.event;
 
+#if !defined(_WIN32)
+#include <fan/video/frame_picker.h>
+#endif
+
 export namespace fan {
   namespace graphics {
 
@@ -717,25 +721,12 @@ export namespace fan {
         screen_wait_ns = capture_thread_.read_ns.load(std::memory_order_relaxed);
         capture_time_ns = capture_thread_.last_read_ns.load(std::memory_order_relaxed);
         // Paced by the screen's own frames, not a clock of its own: frames taken on a 60 fps clock from a 165 Hz
-        // screen were 12 or 18 ms apart in turn, the motion jumped (also in the sharer's own preview). A frame is
-        // taken once a whole number of refreshes passed, as close to the frame rate as that gets: 55 fps from 165 Hz,
-        // every frame from 60 Hz, every other from 120 Hz
-        std::uint64_t interval = 1'000'000'000ull / (std::uint64_t)(std::max)(config_.frame_rate, 1);
-        std::uint64_t refresh = capture_thread_.refresh_interval_ns();
-        // The slack is 3/4 of a refresh (less than one, so the right refresh is still picked): with half a
-        // refresh, 2 ms on a fast screen, a frame the desktop gave 3 ms late or early (it is busy with a game) was
-        // judged too soon and thrown away, 55 of 60 frames went out with gaps of two frames, also in the own preview.
-        // The next frame is due a step after the one before was due, not after it came, so one late frame doesn't
-        // make the next one look early
-        std::uint64_t step = interval, tolerance = interval / 4;
-        if (refresh) {
-          std::uint64_t refreshes = (std::max<std::uint64_t>)(1, (interval + refresh / 2) / refresh);
-          step = refreshes * refresh;
-          tolerance = refresh * 3 / 4;
-        }
-        picker_step_ns.store(step, std::memory_order_relaxed);
-        picker_tolerance_ns.store(tolerance, std::memory_order_relaxed);
-        auto deadline = now + std::chrono::nanoseconds(step + tolerance);
+        // screen were 12 or 18 ms apart in turn, the motion jumped (also in the sharer's own preview)
+        std::uint64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count();
+        picker_.set(1'000'000'000ull / (std::uint64_t)(std::max)(config_.frame_rate, 1), capture_thread_.refresh_interval_ns(), new_frames, now_ns);
+        picker_step_ns.store(picker_.step, std::memory_order_relaxed);
+        picker_tolerance_ns.store(picker_.tolerance, std::memory_order_relaxed);
+        auto deadline = now + std::chrono::nanoseconds(picker_.step + picker_.tolerance);
         // a frame passed over: the capture thread keeps it (it is the one being read now), the older one may be
         // written over already, so when no better one comes this one is taken
         std::uint8_t* passed = nullptr;
@@ -756,15 +747,8 @@ export namespace fan {
               // the frame passed over is replaced by this one: it is never sent
               picker_thrown.fetch_add(1, std::memory_order_relaxed);
             }
-            // The schedule ahead of the frames by more than a step starts again from this one. A step that doesn't fit
-            // the frames (a refresh misjudged: 200 Hz on a 144 Hz screen, a step of 15 ms while frames came 13.9 ms
-            // apart) put the schedule ahead a little each frame, until every frame looked late and all were taken:
-            // 144 fps went out with 60 chosen
-            if (due_ns_ && due_ns_ > at + step) {
-              due_ns_ = at;
-            }
             // too soon after the last one taken: the next refresh is closer to the rate
-            if (due_ns_ && at + tolerance < due_ns_ && due_ns_ - at < step && std::chrono::steady_clock::now() < deadline) {
+            if (!picker_.fits(at) && std::chrono::steady_clock::now() < deadline) {
               if (passed) {
                 picker_thrown.fetch_add(1, std::memory_order_relaxed);
               }
@@ -774,12 +758,7 @@ export namespace fan {
             }
             passed_at = at;
           }
-          // the next is due a step after this one was due, also when this one came late; more than a whole step
-          // behind (a pause, a still screen) the schedule starts again from this frame
-          due_ns_ = due_ns_ ? due_ns_ + step : passed_at + step;
-          if (passed_at >= due_ns_) {
-            due_ns_ = passed_at + step;
-          }
+          picker_.taken(passed_at);
           screen_buffer = frame;
           mdscr.Geometry.Resolution.x = capture_thread_.reading_size.width;
           mdscr.Geometry.Resolution.y = capture_thread_.reading_size.height;
@@ -894,7 +873,9 @@ export namespace fan {
       // after waiting a whole step for a better one, and the step and slack it picks with (ns)
       std::atomic<std::uint64_t> picker_thrown = 0, picker_late = 0, picker_step_ns = 0, picker_tolerance_ns = 0;
     private:
-      std::uint64_t due_ns_ = 0;   // when the next frame is due (capture clock), 0 = take the next one
+    #if !defined(_WIN32)
+      frame_picker_t picker_;
+    #endif
     };
 
     struct screen_decode_t {
